@@ -25,7 +25,7 @@ import { mergeSiteSettings, type ArtRunSettings, type PhotoSearchConfig } from "
 import { loadTeamAutostart, teamAutostart } from "@/lib/articles/teamQueue";
 import type { CopySettings } from "@prisma/client";
 import { copySettings, type CoreForm } from "./build";
-import { SHARED_TEAM, clusterWords, groupOf, nicheLabel, pickModifier, splitKeyword, swapModifier } from "./keys";
+import { EXTRA_FORMULATIONS, FORMULATIONS, SHARED_TEAM, clusterWords, groupOf, nicheLabel, pickModifier, splitKeyword, swapModifier } from "./keys";
 import { readFile } from "node:fs/promises";
 import { absPath } from "@/lib/articles/storage";
 import { aiChat, imagePart } from "@/lib/articles/ai";
@@ -148,12 +148,23 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
   const haveKeywords = new Set(all.map((a) => a.keyword.toLowerCase()));
   let modifier: string | null = null;
   let keyword = "";
+  const withYear = (k: string) => (opts.year ? `${k.replace(/\s*20\d\d(-20\d\d)?\s*/g, " ").replace(/\s+/g, " ").trim()} ${opts.year}` : k);
   for (;;) {
     modifier = pickModifier(used);
-    if (modifier === null) return fail("свободных формулировок не осталось");
+    if (modifier === null) {
+      // 30.11: у частотных ядер все 16 формулировок заняты на других сайтах (темы между сайтами владелец разрешил
+      // повторять). Темы на этом сайте нет (проверено выше) — берём формулировку, которая встречается реже всего.
+      const freq = new Map<string, number>();
+      for (const a of all) { const m = splitKeyword(a.keyword).modifier; freq.set(m, (freq.get(m) ?? 0) + 1); }
+      const least = [...FORMULATIONS, ...EXTRA_FORMULATIONS].map((m) => ({ m, n: freq.get(m) ?? 0 })).sort((a, b) => a.n - b.n || Math.random() - 0.5);
+      const pick = least.map(({ m }) => ({ m, k: withYear(swapModifier(donors[0].keyword, m)) })).find(({ k }) => splitKeyword(k).core === core);
+      if (!pick) return fail("свободных формулировок не осталось");
+      modifier = pick.m; keyword = pick.k;
+      break;
+    }
     keyword = swapModifier(donors[0].keyword, modifier);
     // Год — всегда в конце ключа («Haircuts 2026 for Older Women» → «Haircuts for Older Women 2027»).
-    if (opts.year) keyword = `${keyword.replace(/\s*20\d\d(-20\d\d)?\s*/g, " ").replace(/\s+/g, " ").trim()} ${opts.year}`;
+    keyword = withYear(keyword);
     if (!haveKeywords.has(keyword.toLowerCase()) && splitKeyword(keyword).core === core) break;
     used.add(modifier);
   }

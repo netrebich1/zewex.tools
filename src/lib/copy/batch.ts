@@ -123,6 +123,7 @@ export async function planBatch(input: BatchInput): Promise<{ id: string; planne
 }
 
 /** Причины, при которых тему стоит заменить другой (не сбой сайта/ключей): мало кадров, нет формулировок, тема уже есть. */
+const VOL_RANK: Record<string, number> = { hi: 0, mid: 1, low: 2 };
 const REPLACEABLE = /^(набралось|свободных формулировок|тема уже есть|нет опубликованных)/;
 
 /**
@@ -139,8 +140,11 @@ async function pickReplacement(b: { id: string; noSeason: boolean }, it: { siteI
     orderBy: [{ photosReserve: "desc" }, { photosPublished: "desc" }],
     select: { niche: true, core: true, volClass: true, volume: true, siteIds: true },
   });
-  const ok = cores.filter((c) => !(b.noSeason && isSeasonal(c.core)) && !((c.siteIds as string[] | null) ?? []).includes(it.siteId) && !taken.has(topicSig(c.core)));
-  return ok.find((c) => c.volClass === it.volClass) ?? ok[0] ?? null;
+  // Только ядра с известной частотностью: без неё в замену шли обрывки вроде «looks nail», «hand nails» (30.11).
+  const ok = cores.filter((c) => c.volClass && c.volClass in VOL_RANK && !(b.noSeason && isSeasonal(c.core)) && !((c.siteIds as string[] | null) ?? []).includes(it.siteId) && !taken.has(topicSig(c.core)));
+  // Того же класса, иначе ближайший по частотности (ВЧ → СЧ → НЧ), с большим резервом кадров.
+  const want = VOL_RANK[it.volClass ?? "mid"] ?? 1;
+  return ok.find((c) => c.volClass === it.volClass) ?? [...ok].sort((a, b) => Math.abs(VOL_RANK[a.volClass!] - want) - Math.abs(VOL_RANK[b.volClass!] - want))[0] ?? null;
 }
 
 /** Тик воркера (раз в минуту): собирает до ITEMS_PER_TICK пунктов идущих партий, старшие партии раньше. */
