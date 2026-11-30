@@ -179,6 +179,8 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
     const mine = await prisma.article.findFirst({ where: { teamId: site.teamId, recipeRef: { nicheCode: niche, isActive: true, format: "REAL_PHOTO" } }, orderBy: { createdAt: "desc" }, select: { recipeRef: true } });
     recipeRow = mine?.recipeRef ?? null;
   }
+  // У команды ещё нет статей этой ниши (новые сайты другой команды): включённый сценарий ниши — сценарии общие, ключи ИИ всё равно команды сайта.
+  recipeRow ??= await prisma.artRecipe.findFirst({ where: { nicheCode: niche, isActive: true, format: "REAL_PHOTO" }, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }] });
   if (!recipeRow) return fail("нет включённого сценария этой ниши");
   const createdById = donors.find((d) => d.teamId === site.teamId && d.createdById)?.createdById
     ?? (await prisma.article.findFirst({ where: { siteId: site.id, createdById: { not: null } }, orderBy: { createdAt: "desc" }, select: { createdById: true } }))?.createdById
