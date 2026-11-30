@@ -4,7 +4,7 @@
  */
 import { prisma } from "@/lib/db";
 import { buildDayFiles } from "@/lib/pins/export/day";
-import { dayItemsChecked, type DupeReport } from "@/lib/pins/export/service";
+import { dayItemsChecked, itemsByIds, type DupeReport } from "@/lib/pins/export/service";
 import { TZ } from "@/lib/pins/runs/stats";
 import { todayKey } from "@/lib/pins/schedule/math";
 
@@ -20,6 +20,19 @@ export async function previewDay(siteId: string, siteName: string, day: string, 
   const f = buildDayFiles({ items, day, siteName, tz: TZ, now, isToday: day === todayKey(now, TZ) });
   if (!f.count) return hasDupes(dupes) ? { fileName: "", count: 0, issues: 0, dupes } : null;
   return { fileName: f.fileName, count: f.count, issues: f.issues.length, dupes };
+}
+
+/**
+ * CSV из пинов уже залитого файла (UplTask.pinIds) — когда Pinterest ответил «Upload successful», но пины не создал:
+ * обычный файл дня пуст (пины помечены залитыми). Время сегодняшних пинов пересчитывается до конца дня, в базу не пишется.
+ */
+export async function buildPinsCsv(siteId: string, day: string, ids: string[]): Promise<{ fileName: string; csv: string; count: number } | null> {
+  const site = await prisma.pinSite.findUnique({ where: { id: siteId }, select: { name: true } });
+  const items = await itemsByIds(ids);
+  if (!site || !items.length) return null;
+  const now = new Date();
+  const f = buildDayFiles({ items, day, siteName: site.name, tz: TZ, now, isToday: day === todayKey(now, TZ) });
+  return f.count ? { fileName: `REUPLOAD_${f.fileName}`, csv: "﻿" + f.csv, count: f.count } : null;
 }
 
 /** Готовый CSV для задания: сегодняшние пропущенные слоты пересчитываются и сохраняются, как при ручной выгрузке; пишется PinExportLog без пользователя. */

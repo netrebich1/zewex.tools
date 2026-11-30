@@ -121,7 +121,9 @@ export function parseHumanize(v: unknown): UplHumanize {
 /** scheduled — пинов в блоке «Scheduled Pins» на вкладке Created профиля (null — не прочитано), screenshot — снимок этой вкладки. */
 export type VerifyResult = { published: number | null; failed: number | null; processing: boolean; scheduled?: number | null; text?: string | null; screenshot?: string | null; checkedAt?: string;
   /** Проверки за VERIFY_WINDOW_MIN после заливки так и не нашли пинов в «Scheduled Pins» — большое предупреждение. */
-  missing?: boolean };
+  missing?: boolean;
+  /** При missing: файл поставлен на автоперезаливку (раз в день на сайт); false — перезаливки не будет, нужно руками. */
+  reupload?: boolean };
 
 /** Сколько после заливки ждём пинов в расписании; повторы — через UplSettings.verifyRetryMin (30 мин). Владелец 30.11.2026. */
 export const VERIFY_WINDOW_MIN = 120;

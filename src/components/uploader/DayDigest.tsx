@@ -1,4 +1,4 @@
-import type { DayDigest, GrowthAlerts } from "@/lib/uploader/digest";
+import type { DayDigest, GrowthAlerts, PinsCheck } from "@/lib/uploader/digest";
 
 const dm = (s: string) => `${s.slice(8, 10)}.${s.slice(5, 7)}`;
 const WD = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
@@ -24,14 +24,36 @@ export function GrowthBanner({ g }: { g: GrowthAlerts }) {
   );
 }
 
-/** Большое предупреждение: через 2 ч после заливки пинов в «Scheduled Pins» так и нет. */
-export function MissingPinsAlert({ sites }: { sites: string[] }) {
-  if (!sites.length) return null;
+const hm = (d: Date | null) => (d ? new Date(d).toLocaleTimeString("ru-RU", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" }) : "");
+
+/**
+ * «Пины в Pinterest»: появились ли пины после заливки. Pinterest иногда отвечает «Upload successful», но пины не создаёт
+ * (30.11.2026 — 6 сайтов разом). Порядок: проверка каждые 30 мин до 2 ч → нет пинов → автоперезаливка (раз в день) →
+ * снова нет → «залейте руками».
+ */
+export function PinsCheckCard({ p }: { p: PinsCheck }) {
+  const total = p.ok.length + p.recovered.length + p.waiting.length + p.reuploading.length + p.manual.length;
+  if (!total) return null;
+  const tone = p.manual.length ? "border-2 border-danger bg-danger-soft" : p.reuploading.length || p.waiting.length ? "border border-warn/50 bg-warn-soft/60" : "border border-ok/40 bg-ok-soft";
   return (
-    <div className="rounded-xl border-2 border-danger bg-danger-soft px-4 py-3">
-      <div className="text-[17px] font-bold text-danger">⚠ ПИНОВ НЕТ: {sites.join(", ")}</div>
-      <div className="mt-1 text-[14px]">Файл залит, но через 2 часа (проверки каждые 30 минут) в «Scheduled Pins» на вкладке Created пусто.</div>
-      <div className="mt-1 help">Откройте профиль в Dolphin → Created и уведомления Pinterest: файл мог быть отклонён (ссылки, картинки, лимит аккаунта). Пинов нет — залейте CSV вручную или запустите заливку этого сайта снова.</div>
+    <div className={`rounded-xl px-4 py-3 text-[13.5px] ${tone}`}>
+      <div className="mb-1.5 flex flex-wrap items-baseline gap-x-3">
+        <b className="text-[15px]">Пины в Pinterest после заливки</b>
+        <span className="help">проверка вкладки Created каждые 30 мин, до 2 ч; пинов нет — файл заливается заново один раз</span>
+      </div>
+      {p.manual.length > 0 && (
+        <div className="mb-2 rounded-lg bg-bg/70 px-3 py-2">
+          <div className="text-[16px] font-bold text-danger">⚠ НУЖНО ЗАЛИТЬ РУКАМИ: {p.manual.length}</div>
+          <ul className="mt-0.5">{p.manual.map((m) => <li key={m.site}><b>{m.site}</b> <span className="help">— {m.why}</span> · <a href={m.csv} className="underline">⬇ CSV для ручной заливки</a></li>)}</ul>
+          <div className="mt-1 help">Откройте профиль в Dolphin → Created и уведомления Pinterest; залейте CSV вручную (ссылка рядом с сайтом) или запустите сайт снова.</div>
+        </div>
+      )}
+      <ul className="space-y-1">
+        {p.reuploading.length > 0 && <li className="text-warn"><b>↻ Перезаливаются автоматически: {p.reuploading.length}</b> <span className="text-ink">— за 2 ч пины не появились: {p.reuploading.join(", ")}</span></li>}
+        {p.waiting.length > 0 && <li><b className="text-warn">⏳ Ждём пины в расписании: {p.waiting.length}</b> — {p.waiting.map((w, i) => <span key={w.site}>{i ? ", " : ""}<b>{w.site}</b>{w.retry ? " (перезалит)" : ""}{w.until ? <span className="help"> до {hm(w.until)}</span> : null}</span>)}</li>}
+        {p.recovered.length > 0 && <li className="text-ok"><b>✓ Перезалиты, пины появились: {p.recovered.length}</b> <span className="text-ink">— {p.recovered.join(", ")}</span></li>}
+        {p.ok.length > 0 && <li className="text-ok"><b>✓ Пины в расписании: {p.ok.length}</b> <span className="help">— {p.ok.join(", ")}</span></li>}
+      </ul>
     </div>
   );
 }
@@ -53,7 +75,6 @@ export function DayDigestCard({ d }: { d: DayDigest }) {
           <li key={f.kind}><b>{f.label}</b> — {f.sites.length}: <span className="help">{f.sites.join(", ")}</span></li>
         ))}</ul>
       )}
-      {d.checking.length > 0 && <div className="mt-1.5 text-warn">Пинов в расписании пока нет, перепроверка каждые 30 мин до 2 ч после заливки: {d.checking.join(", ")}</div>}
     </div>
   );
 }

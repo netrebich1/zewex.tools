@@ -27,6 +27,13 @@ const toExportItem = (r: Row): ExportItem => ({
   keywords: r.page.keyword,
 });
 
+/** Пины по списку id (уже залитые тоже) — файл для ручной перезаливки, когда Pinterest принял CSV, но пины не создал. */
+export async function itemsByIds(ids: string[]): Promise<ExportItem[]> {
+  if (!ids.length) return [];
+  const rows = await prisma.pinRunItem.findMany({ where: { id: { in: ids } }, orderBy: { scheduledAt: "asc" }, include: { page: { select: { keyword: true } } } });
+  return rows.map(toExportItem);
+}
+
 /** Пины сайта на день (в рабочем поясе), готовые к выгрузке: одобрены, с текстом и картинкой в WP. */
 export async function dayItems(siteId: string, day: string): Promise<ExportItem[]> {
   return (await dayItemsChecked(siteId, day)).items;

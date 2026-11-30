@@ -19,19 +19,57 @@ export type DayDigest = {
   checking: string[];
   /** Через 2 ч после заливки пинов в расписании так и нет — большое предупреждение. */
   missing: string[];
+  /** Появились ли пины в Pinterest после заливки (владелец 30.11: «ярко показывать, что не залилось и что ждёт проверки»). */
+  pins: PinsCheck;
 };
+
+export type PinsCheck = {
+  /** Пины в расписании есть. */
+  ok: string[];
+  /** Перезалиты автоматически — и пины появились. */
+  recovered: string[];
+  /** Пинов пока нет, проверки идут; until — до какого времени ждём, retry — это уже перезаливка. */
+  waiting: Array<{ site: string; until: Date | null; retry: boolean }>;
+  /** Пинов за 2 ч не было — файл заливается заново (в очереди или идёт). */
+  reuploading: string[];
+  /** Нужно залить руками: пинов нет и после перезаливки, перезаливка не удалась, или перезаливать нельзя (не сегодня). */
+  manual: Array<{ site: string; why: string; csv: string }>;
+};
+
+/** Сводка «Пины в Pinterest» по строкам «Сегодня». */
+export function pinsCheck(rows: TodayRow[]): PinsCheck {
+  const out: PinsCheck = { ok: [], recovered: [], waiting: [], reuploading: [], manual: [] };
+  for (const r of rows) {
+    const t = r.lastTask;
+    if (!t) continue;
+    const name = r.site.name;
+    const csv = `/api/uploader/runs/${t.runId}/file?task=${t.id}`;
+    if (t.status === "QUEUED" || t.status === "LEASED") { if (t.retry) out.reuploading.push(name); continue; }
+    if (t.status === "FAILED") { if (t.retry) out.manual.push({ site: name, why: `перезаливка не удалась: ${t.error ?? t.errorKind ?? "ошибка"}`, csv }); continue; }
+    if (t.status !== "DONE") continue;
+    if (t.missing) {
+      if (t.reupload) out.reuploading.push(name);
+      else out.manual.push({ site: name, why: t.retry ? "пинов нет и после автоперезаливки" : "пинов нет через 2 ч после заливки", csv });
+      continue;
+    }
+    if (t.scheduled != null && t.scheduled > 0) { (t.retry ? out.recovered : out.ok).push(name); continue; }
+    if (t.checking) out.waiting.push({ site: name, until: t.checkUntil, retry: t.retry });
+  }
+  return out;
+}
 
 const ORDER: string[] = ["proxy_failed", "not_logged_in", "profile_not_found", "browser_missing", "dolphin_offline", "dolphin_auth", "rate_limited", "pinterest_rejected", "upload_form_changed", "profile_busy", "network", "unknown"];
 
 export function dayDigest(rows: TodayRow[]): DayDigest {
-  const withFile = rows.filter((r) => r.file && r.file.count > 0);
+  // После заливки пины помечены «залитыми», и файл дня становится пустым (count 0) — такие сайты тоже считаем.
+  const withFile = rows.filter((r) => (r.file && r.file.count > 0) || r.uploaded || (r.lastTask && r.lastTask.errorKind !== "no_file"));
   const failed = new Map<string, string[]>();
   let uploaded = 0, queued = 0, notStarted = 0;
   const checking: string[] = [], missing: string[] = [];
   for (const r of withFile) {
     if (r.uploaded) {
       uploaded++;
-      if (r.lastTask?.missing) missing.push(r.site.name);
+      if (r.lastTask?.missing && !r.lastTask.reupload) missing.push(r.site.name);
       else if (r.lastTask?.checking) checking.push(r.site.name);
       continue;
     }
@@ -47,7 +85,7 @@ export function dayDigest(rows: TodayRow[]): DayDigest {
     notStarted++;
   }
   return {
-    withFile: withFile.length, uploaded, queued, notStarted, checking, missing,
+    withFile: withFile.length, uploaded, queued, notStarted, checking, missing, pins: pinsCheck(withFile),
     failed: [...failed].map(([kind, sites]) => ({ kind, label: ERROR_LABELS[kind as ErrorKind] ?? kind, sites }))
       .sort((a, b) => (ORDER.indexOf(a.kind) + 100) % 100 - (ORDER.indexOf(b.kind) + 100) % 100 || b.sites.length - a.sites.length),
   };

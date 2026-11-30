@@ -8,7 +8,7 @@ import { ERROR_LABELS, isDay, type ErrorKind } from "@/lib/uploader/types";
 import { TZ } from "@/lib/pins/runs/stats";
 import { addDays, formatRu, todayKey } from "@/lib/pins/schedule/math";
 import { StartRunForm, type StartSite } from "@/components/uploader/StartRunForm";
-import { DayDigestCard, GrowthBanner, MissingPinsAlert } from "@/components/uploader/DayDigest";
+import { DayDigestCard, GrowthBanner, PinsCheckCard } from "@/components/uploader/DayDigest";
 import { dayDigest, growthAlerts } from "@/lib/uploader/digest";
 import { dupesText } from "@/lib/pins/export/uploaded";
 import { AccountBadge, AgentBadge, RunBadge, TaskBadge, ago, dt } from "@/components/uploader/ui";
@@ -47,7 +47,7 @@ export default async function UploaderTodayPage({ searchParams }: { searchParams
           {quick(today, "Сегодня")}{quick(addDays(today, 1), "Завтра")}{quick(addDays(today, -1), "Вчера")}
           <span className="help ml-2">Сайтов с файлом: <b>{withFile.length}</b> · залито: <b>{uploaded}</b>{noProfile ? <> · <span className="text-warn">без профиля: {noProfile}</span> (<Link href="/pinterest/uploader/mapping" className="underline">сопоставить</Link>)</> : null}</span>
         </div>
-        <MissingPinsAlert sites={digest.missing} />
+        <PinsCheckCard p={digest.pins} />
         <GrowthBanner g={growth} />
         <DayDigestCard d={digest} />
         <Card title="Запустить заливку" description="Отмечены сайты, у которых есть файл на день и нет отметки «залито». Агент идёт по сайтам по очереди (или по несколько, если задано), с паузами как у человека.">
@@ -64,7 +64,7 @@ export default async function UploaderTodayPage({ searchParams }: { searchParams
                 <td>{r.account ? <><AccountBadge status={r.account.status} />{r.account.pinUsername ? <span className="help ml-1">@{r.account.pinUsername}</span> : null}</> : <span className="help">—</span>}</td>
                 <td>{r.uploaded ? <span className="badge bg-ok-soft text-ok">✓ {dt(r.uploaded.at)}{r.uploaded.source === "auto" ? " · авто" : ""}</span> : <span className="help">нет</span>}{r.lastTask?.scheduled != null ? <div className={`text-[12.5px] ${r.lastTask.scheduled > 0 ? "text-ok" : "text-warn"}`}>в расписании: {r.lastTask.scheduled}{r.lastTask.createdShot ? <> · <a href={r.lastTask.createdShot} target="_blank" rel="noreferrer" className="underline">скрин Created</a></> : null}</div> : null}</td>
                 <td className="text-[12.5px]">{r.lastTask ? <Link href={`/pinterest/uploader/runs/${r.lastTask.runId}`} className="hover:underline"><TaskBadge status={r.lastTask.status} /> {r.lastTask.errorKind ? <span className="text-danger">{ERROR_LABELS[r.lastTask.errorKind as ErrorKind] ?? r.lastTask.error}</span> : r.lastTask.finishedAt ? ago(r.lastTask.finishedAt, now) : ""}</Link> : <span className="help">—</span>}
-                  {r.lastTask && !r.uploaded && (r.lastTask.status === "FAILED" || r.lastTask.status === "SKIPPED") && r.lastTask.errorKind !== "no_file" ? <div><a href={`/api/uploader/runs/${r.lastTask.runId}/file?task=${r.lastTask.id}`} className="underline">⬇ скачать CSV для ручной заливки</a></div> : null}</td>
+                  {r.lastTask && ((!r.uploaded && (r.lastTask.status === "FAILED" || r.lastTask.status === "SKIPPED") && r.lastTask.errorKind !== "no_file") || (r.lastTask.missing && !r.lastTask.reupload)) ? <div><a href={`/api/uploader/runs/${r.lastTask.runId}/file?task=${r.lastTask.id}`} className="underline">⬇ скачать CSV для ручной заливки</a></div> : null}</td>
               </tr>
             ))}</tbody>
           </table></div>
