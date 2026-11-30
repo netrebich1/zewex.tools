@@ -72,3 +72,74 @@ export async function copySheetTick(limit = 100): Promise<{ written: number; err
     running = false;
   }
 }
+
+/**
+ * Таблицы команд: все опубликованные мешап-статьи сайтов команды дописываются в её таблицу (вкладка = домен) в формате,
+ * которым команда ведёт статьи: Keyword | SEO Keyword | Focus Keyword | Сценарий | Режим | Pulish URL | Data Pulish | Geo | Lang | Статус.
+ * Что уже есть, определяется по URL в самой вкладке (строки, внесённые руками, не дублируются). WexOra → WexOra Articles.
+ */
+const TEAM_SHEETS: Record<string, string> = {
+  cmuzrhm6t0002wpl4xrznna9r: "1oJDW229m380svuFI8UY8vg7cfUdhNlWw7_GNiLeCCpc",
+};
+const TEAM_HEADER = ["Keyword", "SEO Keyword", "Focus Keyword", "Сценарий", "Режим", "Pulish URL", "Data Pulish", "Geo", "Lang", "Статус"];
+const normUrl = (u: string) => u.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "");
+const titleCase = (s: string) => s.replace(/\b[a-z]/g, (m) => m.toUpperCase());
+const isoStamp = (d: Date) => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: STAMP_TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+};
+let teamRunning = false;
+
+export async function copyTeamSheetTick(perSite = 200): Promise<{ written: number; errors: string[] }> {
+  if (teamRunning) return { written: 0, errors: [] };
+  teamRunning = true;
+  const errors: string[] = [];
+  let written = 0;
+  try {
+    for (const [teamId, spreadsheetId] of Object.entries(TEAM_SHEETS)) {
+      const sites = await prisma.artSite.findMany({ where: { teamId }, select: { id: true, name: true } });
+      const rows = await prisma.copyArticle.findMany({ where: { siteId: { in: sites.map((s) => s.id) } }, orderBy: { createdAt: "asc" }, select: { siteId: true, articleId: true, keyword: true, core: true } });
+      if (!rows.length) continue;
+      const arts = await prisma.article.findMany({ where: { id: { in: rows.map((r) => r.articleId) }, status: "COMPLETED", wpUrl: { not: null } }, select: { id: true, wpUrl: true, publishedAt: true } });
+      const art = new Map(arts.map((a) => [a.id, a]));
+      const meta = await sheetsFetch<{ sheets?: Array<{ properties?: { title?: string } }> }>(`/spreadsheets/${spreadsheetId}?fields=sheets.properties.title`);
+      const titles = (meta?.sheets ?? []).map((s) => s.properties?.title ?? "");
+      for (const site of sites) {
+        const mine = rows.filter((r) => r.siteId === site.id && art.has(r.articleId));
+        if (!mine.length) continue;
+        const domain = domainOf(site.name);
+        try {
+          let tab = titles.find((t) => domainOf(t) === domain);
+          if (!tab) {
+            await sheetsFetch(`/spreadsheets/${spreadsheetId}:batchUpdate`, { method: "POST", body: { requests: [{ addSheet: { properties: { title: domain } } }] } });
+            await sheetsFetch(`${rangePath(spreadsheetId, `${quoteTab(domain)}!A1`)}?valueInputOption=RAW`, { method: "PUT", body: { values: [TEAM_HEADER] } });
+            titles.push(domain);
+            tab = domain;
+          }
+          const cur = await sheetsFetch<{ values?: string[][] }>(rangePath(spreadsheetId, `${quoteTab(tab)}!A1:Z`));
+          const head = (cur.values?.[0] ?? TEAM_HEADER).map((h) => h.trim().toLowerCase());
+          const urlCol = Math.max(0, head.findIndex((h) => h.includes("url")));
+          const have = new Set((cur.values ?? []).slice(1).map((r) => normUrl(r[urlCol] ?? "")).filter(Boolean));
+          const values: string[][] = [];
+          for (const r of mine) {
+            const a = art.get(r.articleId)!;
+            if (have.has(normUrl(a.wpUrl!))) continue;
+            have.add(normUrl(a.wpUrl!));
+            values.push([r.keyword, r.keyword, titleCase(r.core), "мешап", "copy", a.wpUrl!, isoStamp(a.publishedAt ?? new Date()), "us", "en", "опубликовано"]);
+            if (values.length >= perSite) break;
+          }
+          if (!values.length) continue;
+          await sheetsFetch(`${rangePath(spreadsheetId, `${quoteTab(tab)}!A1`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { method: "POST", body: { values } });
+          written += values.length;
+        } catch (e) {
+          errors.push(`${domain}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+    }
+  } catch (e) {
+    errors.push(e instanceof Error ? e.message : String(e));
+  } finally {
+    teamRunning = false;
+  }
+  return { written, errors };
+}
