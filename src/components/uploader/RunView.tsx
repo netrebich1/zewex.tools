@@ -142,14 +142,21 @@ export function RunView({ initial }: { initial: RunViewT }) {
   const [zoom, setZoom] = useState<number | null>(null);
   const onZoom = (url: string) => setZoom(Math.max(0, shots.findIndex((s) => s.url === url)));
   const pct = run.total ? Math.round(((run.done + run.failed) / run.total) * 100) : 0;
+  const missing = uploads.filter((t) => t.result?.verify?.missing).map((t) => t.siteName);
   return (
     <div className="space-y-4">
+      {missing.length > 0 && (
+        <div className="rounded-xl border-2 border-danger bg-danger-soft px-4 py-3">
+          <div className="text-[17px] font-bold text-danger">⚠ ПИНОВ НЕТ: {missing.join(", ")}</div>
+          <div className="mt-1 text-[14px]">Через 2 часа после заливки (проверки каждые 30 минут) в «Scheduled Pins» пусто. Откройте профиль в Dolphin → Created и уведомления Pinterest; пинов нет — залейте CSV вручную или запустите снова.</div>
+        </div>
+      )}
       <Card>
         <div className="flex flex-wrap items-center gap-3 text-[13.5px]">
           <RunBadge status={run.status} />
           <span>Агент: <b>{run.agent.name}</b> <AgentBadge status={run.agent.status} />{run.agent.state ? <span className="help"> · {run.agent.state}</span> : null}</span>
           <span className="help">профилей одновременно: {run.parallel}</span>
-          {run.status === "VERIFY_WAIT" && run.verifyAt ? <span className="text-warn">проверка Created в {dt(run.verifyAt)}</span> : null}
+          {run.status === "VERIFY_WAIT" && run.verifyAt ? <span className="text-warn">следующая проверка Created в {dt(run.verifyAt)} <span className="help">(каждые 30 мин, до 2 ч после заливки)</span></span> : null}
           {run.verifyAttempts ? <span className="help">проверок: {run.verifyAttempts}</span> : null}
           {run.error ? <span className="text-danger">{run.error}</span> : null}
         </div>
@@ -171,7 +178,7 @@ export function RunView({ initial }: { initial: RunViewT }) {
         </table></div>
       </Card>
       {verifies.length > 0 && (
-        <Card title={`Проверка · ${verifies.length}`} description="Через 10 минут после заливки агент открывает профиль → вкладку Created и считает пины в «Scheduled Pins»; 0 — зайдёт ещё раз через 30 минут.">
+        <Card title={`Проверка · ${verifies.length}`} description="Сразу после заливки агент открывает профиль → вкладку Created и считает пины в «Scheduled Pins»; 0 — заходит снова каждые 30 минут, до 2 часов. Пинов так и нет — большое красное предупреждение здесь и на «Сегодня».">
           <div className="table-wrap"><table className="table">
             <thead><tr><th>Сайт / профиль</th><th className="col-sm">Фаза</th><th>Статус</th><th>Пинов</th><th>Что происходит</th><th className="col-sm">Начато</th><th></th></tr></thead>
             <tbody>{verifies.map((t) => <TaskRow key={t.id} t={t} runId={run.id} onZoom={onZoom} />)}</tbody>

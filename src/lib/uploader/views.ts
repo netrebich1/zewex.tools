@@ -13,7 +13,9 @@ export type TodayRow = {
   file: { fileName: string; count: number; issues: number; dupes: { uploaded: number; sameImage: number } } | null;
   account: { profileId: string | null; profileName: string | null; status: string; pausedUntil: Date | null; lastUploadAt: Date | null; lastError: string | null; pinUsername: string | null } | null;
   uploaded: { at: Date; source: string; note: string | null } | null;
-  lastTask: { id: string; runId: string; status: string; errorKind: string | null; error: string | null; finishedAt: Date | null; scheduled: number | null; createdShot: string | null } | null;
+  lastTask: { id: string; runId: string; status: string; errorKind: string | null; error: string | null; finishedAt: Date | null; scheduled: number | null; createdShot: string | null;
+    /** checking — пинов в расписании пока нет, перепроверки ещё идут; missing — 2 ч прошло, пинов нет. */
+    checking: boolean; missing: boolean } | null;
 };
 
 /** Таблица «Сегодня»: сайты с файлом на день, их профиль, состояние аккаунта, отметка заливки, последняя попытка. */
@@ -25,6 +27,7 @@ export async function todayRows(me: CurrentUser, day = todayKey(new Date(), TZ))
     prisma.prjUpload.findMany({ where: { pinSiteId: { in: ids }, day } }),
     prisma.uplTask.findMany({ where: { pinSiteId: { in: ids }, day, phase: "upload" }, orderBy: { updatedAt: "desc" }, select: { id: true, runId: true, pinSiteId: true, status: true, errorKind: true, error: true, finishedAt: true, result: true } }),
   ]);
+  const liveRuns = new Set((await prisma.uplRun.findMany({ where: { id: { in: [...new Set(tasks.map((t) => t.runId))] }, status: { in: ["RUNNING", "VERIFY_WAIT", "VERIFYING"] } }, select: { id: true } })).map((r) => r.id));
   const accBy = new Map(accounts.map((a) => [a.pinSiteId, a]));
   const upBy = new Map(uploads.map((u) => [u.pinSiteId, u]));
   const taskBy = new Map<string, (typeof tasks)[number]>();
@@ -36,12 +39,14 @@ export async function todayRows(me: CurrentUser, day = todayKey(new Date(), TZ))
     const a = accBy.get(s.id);
     const u = upBy.get(s.id);
     const t = taskBy.get(s.id);
+    const v = (t?.result as TaskResult | null)?.verify;
     out.push({
       site: { id: s.id, name: s.name, accessId: s.wpConnectionId },
       file,
       account: a ? { profileId: a.profileId, profileName: a.profileName, status: a.status, pausedUntil: a.pausedUntil, lastUploadAt: a.lastUploadAt, lastError: a.lastError, pinUsername: a.pinUsername } : null,
       uploaded: u ? { at: u.uploadedAt, source: u.source, note: u.note } : null,
-      lastTask: t ? { id: t.id, runId: t.runId, status: t.status, errorKind: t.errorKind, error: t.error, finishedAt: t.finishedAt, scheduled: (t.result as TaskResult | null)?.verify?.scheduled ?? null, createdShot: (t.result as TaskResult | null)?.verify?.screenshot ?? null } : null,
+      lastTask: t ? { id: t.id, runId: t.runId, status: t.status, errorKind: t.errorKind, error: t.error, finishedAt: t.finishedAt, scheduled: v?.scheduled ?? null, createdShot: v?.screenshot ?? null,
+        missing: !!v?.missing, checking: t.status === "DONE" && !v?.missing && (!v || v.processing) && liveRuns.has(t.runId) } : null,
     });
   }
   return out;

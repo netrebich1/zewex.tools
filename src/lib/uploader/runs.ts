@@ -13,7 +13,7 @@ import { userAsCurrent, visiblePinSites } from "./sites";
 import { setSiteIds } from "./sets";
 import { agentTeamId } from "./teams";
 import { statsRunsTick } from "./stats";
-import { ERROR_LABELS, LEASE_SEC, MAX_ATTEMPTS, OFFLINE_SEC, parseAgentSettings, parseSchedule, type ErrorKind, type TaskResult, type VerifyResult } from "./types";
+import { ERROR_LABELS, LEASE_SEC, MAX_ATTEMPTS, OFFLINE_SEC, VERIFY_WINDOW_MIN, parseAgentSettings, parseSchedule, type ErrorKind, type TaskResult, type VerifyResult } from "./types";
 
 export type CreateRunInput = { agentId: string; day: string; siteIds: string[]; parallel?: number; source?: "manual" | "schedule"; force?: boolean; userId?: string | null };
 export type CreateRunResult = { runId: string | null; queued: number; skipped: Array<{ siteName: string; reason: string }> };
@@ -108,7 +108,8 @@ async function counters(runId: string, phase = "upload") {
 /**
  * После закрытия любого задания: пересчёт счётчиков и переходы фаз.
  * upload: все закрыты → есть успешные → VERIFY_WAIT (через verifyDelayMin), иначе FAILED/STOPPED/DONE.
- * verify: все закрыты → где-то ещё «обрабатывается» и попытки остались → VERIFY_WAIT (через verifyRetryMin), иначе DONE.
+ * verify: все закрыты → где-то пинов в расписании ещё нет и с заливки не прошло VERIFY_WINDOW_MIN (2 ч) → VERIFY_WAIT
+ *   через verifyRetryMin (30 мин); окно вышло — таким сайтам verify.missing (большое предупреждение), запуск DONE.
  */
 export async function settleRun(runId: string): Promise<void> {
   const run = await prisma.uplRun.findUnique({ where: { id: runId } });
@@ -138,11 +139,22 @@ export async function settleRun(runId: string): Promise<void> {
   if (open > 0) { await prisma.uplRun.update({ where: { id: runId }, data: { ...base, status: run.stopRequested ? run.status : "VERIFYING" } }); return; }
   if (run.stopRequested) { await prisma.uplRun.update({ where: { id: runId }, data: { ...base, status: "STOPPED", finishedAt: new Date() } }); return; }
   const s = await uplSettings();
-  const uploads = await prisma.uplTask.findMany({ where: { runId, phase: "upload", status: "DONE" }, select: { result: true } });
-  const pending = uploads.some((t) => { const v = (t.result as TaskResult | null)?.verify; return !v || v.processing; });
-  if (pending && run.verifyAttempts < s.verifyRetries) {
-    await prisma.uplRun.update({ where: { id: runId }, data: { ...base, status: "VERIFY_WAIT", verifyAt: new Date(Date.now() + s.verifyRetryMin * 60_000) } });
+  const uploads = await prisma.uplTask.findMany({ where: { runId, phase: "upload", status: "DONE" }, select: { id: true, pinSiteId: true, day: true, finishedAt: true, result: true } });
+  const pendingTasks = uploads.filter((t) => { const v = (t.result as TaskResult | null)?.verify; return !v || v.processing; });
+  // Владелец 30.11: «повторно через 30 минут, и так до 2 часов; не появились — большое предупреждение». Окно — от последней заливки.
+  const lastUpload = Math.max(0, ...uploads.map((t) => t.finishedAt?.getTime() ?? 0));
+  const windowEnd = lastUpload + VERIFY_WINDOW_MIN * 60_000;
+  if (pendingTasks.length && Date.now() < windowEnd - 60_000) {
+    const next = Math.min(Date.now() + s.verifyRetryMin * 60_000, Math.max(windowEnd, Date.now() + 60_000));
+    await prisma.uplRun.update({ where: { id: runId }, data: { ...base, status: "VERIFY_WAIT", verifyAt: new Date(next) } });
     return;
+  }
+  for (const t of pendingTasks) {
+    const prev = (t.result as TaskResult | null) ?? {};
+    const v: VerifyResult = { ...(prev.verify ?? { published: null, failed: null, processing: true }), missing: true };
+    await prisma.uplTask.update({ where: { id: t.id }, data: { result: { ...prev, verify: v } as Prisma.InputJsonValue } });
+    await prisma.prjUpload.updateMany({ where: { pinSiteId: t.pinSiteId, day: t.day }, data: { note: `⚠ через ${VERIFY_WINDOW_MIN / 60} ч после заливки пинов в расписании нет${v.screenshot ? ` · ${v.screenshot}` : ""}` } });
+    void logEventByPinSite(t.pinSiteId, { kind: "export_verified", refId: `${t.pinSiteId}|${t.day}`, summary: `⚠ Пинов нет: через ${VERIFY_WINDOW_MIN / 60} ч после заливки за ${t.day} в расписании Pinterest пусто — проверьте профиль`, payload: { scheduled: v.scheduled ?? null, screenshot: v.screenshot ?? null, missing: true } });
   }
   await prisma.uplRun.update({ where: { id: runId }, data: { ...base, status: c.failed && !c.done ? "FAILED" : "DONE", finishedAt: new Date() } });
 }

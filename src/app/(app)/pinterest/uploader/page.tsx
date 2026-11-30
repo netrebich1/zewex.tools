@@ -8,7 +8,7 @@ import { ERROR_LABELS, isDay, type ErrorKind } from "@/lib/uploader/types";
 import { TZ } from "@/lib/pins/runs/stats";
 import { addDays, formatRu, todayKey } from "@/lib/pins/schedule/math";
 import { StartRunForm, type StartSite } from "@/components/uploader/StartRunForm";
-import { DayDigestCard, GrowthBanner } from "@/components/uploader/DayDigest";
+import { DayDigestCard, GrowthBanner, MissingPinsAlert } from "@/components/uploader/DayDigest";
 import { dayDigest, growthAlerts } from "@/lib/uploader/digest";
 import { dupesText } from "@/lib/pins/export/uploaded";
 import { AccountBadge, AgentBadge, RunBadge, TaskBadge, ago, dt } from "@/components/uploader/ui";
@@ -47,6 +47,7 @@ export default async function UploaderTodayPage({ searchParams }: { searchParams
           {quick(today, "Сегодня")}{quick(addDays(today, 1), "Завтра")}{quick(addDays(today, -1), "Вчера")}
           <span className="help ml-2">Сайтов с файлом: <b>{withFile.length}</b> · залито: <b>{uploaded}</b>{noProfile ? <> · <span className="text-warn">без профиля: {noProfile}</span> (<Link href="/pinterest/uploader/mapping" className="underline">сопоставить</Link>)</> : null}</span>
         </div>
+        <MissingPinsAlert sites={digest.missing} />
         <GrowthBanner g={growth} />
         <DayDigestCard d={digest} />
         <Card title="Запустить заливку" description="Отмечены сайты, у которых есть файл на день и нет отметки «залито». Агент идёт по сайтам по очереди (или по несколько, если задано), с паузами как у человека.">

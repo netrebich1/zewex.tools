@@ -24,6 +24,18 @@ export function GrowthBanner({ g }: { g: GrowthAlerts }) {
   );
 }
 
+/** Большое предупреждение: через 2 ч после заливки пинов в «Scheduled Pins» так и нет. */
+export function MissingPinsAlert({ sites }: { sites: string[] }) {
+  if (!sites.length) return null;
+  return (
+    <div className="rounded-xl border-2 border-danger bg-danger-soft px-4 py-3">
+      <div className="text-[17px] font-bold text-danger">⚠ ПИНОВ НЕТ: {sites.join(", ")}</div>
+      <div className="mt-1 text-[14px]">Файл залит, но через 2 часа (проверки каждые 30 минут) в «Scheduled Pins» на вкладке Created пусто.</div>
+      <div className="mt-1 help">Откройте профиль в Dolphin → Created и уведомления Pinterest: файл мог быть отклонён (ссылки, картинки, лимит аккаунта). Пинов нет — залейте CSV вручную или запустите заливку этого сайта снова.</div>
+    </div>
+  );
+}
+
 /** Итог заливки дня: залито, не залито по причинам, в очереди, не запускались; 0 пинов в расписании после проверки. */
 export function DayDigestCard({ d }: { d: DayDigest }) {
   if (!d.withFile) return null;
@@ -41,7 +53,7 @@ export function DayDigestCard({ d }: { d: DayDigest }) {
           <li key={f.kind}><b>{f.label}</b> — {f.sites.length}: <span className="help">{f.sites.join(", ")}</span></li>
         ))}</ul>
       )}
-      {d.emptySchedule.length > 0 && <div className="mt-1.5 text-warn">После проверки 0 пинов в расписании: {d.emptySchedule.join(", ")} — посмотрите скрин Created.</div>}
+      {d.checking.length > 0 && <div className="mt-1.5 text-warn">Пинов в расписании пока нет, перепроверка каждые 30 мин до 2 ч после заливки: {d.checking.join(", ")}</div>}
     </div>
   );
 }

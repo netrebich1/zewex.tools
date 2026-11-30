@@ -15,7 +15,10 @@ import type { SiteRow } from "./sites";
 export type DayDigest = {
   withFile: number; uploaded: number; queued: number; notStarted: number;
   failed: Array<{ kind: string; label: string; sites: string[] }>;
-  emptySchedule: string[];
+  /** Пинов в расписании пока нет, перепроверки идут (каждые 30 мин до 2 ч после заливки). */
+  checking: string[];
+  /** Через 2 ч после заливки пинов в расписании так и нет — большое предупреждение. */
+  missing: string[];
 };
 
 const ORDER: string[] = ["proxy_failed", "not_logged_in", "profile_not_found", "browser_missing", "dolphin_offline", "dolphin_auth", "rate_limited", "pinterest_rejected", "upload_form_changed", "profile_busy", "network", "unknown"];
@@ -24,11 +27,12 @@ export function dayDigest(rows: TodayRow[]): DayDigest {
   const withFile = rows.filter((r) => r.file && r.file.count > 0);
   const failed = new Map<string, string[]>();
   let uploaded = 0, queued = 0, notStarted = 0;
-  const emptySchedule: string[] = [];
+  const checking: string[] = [], missing: string[] = [];
   for (const r of withFile) {
     if (r.uploaded) {
       uploaded++;
-      if (r.lastTask?.scheduled === 0) emptySchedule.push(r.site.name);
+      if (r.lastTask?.missing) missing.push(r.site.name);
+      else if (r.lastTask?.checking) checking.push(r.site.name);
       continue;
     }
     const t = r.lastTask;
@@ -43,7 +47,7 @@ export function dayDigest(rows: TodayRow[]): DayDigest {
     notStarted++;
   }
   return {
-    withFile: withFile.length, uploaded, queued, notStarted, emptySchedule,
+    withFile: withFile.length, uploaded, queued, notStarted, checking, missing,
     failed: [...failed].map(([kind, sites]) => ({ kind, label: ERROR_LABELS[kind as ErrorKind] ?? kind, sites }))
       .sort((a, b) => (ORDER.indexOf(a.kind) + 100) % 100 - (ORDER.indexOf(b.kind) + 100) % 100 || b.sites.length - a.sites.length),
   };
