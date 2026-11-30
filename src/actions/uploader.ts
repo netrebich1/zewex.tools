@@ -267,6 +267,23 @@ export async function saveDolphinTokenAction(_p: FormState, f: FormData): Promis
   } catch (e) { return fail(e); }
 }
 
+/** «Обновить профили»: агенты команды пришлют список профилей Dolphin при следующем опросе (раз в 20 с), а не через час. */
+export async function askProfilesAction(_p: FormState, f: FormData): Promise<FormState> {
+  const me = await requireUploader();
+  const teamId = str(f, "teamId");
+  if (me.role !== "ADMIN" && !me.teams.some((t) => t.id === teamId)) return { error: "Это не ваша команда" };
+  try {
+    const agents = await prisma.uplAgent.findMany({ where: { teamId, revokedAt: null }, select: { id: true, status: true, version: true } });
+    if (!agents.length) return { error: "У команды нет агента — добавьте его на странице «Агенты»" };
+    await prisma.uplAgent.updateMany({ where: { id: { in: agents.map((a) => a.id) } }, data: { profilesAsked: new Date() } });
+    refresh(`${BASE}/mapping`, `${BASE}/agents`);
+    const online = agents.filter((a) => a.status !== "offline").length;
+    return online
+      ? { ok: "Запросил у агента свежий список профилей Dolphin — появится в течение минуты, обновите страницу" }
+      : { ok: "Запрос сохранён, но агент команды не на связи: профили придут, когда он запустится (окно Zewex Uploader на ПК)" };
+  } catch (e) { return fail(e); }
+}
+
 /** Токен Яндекс Метрики команды: проверяем запросом списка счётчиков, храним зашифрованным; первый сбор — в течение 10 минут. */
 export async function saveMetrikaTokenAction(_p: FormState, f: FormData): Promise<FormState> {
   const me = await requireUploader();

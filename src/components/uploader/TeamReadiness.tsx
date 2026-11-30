@@ -3,6 +3,9 @@ import type { ReactNode } from "react";
 import type { TeamReadiness } from "@/lib/uploader/teams";
 import { Card } from "@/components/ui";
 import { dt } from "./ui";
+import { ActionForm } from "@/components/ActionForm";
+import { SubmitButton } from "@/components/ui/SubmitButton";
+import { askProfilesAction } from "@/actions/uploader";
 
 /**
  * Готовность команд к заливке: цепочка «токен Dolphin команды → агент команды → профили → сопоставление».
@@ -42,6 +45,11 @@ function TeamBox({ r }: { r: TeamReadiness }) {
           {!s.ok && i === firstBad && s.fix ? <div className="ml-4 help">→ {s.fix}</div> : null}
         </li>
       ))}</ul>
+      {r.agents.length > 0 && (
+        <ActionForm action={askProfilesAction} hidden={{ teamId: r.teamId }} className="mt-2">
+          <SubmitButton className="btn-ghost btn-sm" pendingText="Запрашиваю…">↻ Обновить профили из Dolphin</SubmitButton>
+        </ActionForm>
+      )}
     </div>
   );
 }

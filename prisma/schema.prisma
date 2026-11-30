@@ -2930,6 +2930,8 @@ model UplAgent {
   lastScheduledDay String?   @db.VarChar(10)
   /// Команда портала (Team.id): агент получает токен Dolphin этой команды и заливает только её профили
   teamId           String?   @db.VarChar(191)
+  /// Кнопка «Обновить профили»: агент пришлёт список профилей Dolphin при следующем опросе (≥ 0.1.14), после — null
+  profilesAsked    DateTime?
   revokedAt        DateTime?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt

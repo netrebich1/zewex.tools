@@ -28,6 +28,7 @@ async function main() {
   let pollSec = 20;
   let lastProfilesAt = 0;
   let lastHelloAt = 0;
+  let askedSyncAt = 0;
   const stopRuns = new Set<string>();
   const running = new Map<string, Promise<void>>();
   let shuttingDown = false;
@@ -76,6 +77,12 @@ async function main() {
       const r = await api.next(running.size, log.state());
       await maybeUpdate(r.latest, r.latestUrl, running.size);
       for (const id of r.stop) stopRuns.add(id);
+      // Не чаще раза в 2 минуты: если Dolphin не отвечает, флаг на портале остаётся, а опрос идёт каждые 20 с.
+      if (r.syncProfiles && Date.now() - askedSyncAt > 2 * 60_000) {
+        askedSyncAt = Date.now();
+        log.info("портал просит обновить список профилей Dolphin");
+        await syncProfiles().catch((e) => { log.warn("список профилей не отправлен", e); lastProfilesAt = Date.now() - 50 * 60_000; });
+      }
       if (r.tasks.length) {
         if (!(await dolphin.alive())) {
           log.setState("Dolphin Anty не запущен — задания ждут");

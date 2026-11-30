@@ -92,6 +92,7 @@ export async function profiles(ctx: Ctx, b: Body) {
     const name = p ? str(p.name, 190) : null;
     if (name && name !== a.profileName) await prisma.uplAccount.update({ where: { id: a.id }, data: { profileName: name } });
   }
+  if (ctx.agent.profilesAsked) await prisma.uplAgent.update({ where: { id: ctx.agent.id }, data: { profilesAsked: null } });
   return { ok: true, saved: n, foreign: foreign.size };
 }
 
@@ -148,9 +149,10 @@ export async function next(ctx: Ctx, b: Body) {
       free--;
     }
   }
-  if (!out.length && !stop.length) return { tasks: [], stop: [], wait: 20, reason: runs.length ? "Все задания в работе." : "Запусков нет." };
+  const syncProfiles = !!ctx.agent.profilesAsked;
+  if (!out.length && !stop.length) return { tasks: [], stop: [], wait: 20, reason: runs.length ? "Все задания в работе." : "Запусков нет.", syncProfiles };
   if (out.length) await prisma.uplAgent.update({ where: { id: ctx.agent.id }, data: { status: "busy" } });
-  return { tasks: out, stop };
+  return { tasks: out, stop, syncProfiles };
 }
 
 async function leasedTask(taskId: unknown): Promise<UplTask> {
