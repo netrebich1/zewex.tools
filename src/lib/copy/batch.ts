@@ -157,15 +157,17 @@ export async function copyBatchTick(): Promise<{ built: number; failed: number }
   try {
     const st = await copySettings();
     // Партии идут поочерёдно (24.11: новые партии стояли, пока старая не соберётся целиком): по пункту от каждой по кругу.
+    // Партии с приоритетом собираются первыми и забирают весь проход; остальные — на оставшиеся места (сортировка по priority выше).
     const per = Math.max(1, Math.ceil(ITEMS_PER_TICK / batches.length));
     const queues: { b: (typeof batches)[number]; items: Awaited<ReturnType<typeof prisma.copyBatchItem.findMany>> }[] = [];
     for (const b of batches) {
-      const items = await prisma.copyBatchItem.findMany({ where: { batchId: b.id, status: "pending" }, orderBy: { position: "asc" }, take: per });
+      const items = await prisma.copyBatchItem.findMany({ where: { batchId: b.id, status: "pending" }, orderBy: { position: "asc" }, take: b.priority > 0 ? ITEMS_PER_TICK : per });
       if (!items.length) await prisma.copyBatch.update({ where: { id: b.id }, data: { status: "done", finishedAt: new Date() } });
       else queues.push({ b, items });
     }
     const order: { b: (typeof batches)[number]; it: (typeof queues)[number]["items"][number] }[] = [];
-    for (let k = 0; k < per; k++) for (const q of queues) if (q.items[k]) order.push({ b: q.b, it: q.items[k] });
+    for (const q of queues) if (q.b.priority > 0) for (const it of q.items) order.push({ b: q.b, it });
+    for (let k = 0; k < per; k++) for (const q of queues) if (q.b.priority <= 0 && q.items[k]) order.push({ b: q.b, it: q.items[k] });
     const stopped = new Set<string>();
     for (const { b, it } of order) {
       if (built + failed >= ITEMS_PER_TICK) break;
