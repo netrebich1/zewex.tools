@@ -11,6 +11,7 @@ import { StartRunForm, type StartSite } from "@/components/uploader/StartRunForm
 import { DayDigestCard, GrowthBanner, PinsCheckCard } from "@/components/uploader/DayDigest";
 import { dayDigest, growthAlerts } from "@/lib/uploader/digest";
 import { dupesText } from "@/lib/pins/export/uploaded";
+import { profileScope } from "@/lib/uploader/teams";
 import { AccountBadge, AgentBadge, RunBadge, TaskBadge, ago, dt } from "@/components/uploader/ui";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +22,7 @@ export default async function UploaderTodayPage({ searchParams }: { searchParams
   const q = await searchParams;
   const today = todayKey(new Date(), TZ);
   const day = isDay(sp(q, "day") ?? "") ? (sp(q, "day") as string) : today;
-  const [rows, agents, runs, sets, profileCount] = await Promise.all([todayRows(me, day), agentRows(me), runRows(me, 5), setRows(me), prisma.uplProfile.count({ where: { teamId: { in: me.activeTeamId ? [me.activeTeamId] : me.teamIds } } })]);
+  const [rows, agents, runs, sets, profileCount] = await Promise.all([todayRows(me, day), agentRows(me), runRows(me, 5), setRows(me), prisma.uplProfile.count({ where: { teamId: { in: [...(me.activeTeamId ? [me.activeTeamId] : me.teamIds), ...(await profileScope(me)).borrow] } } })]);
   const growth = await growthAlerts(await visiblePinSites(me), today);
   const digest = dayDigest(rows);
   const now = new Date();

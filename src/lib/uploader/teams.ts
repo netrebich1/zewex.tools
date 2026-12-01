@@ -17,6 +17,27 @@ export async function agentTeamId(agent: Pick<UplAgent, "teamId" | "userId">): P
   return m.length === 1 ? m[0].teamId : null;
 }
 
+/**
+ * Какие профили Dolphin можно привязать сайту (владелец 01.12.2026). Обычно — только профили команды сайта. Но у команды
+ * может не быть своего Dolphin (WexOra — общий проект владельца с партнёром: токена и агента нет, профили её сайтов лежат
+ * в Dolphin Zewex, заливает владелец). Тогда сайту такой команды можно взять профиль из Dolphin команд, чьи агенты есть
+ * у этого человека (и команд, где он состоит). Заливать будет агент команды профиля — createRun это и так проверяет.
+ */
+export type ProfileScope = { borrow: Set<string>; withDolphin: Set<string> };
+export async function profileScope(me: CurrentUser): Promise<ProfileScope> {
+  const [agents, tokens] = await Promise.all([
+    prisma.uplAgent.findMany({ where: { userId: me.id, revokedAt: null }, select: { teamId: true, userId: true } }),
+    prisma.uplTeamToken.findMany({ select: { teamId: true } }),
+  ]);
+  const borrow = new Set<string>(me.teamIds);
+  for (const a of agents) { const t = await agentTeamId(a); if (t) borrow.add(t); }
+  return { borrow, withDolphin: new Set(tokens.map((t) => t.teamId)) };
+}
+export function profileAllowed(scope: ProfileScope | null, site: { teamId?: string }, p: { teamId?: string | null }): boolean {
+  if (!site.teamId || p.teamId === site.teamId) return true;
+  return !!scope && !!p.teamId && !scope.withDolphin.has(site.teamId) && scope.borrow.has(p.teamId);
+}
+
 /** Расшифрованный токен Dolphin команды (только агенту этой команды). */
 export async function teamDolphinToken(teamId: string | null): Promise<string | null> {
   if (!teamId) return null;

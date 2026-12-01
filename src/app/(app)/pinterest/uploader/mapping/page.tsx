@@ -3,12 +3,12 @@ import { prisma } from "@/lib/db";
 import { Card, PageHeader } from "@/components/ui";
 import { AutoForm } from "@/components/projects/AutoForm";
 import { requireUploader, visiblePinSites } from "@/lib/uploader/access";
-import { matchScore, sameTeam, suggestProfiles } from "@/lib/uploader/match";
+import { matchScore, suggestProfiles } from "@/lib/uploader/match";
 import { setAccountStatusAction, setProfileAction } from "@/actions/uploader";
 import { AccountBadge, dt } from "@/components/uploader/ui";
 import { ProfileSelect } from "@/components/uploader/ProfileSelect";
 import { TeamReadinessCard } from "@/components/uploader/TeamReadiness";
-import { myReadiness } from "@/lib/uploader/teams";
+import { myReadiness, profileAllowed, profileScope } from "@/lib/uploader/teams";
 import { AcceptAllSure, AcceptSuggestion } from "@/components/uploader/MappingControls";
 
 export const dynamic = "force-dynamic";
@@ -20,12 +20,14 @@ export const dynamic = "force-dynamic";
 export default async function UploaderMappingPage() {
   const me = await requireUploader();
   const sites = await visiblePinSites(me);
-  const [accounts, profiles, lastEvents, ready] = await Promise.all([
+  const [accounts, profiles, lastEvents, ready, scope] = await Promise.all([
     prisma.uplAccount.findMany({ where: { pinSiteId: { in: sites.map((s) => s.id) } } }),
     prisma.uplProfile.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, tags: true, seenAt: true, teamId: true } }),
     prisma.uplEvent.findMany({ where: { pinSiteId: { in: sites.map((s) => s.id) }, result: { not: "ok" } }, orderBy: { at: "desc" }, take: 30 }),
     myReadiness(me),
+    profileScope(me),
   ]);
+  const allow = (s: { teamId?: string }, p: { teamId?: string | null }) => profileAllowed(scope, s, p);
   const accBy = new Map(accounts.map((a) => [a.pinSiteId, a]));
   const takenBy = new Map<string, string>();
   for (const a of accounts) if (a.profileId) takenBy.set(a.profileId, a.pinSiteId);
@@ -33,7 +35,7 @@ export default async function UploaderMappingPage() {
   const now = new Date();
   const unmapped = sites.filter((s) => !accBy.get(s.id)?.profileId).length;
   const allAccounts = await prisma.uplAccount.findMany({ where: { profileId: { not: null } }, select: { pinSiteId: true, profileId: true } });
-  const suggestions = suggestProfiles(sites, profiles, allAccounts);
+  const suggestions = suggestProfiles(sites, profiles, allAccounts, allow);
   const sure = [...suggestions.values()].filter((l) => l[0]?.sure).length;
 
   return (
@@ -46,10 +48,10 @@ export default async function UploaderMappingPage() {
             <thead><tr><th>Сайт</th><th>Профиль Dolphin</th><th>Предложение</th><th>Аккаунт Pinterest</th><th>Последняя заливка</th><th>Состояние</th><th></th></tr></thead>
             <tbody>{sites.map((s) => {
               const a = accBy.get(s.id);
-              // Только профили Dolphin команды сайта (и уже привязанный, чтобы было видно, что выбрано).
-              const options = profiles.filter((p) => (sameTeam(s, p) && !takenBy.has(p.id)) || takenBy.get(p.id) === s.id);
+              // Профили Dolphin команды сайта; у команды без своего Dolphin (WexOra) — и из Dolphin ваших агентов. Плюс уже привязанный.
+              const options = profiles.filter((p) => (allow(s, p) && !takenBy.has(p.id)) || takenBy.get(p.id) === s.id);
               const sug = suggestions.get(s.id)?.[0];
-              const twins = options.filter((p) => sameTeam(s, p) && matchScore(s, p) === 2);
+              const twins = options.filter((p) => allow(s, p) && matchScore(s, p) === 2);
               return (
                 <tr key={s.id} className={a?.profileId ? "" : "bg-warn-soft/40"}>
                   <td className="font-medium">{s.wpConnectionId ? <Link href={`/pinterest/projects/${s.wpConnectionId}`} className="hover:underline">{s.name}</Link> : s.name}</td>

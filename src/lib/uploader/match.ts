@@ -46,7 +46,7 @@ export type Suggestion = { pinSiteId: string; profileId: string; profileName: st
  * Предложения для сайтов без профиля. `sure` — пара однозначная: у сайта ровно один лучший профиль, и этот профиль
  * лучше всего подходит только этому сайту (иначе выбирает человек). Уже занятые профили не предлагаются.
  */
-export function suggestProfiles(sites: MatchSite[], profiles: MatchProfile[], accounts: MatchAccount[]): Map<string, Suggestion[]> {
+export function suggestProfiles(sites: MatchSite[], profiles: MatchProfile[], accounts: MatchAccount[], allow: (s: MatchSite, p: MatchProfile) => boolean = sameTeam): Map<string, Suggestion[]> {
   const taken = new Set(accounts.map((a) => a.profileId).filter((x): x is string => !!x));
   const mapped = new Set(accounts.filter((a) => a.profileId).map((a) => a.pinSiteId));
   const free = profiles.filter((p) => !taken.has(p.id));
@@ -54,7 +54,7 @@ export function suggestProfiles(sites: MatchSite[], profiles: MatchProfile[], ac
   const bestForProfile = new Map<string, { score: number; sites: string[] }>();
   for (const s of sites) {
     if (mapped.has(s.id)) continue;
-    const list = free.filter((p) => sameTeam(s, p)).map((p) => ({ p, score: matchScore(s, p) })).filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.p.name.localeCompare(b.p.name));
+    const list = free.filter((p) => allow(s, p)).map((p) => ({ p, score: matchScore(s, p) })).filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.p.name.localeCompare(b.p.name));
     if (!list.length) continue;
     out.set(s.id, list.slice(0, 5).map(({ p, score }) => ({ pinSiteId: s.id, profileId: p.id, profileName: p.name, score, sure: false })));
     for (const { p, score } of list) {

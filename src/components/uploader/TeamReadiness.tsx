@@ -23,7 +23,13 @@ export function TeamReadinessCard({ rows, title = "Готовность кома
 function TeamBox({ r }: { r: TeamReadiness }) {
   const online = r.agents.filter((a) => a.online);
   const wrong = r.agents.find((a) => a.state && /другой аккаунт/i.test(a.state));
-  const steps: Array<{ ok: boolean; label: ReactNode; fix?: ReactNode }> = [
+  // Команда без своего Dolphin (WexOra, 01.12.2026): профили её сайтов берутся из Dolphin агента того, кто заливает.
+  const borrowed = !r.token && !r.agents.length && !r.profiles;
+  const steps: Array<{ ok: boolean; label: ReactNode; fix?: ReactNode }> = borrowed ? [
+    { ok: true, label: <>Своего Dolphin нет — профили сайтов берутся из Dolphin вашего агента, заливает ваш агент</> },
+    { ok: r.sites > 0 && r.mapped === r.sites, label: <>Сайтов сопоставлено: {r.mapped} из {r.sites}</>,
+      fix: <Link href="/pinterest/uploader/mapping" className="underline">Сопоставление</Link> },
+  ] : [
     { ok: !!r.token, label: r.token ? <>Токен Dolphin команды: {r.token}</> : "Токен Dolphin команды не задан",
       fix: <>лид или админ: <Link href="/pinterest/uploader/settings" className="underline">Настройки</Link> → токен для «{r.teamName}»</> },
     { ok: online.length > 0,

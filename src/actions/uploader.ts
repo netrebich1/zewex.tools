@@ -14,7 +14,7 @@ import { createRun, retryFailed, stopRun, uplSettings } from "@/lib/uploader/run
 import { ACCOUNT_STATUS_LABELS, DEFAULT_HUMANIZE, HUMANIZE_FIELDS, isDay, parseHumanize, parseSchedule, type UplHumanize } from "@/lib/uploader/types";
 import { suggestProfiles } from "@/lib/uploader/match";
 import { setFor } from "@/lib/uploader/sets";
-import { agentTeamOptions, teamTokenRows } from "@/lib/uploader/teams";
+import { agentTeamOptions, profileAllowed, profileScope, teamTokenRows } from "@/lib/uploader/teams";
 import { metrikaCounters } from "@/lib/projects/stats";
 
 export type FormState = { error?: string; ok?: string };
@@ -93,7 +93,7 @@ async function bindProfile(me: CurrentUser, pinSiteId: string, profileId: string
     if (!site) throw new Error("Сайт не найден или закрыт для вас");
     const profile = profileId ? await prisma.uplProfile.findUnique({ where: { id: profileId } }) : null;
     if (profileId && !profile) throw new Error("Профиль не найден в списке агентов");
-    if (profile && profile.teamId !== site.teamId) throw new Error(`Профиль «${profile.name}» из Dolphin другой команды — сайту можно привязать только профиль своей команды`);
+    if (profile && !profileAllowed(await profileScope(me), site, profile)) throw new Error(`Профиль «${profile.name}» из Dolphin другой команды — сайту можно привязать только профиль своей команды (или из Dolphin вашего агента, если у команды сайта своего Dolphin нет)`);
     const taken = profileId ? await prisma.uplAccount.findFirst({ where: { profileId, pinSiteId: { not: pinSiteId } }, select: { pinSiteId: true } }) : null;
     if (taken) {
       const other = await prisma.pinSite.findUnique({ where: { id: taken.pinSiteId }, select: { name: true } });
@@ -133,7 +133,8 @@ export async function acceptAllSureAction(): Promise<FormState> {
   try {
     const sites = await visiblePinSites(me);
     const [profiles, accounts] = await Promise.all([prisma.uplProfile.findMany({ select: { id: true, name: true, tags: true, teamId: true } }), prisma.uplAccount.findMany({ where: { profileId: { not: null } }, select: { pinSiteId: true, profileId: true } })]);
-    const sug = suggestProfiles(sites, profiles, accounts);
+    const scope = await profileScope(me);
+    const sug = suggestProfiles(sites, profiles, accounts, (s, p) => profileAllowed(scope, s, p));
     let n = 0;
     for (const [siteId, list] of sug) {
       if (!list[0]?.sure) continue;
