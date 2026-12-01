@@ -19,7 +19,7 @@ export const SLOT_EMBED = "embed";
 export const SLOT_BRIEF = "brief";
 export const DEFAULT_EMBED_MODEL = "baai/bge-m3";
 export const DEFAULT_CLASSIFY_MODEL = "deepseek/deepseek-v4-flash";
-export const DEFAULT_BRIEF_MODEL = "google/gemini-2.5-flash";
+export const DEFAULT_BRIEF_MODEL = "google/gemini-3.1-flash-lite";
 
 export const PRIORITY_LABELS: Record<string, string> = { must: "Обязательно", should: "Стоит взять", maybe: "По желанию" };
 

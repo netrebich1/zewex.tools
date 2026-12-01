@@ -9,7 +9,7 @@ import { hasPrompt } from "./prompts";
 import { BLOG_STAGES, OPTIONAL_PROMPT_KEYS, STAGE_INFO } from "./stages";
 import { DEFAULT_PARAMS, DEFAULT_PHOTO_SEARCH, DEFAULT_PUBLISH, SLOTS, SLOT_LABELS, type BlogPhotoSearch, type BlogPrompt, type BlogPublish, type BlogRecipeParams, type BlogRecipeShape, type BlogRecipeSnapshot, type BlogRunSettings, type SlotKey } from "./types";
 
-export const POPULAR_MODELS = ["openrouter:google/gemini-2.5-flash-lite", "openrouter:google/gemini-2.5-flash", "openrouter:deepseek/deepseek-v4-flash", "openrouter:deepseek/deepseek-v4-pro-0813", "openrouter:anthropic/claude-sonnet-4.5"];
+export const POPULAR_MODELS = ["openrouter:google/gemini-2.5-flash-lite", "openrouter:google/gemini-3.1-flash-lite", "openrouter:deepseek/deepseek-v4-flash", "openrouter:deepseek/deepseek-v4-pro-0813", "openrouter:anthropic/claude-sonnet-4.5"];
 
 const num = (v: unknown, d: number, min: number, max: number) => {
   const n = Number(v);

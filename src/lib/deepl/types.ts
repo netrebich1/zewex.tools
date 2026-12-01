@@ -31,7 +31,7 @@ export const CLONE_MODELS: { value: string; label: string }[] = [
   { value: "", label: "модель как в прогоне (устаревшие → рекомендованная)" },
   { value: "openai/gpt-5.6-luna", label: "GPT-5.6 Luna — рекомендованная" },
   { value: "google/gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite — дешёвая" },
-  { value: "google/gemini-2.5-flash", label: "Gemini 2.5 Flash" },
+  { value: "google/gemini-3.1-flash-lite", label: "Gemini 3.1 Flash Lite" },
   { value: "google/gemini-3.5-flash-lite", label: "Gemini 3.5 Flash Lite" },
   { value: "anthropic/claude-haiku-5.5", label: "Claude Haiku 5.5" },
   { value: "mistralai/mistral-small-3.2-24b-instruct", label: "Mistral Small 3.2 — самая дешёвая" },

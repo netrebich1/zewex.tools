@@ -8,7 +8,7 @@ export const BASE_PATH = "/discovery/competitors";
 export const SLOT_DFS = "seo_dfs";
 export const SLOT_TEXT = "text_main";
 /** Модель кластеризации, если в правиле слота стоит другой провайдер — берётся модель правила. */
-export const CLUSTER_MODEL = "openrouter:google/gemini-2.5-flash";
+export const CLUSTER_MODEL = "openrouter:google/gemini-3.1-flash-lite";
 
 /** Каталог хранит площадки, добавленные не раньше этого срока (фильтр Collaborator add_system=4 — 3 месяца). */
 export const KEEP_DAYS = 92;

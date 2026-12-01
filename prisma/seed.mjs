@@ -53,7 +53,7 @@ for (const s of sections) {
 
 // Модели по умолчанию: с ними ключ подключается к сервису одной галочкой, без выбора модели.
 const defaults = {
-  openrouter: { chat: ["google/gemini-2.5-flash", "Gemini 2.5 Flash (OpenRouter)", 0.3, 2.5], image: ["google/gemini-2.5-flash-image", "Gemini 2.5 Flash Image (OpenRouter)", null, null, 0.04] },
+  openrouter: { chat: ["google/gemini-3.1-flash-lite", "Gemini 3.1 Flash Lite (OpenRouter)", 0.25, 1.5], image: ["google/gemini-2.5-flash-image", "Gemini 2.5 Flash Image (OpenRouter)", null, null, 0.04] },
   laozhang: { chat: ["gemini-2.5-flash", "Gemini 2.5 Flash (laozhang)", 0.3, 2.5], image: ["gpt-image-2", "GPT Image 2 (laozhang)", null, null, 0.02] },
   // gpt-image-2 у OpenAI тарифицируется по токенам: текст запроса $5, готовая картинка $30 за 1M (цена «за картинку» давала неверный расход).
   openai: { chat: ["gpt-4.1-mini", "GPT-4.1 mini", 0.4, 1.6], image: ["gpt-image-2", "GPT Image 2", 5, 30, null] },
@@ -380,7 +380,7 @@ if (pinterest) {
   await prisma.slot.upsert({
     where: { projectId_key: { projectId: kwProject.id, key: "vision" } },
     update: { preferProviders: "openrouter,laozhang,openai" },
-    create: { projectId: kwProject.id, key: "vision", name: "Оформление пинов (vision)", capability: "CHAT", description: "Коллаж, фото с надписью или чистое фото — по картинкам пинов топ-10; модель со зрением (например, google/gemini-2.5-flash)", preferProviders: "openrouter,laozhang,openai" },
+    create: { projectId: kwProject.id, key: "vision", name: "Оформление пинов (vision)", capability: "CHAT", description: "Коллаж, фото с надписью или чистое фото — по картинкам пинов топ-10; модель со зрением (например, google/gemini-3.1-flash-lite)", preferProviders: "openrouter,laozhang,openai" },
   });
 }
 // ───────────────────────────── Проекты (CRM по Pinterest-сайтам) ─────────────────────────────
@@ -415,7 +415,7 @@ if (discoveryNews) {
   const newsSlots = [
     { key: "text_main", name: "Классификация материалов", capability: "CHAT", description: "Категория, сущности, визуальность, чувствительность — пачками по 10 (deepseek-v4-flash)", preferProviders: "openrouter" },
     { key: "embed", name: "Эмбеддинги заголовков", capability: "EMBEDDING", description: "Склейка дублей в кластеры и фильтр «наше / не наше» (baai/bge-m3)", preferProviders: "openrouter" },
-    { key: "brief", name: "Углы и ТЗ", capability: "CHAT", description: "Три угла по кнопке «В работу» и ТЗ для Claude в стиле редакции (google/gemini-2.5-flash)", preferProviders: "openrouter" },
+    { key: "brief", name: "Углы и ТЗ", capability: "CHAT", description: "Три угла по кнопке «В работу» и ТЗ для Claude в стиле редакции (google/gemini-3.1-flash-lite)", preferProviders: "openrouter" },
   ];
   for (const s of newsSlots) {
     await prisma.slot.upsert({ where: { projectId_key: { projectId: newsProject.id, key: s.key } }, update: { preferProviders: s.preferProviders }, create: { projectId: newsProject.id, ...s } });
@@ -430,7 +430,7 @@ if (discoveryNews) {
     const models = {
       text_main: await prisma.model.findUnique({ where: { providerId_modelId: { providerId: orNews.id, modelId: "deepseek/deepseek-v4-flash" } } }),
       embed: await prisma.model.findUnique({ where: { providerId_modelId: { providerId: orNews.id, modelId: "baai/bge-m3" } } }),
-      brief: await prisma.model.findUnique({ where: { providerId_modelId: { providerId: orNews.id, modelId: "google/gemini-2.5-flash" } } }),
+      brief: await prisma.model.findUnique({ where: { providerId_modelId: { providerId: orNews.id, modelId: "google/gemini-3.1-flash-lite" } } }),
     };
     if (key) {
       for (const s of newsSlots) {
@@ -470,17 +470,17 @@ if (discoverySocial) {
   const socialSlot = await prisma.slot.upsert({
     where: { projectId_key: { projectId: socialProject.id, key: "text_main" } },
     update: { preferProviders: "openrouter" },
-    create: { projectId: socialProject.id, key: "text_main", name: "Тексты постов", capability: "CHAT", description: "Посты для всех выбранных сетей одним вызовом на статью (google/gemini-2.5-flash)", preferProviders: "openrouter" },
+    create: { projectId: socialProject.id, key: "text_main", name: "Тексты постов", capability: "CHAT", description: "Посты для всех выбранных сетей одним вызовом на статью (google/gemini-3.1-flash-lite)", preferProviders: "openrouter" },
   });
   const orSocial = await prisma.provider.findUnique({ where: { slug: "openrouter" } });
   const wexoraSocial = await prisma.team.findUnique({ where: { slug: "wexora" } });
   if (orSocial && wexoraSocial) {
     const key = await prisma.apiKey.findFirst({ where: { teamId: wexoraSocial.id, providerId: orSocial.id, status: "ACTIVE" }, orderBy: { createdAt: "asc" } });
-    const model = await prisma.model.findUnique({ where: { providerId_modelId: { providerId: orSocial.id, modelId: "google/gemini-2.5-flash" } } });
+    const model = await prisma.model.findUnique({ where: { providerId_modelId: { providerId: orSocial.id, modelId: "google/gemini-3.1-flash-lite" } } });
     const has = await prisma.binding.findFirst({ where: { scope: "TEAM_PROJECT", slotId: socialSlot.id, teamId: wexoraSocial.id } });
     if (!has && key && model) {
       await prisma.binding.create({ data: { scope: "TEAM_PROJECT", slotId: socialSlot.id, teamId: wexoraSocial.id, providerId: orSocial.id, modelId: model.id, apiKeyId: key.id } });
-      console.log("social: rule text_main → WexOra / google/gemini-2.5-flash");
+      console.log("social: rule text_main → WexOra / google/gemini-3.1-flash-lite");
     }
   }
 }
@@ -495,7 +495,7 @@ if (discoveryComp) {
   });
   const compSlots = [
     { key: "seo_dfs", name: "Запросы сайта (DataForSEO)", capability: "SEO_DATA", description: "Запросы площадки в топ-30 Google по базе её страны (DataForSEO Labs, около $0.05 за сайт)", preferProviders: "dataforseo", provider: "dataforseo", model: null },
-    { key: "text_main", name: "Кластеры и выводы", capability: "CHAT", description: "Группировка запросов в кластеры и вывод по площадке (google/gemini-2.5-flash, около $0.01 за сайт)", preferProviders: "openrouter", provider: "openrouter", model: "google/gemini-2.5-flash" },
+    { key: "text_main", name: "Кластеры и выводы", capability: "CHAT", description: "Группировка запросов в кластеры и вывод по площадке (google/gemini-3.1-flash-lite, около $0.01 за сайт)", preferProviders: "openrouter", provider: "openrouter", model: "google/gemini-3.1-flash-lite" },
   ];
   const wexoraComp = await prisma.team.findUnique({ where: { slug: "wexora" } });
   for (const sl of compSlots) {
@@ -530,16 +530,16 @@ if (stylistSection) {
   const stSlot = await prisma.slot.upsert({
     where: { projectId_key: { projectId: stProject.id, key: "vision" } },
     update: {},
-    create: { projectId: stProject.id, key: "vision", name: "В духе какого бренда (фото)", capability: "CHAT", description: "Модель смотрит фото вещи и справочник ДНК люксовых домов: «в духе Prada», «похоже на знаковую вещь» (google/gemini-2.5-flash, меньше цента за вещь)", preferProviders: "openrouter" },
+    create: { projectId: stProject.id, key: "vision", name: "В духе какого бренда (фото)", capability: "CHAT", description: "Модель смотрит фото вещи и справочник ДНК люксовых домов: «в духе Prada», «похоже на знаковую вещь» (google/gemini-3.1-flash-lite, меньше цента за вещь)", preferProviders: "openrouter" },
   });
   const stTeam = await prisma.team.findUnique({ where: { slug: "zewex" } });
   const stProvider = await prisma.provider.findUnique({ where: { slug: "openrouter" } });
   if (stTeam && stProvider && !(await prisma.binding.findFirst({ where: { scope: "TEAM_PROJECT", slotId: stSlot.id, teamId: stTeam.id } }))) {
     const key = await prisma.apiKey.findFirst({ where: { teamId: stTeam.id, providerId: stProvider.id, status: "ACTIVE" }, orderBy: { createdAt: "asc" } });
-    const model = await prisma.model.findUnique({ where: { providerId_modelId: { providerId: stProvider.id, modelId: "google/gemini-2.5-flash" } } });
+    const model = await prisma.model.findUnique({ where: { providerId_modelId: { providerId: stProvider.id, modelId: "google/gemini-3.1-flash-lite" } } });
     if (key && model) {
       await prisma.binding.create({ data: { scope: "TEAM_PROJECT", slotId: stSlot.id, teamId: stTeam.id, providerId: stProvider.id, modelId: model.id, apiKeyId: key.id } });
-      console.log("stylist: rule vision → Zewex / google/gemini-2.5-flash");
+      console.log("stylist: rule vision → Zewex / google/gemini-3.1-flash-lite");
     }
   }
   // Магазины создаются один раз (по slug); дальше их правят на странице «Магазины».

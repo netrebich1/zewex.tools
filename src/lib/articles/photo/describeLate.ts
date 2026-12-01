@@ -32,7 +32,7 @@ export type LateDescribeCtx = {
 };
 
 /** Модель второй попытки одиночного описания, когда основная не дала разбираемого ответа. */
-const RETRY_MODEL = "openrouter:google/gemini-2.5-flash";
+const RETRY_MODEL = "openrouter:google/gemini-3.1-flash-lite";
 /** Правила точности для описаний мешапа (аудит 07.11.2026: выдуманная длина волос, «подсветка» там, где её нет, коллажи). */
 const COPY_RULES = `STRICTNESS RULES:
 - State a length (hair: chin, collarbone, mid-back; nails: short, medium, long) ONLY if the ends are fully inside the frame; otherwise write "" and do not mention length in the description.
