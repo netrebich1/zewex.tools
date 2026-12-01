@@ -3820,6 +3820,8 @@ model CopyBatch {
   writerModel String?         @db.VarChar(191)
   /// Модель плана по фото и плана секций вместо модели сценария; null — как в сценарии
   planModel   String?         @db.VarChar(191)
+  /// Приоритет: > 0 — статьи партии идут в очереди «Статей» раньше остальных сайтов, пункты собираются первыми
+  priority    Int             @default(0)
   planned     Int             @default(0)
   built       Int             @default(0)
   failed      Int             @default(0)

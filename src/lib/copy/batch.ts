@@ -150,7 +150,7 @@ async function pickReplacement(b: { id: string; noSeason: boolean }, it: { siteI
 /** Тик воркера (раз в минуту): собирает до ITEMS_PER_TICK пунктов идущих партий, старшие партии раньше. */
 export async function copyBatchTick(): Promise<{ built: number; failed: number }> {
   if (running) return { built: 0, failed: 0 };
-  const batches = await prisma.copyBatch.findMany({ where: { status: "running" }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, photos: true, photosMax: true, review: true, year: true, writerModel: true, planModel: true, noSeason: true } });
+  const batches = await prisma.copyBatch.findMany({ where: { status: "running" }, orderBy: [{ priority: "desc" }, { createdAt: "asc" }], select: { id: true, name: true, photos: true, photosMax: true, review: true, year: true, writerModel: true, planModel: true, noSeason: true, priority: true } });
   if (!batches.length) return { built: 0, failed: 0 };
   running = true;
   let built = 0, failed = 0;
@@ -176,7 +176,7 @@ export async function copyBatchTick(): Promise<{ built: number; failed: number }
         let result: Awaited<ReturnType<typeof buildCopyArticle>>;
         if (!site) result = { ok: false, core: it.core, reason: "сайт удалён или выключен" };
         else if (!row) result = { ok: false, core: it.core, reason: "ядра больше нет в карте" };
-        else result = await buildCopyArticle(site, st, row, { review: b.review, photos: b.photosMax ? b.photos + Math.floor(Math.random() * (b.photosMax - b.photos + 1)) : b.photos, batchId: b.id, runName: `Article Copy · ${b.name}`, year: b.year ?? undefined, writerModel: b.writerModel ?? undefined, planModel: b.planModel ?? undefined }).catch((e) => ({ ok: false as const, core: it.core, reason: e instanceof Error ? e.message : String(e) }));
+        else result = await buildCopyArticle(site, st, row, { review: b.review, photos: b.photosMax ? b.photos + Math.floor(Math.random() * (b.photosMax - b.photos + 1)) : b.photos, batchId: b.id, runName: `Article Copy · ${b.name}`, year: b.year ?? undefined, writerModel: b.writerModel ?? undefined, planModel: b.planModel ?? undefined, priority: b.priority || undefined }).catch((e) => ({ ok: false as const, core: it.core, reason: e instanceof Error ? e.message : String(e) }));
         if (result.ok) {
           built++;
           await prisma.$transaction([

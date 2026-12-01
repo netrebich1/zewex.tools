@@ -70,7 +70,8 @@ function siteRules(site: { settings: unknown; isActive: boolean }, g: GlobalRule
   };
 }
 
-type Cand = { id: string; siteId: string; stage: string };
+/** priority — Article.priority (партия мешапа с приоритетом): такие статьи берутся раньше статей других сайтов. */
+type Cand = { id: string; siteId: string; stage: string; priority?: number };
 
 /**
  * Порядок перебора кандидатов: написание раньше фото (оригинал: priority writing над photo), затем round-robin по сайтам —
@@ -85,7 +86,7 @@ export function orderCandidates(cand: Cand[], runningBySite: Map<string, number>
       seen.set(key, round + 1);
       return { c, idx, rank: rank(phaseOf(c.stage)), round, running: runningBySite.get(c.siteId) ?? 0 };
     })
-    .sort((a, b) => a.rank - b.rank || a.round - b.round || a.running - b.running || a.idx - b.idx)
+    .sort((a, b) => Number(b.c.priority ?? 0) - Number(a.c.priority ?? 0) || a.rank - b.rank || a.round - b.round || a.running - b.running || a.idx - b.idx)
     .map((x) => x.c);
 }
 
@@ -150,7 +151,7 @@ export async function claimArticle(workerId: string): Promise<Article | null> {
       // Окно: не больше CANDIDATES_PER_STAGE на сайт и этап, затем общий порядок очереди. Без блокировок —
       // блокируем ниже только выбранные строки; единственного владельца гарантирует UPDATE … WHERE status='PENDING'.
       const picked = await tx.$queryRaw<Cand[]>`
-        SELECT id, siteId, stage FROM (
+        SELECT id, siteId, stage, priority FROM (
           SELECT id, siteId, stage, priority, createdAt,
                  ROW_NUMBER() OVER (PARTITION BY siteId, stage ORDER BY priority DESC, createdAt ASC) AS rn
           FROM Article
