@@ -14,7 +14,7 @@ import { createRun, retryFailed, stopRun, uplSettings } from "@/lib/uploader/run
 import { ACCOUNT_STATUS_LABELS, DEFAULT_HUMANIZE, HUMANIZE_FIELDS, isDay, parseHumanize, parseSchedule, type UplHumanize } from "@/lib/uploader/types";
 import { suggestProfiles } from "@/lib/uploader/match";
 import { setFor } from "@/lib/uploader/sets";
-import { agentTeamOptions, profileAllowed, profileScope, teamTokenRows } from "@/lib/uploader/teams";
+import { agentTeamId, agentTeamOptions, profileAllowed, profileScope, teamTokenRows } from "@/lib/uploader/teams";
 import { metrikaCounters } from "@/lib/projects/stats";
 
 export type FormState = { error?: string; ok?: string };
@@ -197,6 +197,34 @@ export async function setAccountStatusAction(_p: FormState, f: FormData): Promis
 // ───────────── запуски ─────────────
 
 /** «Запустить»: выбранные сайты (или все с файлом на день) → запуск на агенте. */
+/**
+ * Сайты запуска по агентам (01.12.2026): профиль Dolphin сайта открывает только агент команды этого профиля. Раньше сайты
+ * с профилем другой команды пропускались («запускайте агентом этой команды») — владелец выбрал агента Никиты, и 11 сайтов
+ * с профилями из Dolphin Zewex не залились. Теперь такой сайт уходит отдельным запуском агенту команды профиля:
+ * сначала своему агенту человека (на связи — первым), иначе любому агенту этой команды. Нет такого агента — остаётся
+ * у выбранного (createRun пропустит его с причиной).
+ */
+async function splitByAgent(me: CurrentUser, agentId: string, siteIds: string[]): Promise<Array<{ agentId: string; agentName: string; siteIds: string[] }>> {
+  const chosen = await agentFor(me, agentId);
+  const chosenTeam = await agentTeamId(chosen);
+  const accounts = await prisma.uplAccount.findMany({ where: { pinSiteId: { in: siteIds }, profileId: { not: null } }, select: { pinSiteId: true, profileId: true } });
+  const profTeam = new Map((await prisma.uplProfile.findMany({ where: { id: { in: accounts.map((a) => a.profileId!) } }, select: { id: true, teamId: true } })).map((p) => [p.id, p.teamId]));
+  const siteTeam = new Map(accounts.map((a) => [a.pinSiteId, profTeam.get(a.profileId!) ?? null]));
+  const agents = await prisma.uplAgent.findMany({ where: { revokedAt: null }, select: { id: true, name: true, userId: true, teamId: true, status: true } });
+  const withTeam = await Promise.all(agents.map(async (a) => ({ ...a, team: await agentTeamId(a) })));
+  const pick = (team: string) => withTeam
+    .filter((a) => a.team === team && (isAdmin(me) || a.userId === me.id))
+    .sort((a, b) => Number(b.userId === me.id) - Number(a.userId === me.id) || Number(b.status !== "offline") - Number(a.status !== "offline"))[0];
+  const out = new Map<string, { agentId: string; agentName: string; siteIds: string[] }>();
+  const add = (id: string, name: string, site: string) => (out.get(id) ?? out.set(id, { agentId: id, agentName: name, siteIds: [] }).get(id)!).siteIds.push(site);
+  for (const id of siteIds) {
+    const team = siteTeam.get(id);
+    const a = team && team !== chosenTeam ? pick(team) : null;
+    if (a) add(a.id, a.name, id); else add(chosen.id, chosen.name, id);
+  }
+  return [...out.values()].sort((a, b) => Number(b.agentId === chosen.id) - Number(a.agentId === chosen.id));
+}
+
 export async function startRunAction(_p: StartState, f: FormData): Promise<StartState> {
   const me = await requireUploader();
   const agentId = str(f, "agentId");
@@ -208,10 +236,20 @@ export async function startRunAction(_p: StartState, f: FormData): Promise<Start
   if (!agentId) return { error: "Выберите агента (он должен быть запущен на ПК)" };
   if (!siteIds.length) return { error: "Отметьте хотя бы один сайт" };
   try {
-    const r = await createRun(me, { agentId, day, siteIds, parallel: Number.isFinite(parallelRaw) && parallelRaw >= 1 ? parallelRaw : undefined, force });
+    const parallel = Number.isFinite(parallelRaw) && parallelRaw >= 1 ? parallelRaw : undefined;
+    const groups = await splitByAgent(me, agentId, siteIds);
+    const runs: Array<{ agent: string; runId: string; queued: number }> = [];
+    const skipped: Array<{ siteName: string; reason: string }> = [];
+    for (const g of groups) {
+      const r = await createRun(me, { agentId: g.agentId, day, siteIds: g.siteIds, parallel: g.agentId === agentId ? parallel : undefined, force });
+      skipped.push(...r.skipped);
+      if (r.runId) runs.push({ agent: g.agentName, runId: r.runId, queued: r.queued });
+    }
     refresh(`${BASE}/runs`);
-    if (!r.runId) return { error: `Нечего запускать: ${r.skipped.map((s) => `${s.siteName} — ${s.reason}`).join("; ")}`, skipped: r.skipped };
-    return { ok: `Запуск создан: ${r.queued} сайт(ов)${r.skipped.length ? `, пропущено ${r.skipped.length}` : ""}`, runId: r.runId, skipped: r.skipped };
+    if (!runs.length) return { error: `Нечего запускать: ${skipped.map((s) => `${s.siteName} — ${s.reason}`).join("; ")}`, skipped };
+    const main = runs.find((r) => r.runId) ?? runs[0];
+    const parts = runs.length > 1 ? `; по агентам: ${runs.map((r) => `«${r.agent}» — ${r.queued}`).join(", ")} (сайты ушли агенту команды своего профиля Dolphin)` : "";
+    return { ok: `Запуск создан: ${runs.reduce((n, r) => n + r.queued, 0)} сайт(ов)${skipped.length ? `, пропущено ${skipped.length}` : ""}${parts}`, runId: main.runId, skipped };
   } catch (e) { return fail(e); }
 }
 
