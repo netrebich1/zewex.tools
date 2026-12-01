@@ -38,15 +38,16 @@ export async function statsRunsTick(now = new Date()): Promise<number> {
     if (blocked) continue;
     const teamId = await agentTeamId(a);
     if (!teamId) continue;
-    const [profiles, sites] = await Promise.all([
-      prisma.uplProfile.findMany({ where: { teamId }, select: { id: true } }),
-      prisma.pinSite.findMany({ where: { teamId, isActive: true }, select: { id: true } }),
-    ]);
-    if (!profiles.length || !sites.length) continue;
-    const accounts = await prisma.uplAccount.findMany({
-      where: { pinSiteId: { in: sites.map((s) => s.id) }, profileId: { in: profiles.map((p) => p.id) }, status: { notIn: ["needs_login", "off", "banned"] }, OR: [{ statsAt: null }, { statsAt: { lt: new Date(now.getTime() - STALE_MS) } }] },
+    // Сайты на профилях Dolphin команды агента — любой команды: у WexOra своего Dolphin нет, её сайты сидят на профилях Zewex
+    // и заливаются агентом владельца (01.12.2026), значит и аналитику по ним снимает он.
+    const profiles = await prisma.uplProfile.findMany({ where: { teamId }, select: { id: true } });
+    if (!profiles.length) continue;
+    const candidates = await prisma.uplAccount.findMany({
+      where: { profileId: { in: profiles.map((p) => p.id) }, status: { notIn: ["needs_login", "off", "banned"] }, OR: [{ statsAt: null }, { statsAt: { lt: new Date(now.getTime() - STALE_MS) } }] },
       select: { pinSiteId: true, profileId: true },
     });
+    const active = new Set((await prisma.pinSite.findMany({ where: { id: { in: candidates.map((x) => x.pinSiteId) }, isActive: true }, select: { id: true } })).map((s) => s.id));
+    const accounts = candidates.filter((x) => active.has(x.pinSiteId));
     if (!accounts.length) continue;
     const open = new Set((await prisma.uplTask.findMany({ where: { pinSiteId: { in: accounts.map((x) => x.pinSiteId) }, status: { in: ["QUEUED", "LEASED"] } }, select: { pinSiteId: true } })).map((t) => t.pinSiteId));
     const todo = accounts.filter((x) => !open.has(x.pinSiteId));

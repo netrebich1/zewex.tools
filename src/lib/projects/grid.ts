@@ -17,13 +17,23 @@ import { buildUploadsTab } from "./uploads";
  * Команда портала → её Google-таблица (у каждой команды своя, сетка одинаковая). Таблица должна быть открыта на редактирование по ссылке.
  * dropOld — убрать вкладки первых вариантов (были только в таблице Zewex). Переопределение: PRJ_GRID_TARGETS="slug=sheetId,slug=sheetId".
  */
-type Target = { team: string; sheet: string; dropOld?: boolean };
+/**
+ * suffix — команда пишет свои вкладки в чужую таблицу с приставкой к названию («Женские WexOra», «Заливка WexOra»…),
+ * после вкладки «Как читать» хозяина таблицы; свою легенду не пишет. Так с 01.12.2026 WexOra ведётся в таблице Zewex
+ * (владелец: «не отдельный документ, а отдельные вкладки»); прежняя отдельная таблица WexOra больше не обновляется.
+ * Цель с suffix должна идти в TARGETS после хозяина таблицы.
+ */
+type Target = { team: string; sheet: string; dropOld?: boolean; suffix?: string };
+const ZEWEX_SHEET = "1XNNsdYRlPYkEGZ63XosMLECA7tsRbogCAvRZ9gRLZaA";
+const PINORA_SHEET = "1jM5YH8tK4tmTzwagPCYNvH2eaXFa_o2Y1GZpnE73sT8";
 const TARGETS: Target[] = process.env.PRJ_GRID_TARGETS
   ? process.env.PRJ_GRID_TARGETS.split(",").map((x) => x.trim().split("=")).filter((x) => x[0] && x[1]).map(([team, sheet]) => ({ team, sheet }))
   : [
-      { team: "zewex", sheet: "1XNNsdYRlPYkEGZ63XosMLECA7tsRbogCAvRZ9gRLZaA", dropOld: true },
-      { team: "pinora", sheet: "1jM5YH8tK4tmTzwagPCYNvH2eaXFa_o2Y1GZpnE73sT8" },
-      { team: "wexora", sheet: "1eYCpaNWmLulfx9rwp_Qh8O0fqj6Arpb24a8P-cqPxW0" },
+      { team: "zewex", sheet: ZEWEX_SHEET, dropOld: true },
+      { team: "wexora", sheet: ZEWEX_SHEET, suffix: " WexOra" },
+      { team: "pinora", sheet: PINORA_SHEET },
+      // Дубль тех же вкладок WexOra в таблице PinOra: WexOra — общий проект владельца и партнёра (PinOra — команда партнёра), видят оба.
+      { team: "wexora", sheet: PINORA_SHEET, suffix: " WexOra" },
     ];
 const TZ = process.env.SHEETS_TZ || "Europe/Kyiv";
 const LEGEND_TAB = "Как читать";
@@ -300,6 +310,7 @@ const LEGEND: string[][] = [
   ["Трафик: порядок и рейтинг", "Сайты идут по убыванию кликов на сайт из Pinterest за 30 дней. Слева место и стрелка — на сколько мест сайт поднялся или опустился за неделю. Ярко-зелёное название сайта = резкий рост кликов (за 7 дней от +30% или за день вдвое); что с ним делать — в колонке «что сделать» в конце строки."],
   ["Вкладка «Трафик»", "Показы и клики на сайт из аналитики аккаунта Pinterest и визиты из Яндекс Метрики. В клетке — число и изменение: 30 дней к предыдущим 30, 7 дней к предыдущим 7, день к тому же дню недели неделей раньше. Рост от 5% — зелёным, падение от 5% — красным, «≈» — без заметных изменений."],
   ["Pinterest", "Читает агент заливки, когда заходит в профиль (в визите заливки или отдельным ночным заходом). Считается до последнего закрытого дня: сегодня и вчера у Pinterest ещё оценка. Вовлечённость, save rate и CTR на сайт — доля от показов за 30 дней."],
+  ["Вкладки «… WexOra»", "То же самое по сайтам команды WexOra: Женские, Декор, Кулинария (если есть такие сайты), Заливка и Трафик с приставкой WexOra. Заливку и аналитику Pinterest по ним делает агент Zewex через профили Dolphin Zewex, Метрику портал берёт по токену Zewex: «нет счётчика» = у домена нет счётчика в этом Яндекс-аккаунте."],
   ["Метрика", "Портал забирает ночью по токену команды (Заливка в Pinterest → Настройки). «Визиты людей» — без роботов; «с Pinterest» — переходы из соцсети Pinterest и по ссылкам с меткой utm_source=Pinterest вместе (Метрика показывает их в двух разных отчётах); это только размеченные переходы — заметная часть кликов из приложения Pinterest приходит без источника и попадает в Метрике в «прямые заходы», поэтому цифра ниже, чем «клики на сайт» у Pinterest; «роботы» — доля роботов во всех визитах."],
 ];
 const LEGEND_COLORS: Record<number, Color> = { 9: "g", 10: "y", 11: "r", 12: "x" };
@@ -330,6 +341,8 @@ export async function prjGridTick(force = false): Promise<{ written: boolean; si
 /** Сетка одной команды в её таблице; пишем, только если данные или заметки изменились. */
 async function writeGrid(target: Target, force: boolean): Promise<{ written: boolean; sites: number }> {
   const SHEET_ID = target.sheet;
+  const SUF = target.suffix ?? "";
+  const HKEY = `${SHEET_ID}|${target.team}`;
   const OLD = target.dropOld ? OLD_TABS : [];
   const batch = (requests: unknown[]) => (requests.length ? sheetsFetch(`/spreadsheets/${SHEET_ID}:batchUpdate`, { method: "POST", body: { requests } }) : Promise.resolve(null));
   const putValues = (range: string, values: unknown[][]) => sheetsFetch(`${rangePath(SHEET_ID, range)}?valueInputOption=USER_ENTERED`, { method: "PUT", body: { values } });
@@ -344,7 +357,8 @@ async function writeGrid(target: Target, force: boolean): Promise<{ written: boo
     const defs = KIND_TABS.filter(([k]) => k !== "food" || sites.some((x) => x.kind === k));
     const tabs: Tab[] = [];
     const [week, pinDay] = await Promise.all([weekClicks(target.team, today), pinReadyDay(target.team)]);
-    for (const [kind, title] of defs) {
+    for (const [kind, base] of defs) {
+      const title = base + SUF;
       const notes = new Map<string, string>();
       if (find(title)) {
         const cur = await sheetsFetch<{ values?: unknown[][] }>(rangePath(SHEET_ID, `${quoteTab(title)}!A1:AZ300`));
@@ -362,19 +376,24 @@ async function writeGrid(target: Target, force: boolean): Promise<{ written: boo
     const kindTitle = new Map(KIND_TABS);
     const traffic = await buildTrafficTab(target.team, defs.flatMap(([k]) => sites.filter((x) => x.kind === k).map((x) => ({ domain: x.domain, kind: (kindTitle.get(k) ?? "").toLowerCase(), pinsLeft: x.until ? daysBetween(x.until, today) : null }))), today);
     if (traffic) tabs.push(traffic);
+    if (SUF) for (const t of tabs) if (!t.title.endsWith(SUF)) t.title += SUF;
     const stamp = `Обновлено: ${new Date().toLocaleString("ru-RU", { timeZone: TZ, dateStyle: "short", timeStyle: "short" })}`;
     const hash = createHash("sha1").update(JSON.stringify(tabs.map((t) => [t.values, t.colors]))).digest("hex");
-    const ready = !!find(LEGEND_TAB) && tabs.every((t) => find(t.title)) && !OLD.some((t) => find(t));
-    if (!force && ready && hash === lastHash.get(SHEET_ID)) { await putValues(`${quoteTab(LEGEND_TAB)}!B1`, [[stamp]]); return { written: false, sites: sites.length }; }
+    const ready = (!!SUF || !!find(LEGEND_TAB)) && tabs.every((t) => find(t.title)) && !OLD.some((t) => find(t));
+    if (!force && ready && hash === lastHash.get(HKEY)) { if (!SUF) await putValues(`${quoteTab(LEGEND_TAB)}!B1`, [[stamp]]); return { written: false, sites: sites.length }; }
 
+    const own = SUF ? tabs.map((x) => x.title) : [...tabs.map((x) => x.title), LEGEND_TAB];
     const pre: unknown[] = [];
-    for (const t of [...tabs.map((x) => x.title), LEGEND_TAB]) if (!find(t)) pre.push({ addSheet: { properties: { title: t } } });
+    for (const t of own) if (!find(t)) pre.push({ addSheet: { properties: { title: t } } });
     // Вкладки первых вариантов (список сайтов и прогонов) заменены сеткой — убираем, чтобы не лежал устаревший снимок.
     for (const t of OLD) { const s = find(t); if (s) pre.push({ deleteSheet: { sheetId: s.properties!.sheetId } }); }
     if (pre.length) { await batch(pre); m = await meta(); }
 
     const req: unknown[] = [];
-    [...tabs.map((x) => x.title), LEGEND_TAB].forEach((t, i) => req.push({ updateSheetProperties: { properties: { sheetId: find(t)!.properties!.sheetId, index: i }, fields: "index" } }));
+    // Свои вкладки — с начала таблицы; вкладки гостя (suffix) — сразу после «Как читать» хозяина (meta отдаёт вкладки по порядку).
+    const legendAt = (m.sheets ?? []).findIndex((s) => s.properties?.title === LEGEND_TAB);
+    const base = SUF ? (legendAt >= 0 ? legendAt + 1 : (m.sheets ?? []).length) : 0;
+    own.forEach((t, i) => req.push({ updateSheetProperties: { properties: { sheetId: find(t)!.properties!.sheetId, index: base + i }, fields: "index" } }));
     for (const t of tabs) {
       const sh = find(t.title)!; const sheetId = sh.properties!.sheetId!; const rows = t.values.length, cols = t.cols;
       const cell = (r0: number, r1: number, c0: number, c1: number) => ({ sheetId, startRowIndex: r0, endRowIndex: r1, startColumnIndex: c0, endColumnIndex: c1 });
@@ -403,7 +422,7 @@ async function writeGrid(target: Target, force: boolean): Promise<{ written: boo
       req.push({ updateBorders: { range: cell(2, rows, 0, cols), innerHorizontal: thin, innerVertical: thin } });
       for (const g of t.groups) req.push({ updateBorders: { range: cell(0, rows, g, g + 1), left: thick } });
     }
-    {
+    if (!SUF) {
       const sheetId = find(LEGEND_TAB)!.properties!.sheetId!; const rows = LEGEND.length;
       const cell = (r0: number, r1: number, c0: number, c1: number) => ({ sheetId, startRowIndex: r0, endRowIndex: r1, startColumnIndex: c0, endColumnIndex: c1 });
       await sheetsFetch(`${rangePath(SHEET_ID, quoteTab(LEGEND_TAB))}:clear`, { method: "POST", body: {} });
@@ -417,7 +436,7 @@ async function writeGrid(target: Target, force: boolean): Promise<{ written: boo
       for (const [r, k] of Object.entries(LEGEND_COLORS)) req.push({ repeatCell: { range: cell(+r, +r + 1, 0, 1), cell: { userEnteredFormat: { backgroundColor: BG[k], textFormat: { bold: true } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } });
     }
     await batch(req);
-    lastHash.set(SHEET_ID, hash);
+    lastHash.set(HKEY, hash);
     return { written: true, sites: sites.length };
   }
 }

@@ -256,7 +256,10 @@ export async function metrikaSync(teamId: string, only?: string | string[]): Pro
   if (!row) throw new Error("токен Метрики не задан");
   await prisma.prjMetrikaToken.update({ where: { teamId }, data: { lastTryAt: new Date() } });
   try {
-    const token = decryptSecret(row.tokenEnc);
+    // Команда без своего токена берёт токен команды-«донора» (METRIKA_LENDER) — свежий, на случай если его сменили.
+    const lender = await lenderTeamId(teamId);
+    const lent = lender ? await prisma.prjMetrikaToken.findUnique({ where: { teamId: lender }, select: { tokenEnc: true } }) : null;
+    const token = decryptSecret((lent ?? row).tokenEnc);
     const [counters, domains] = await Promise.all([metrikaCounters(token), teamDomains(teamId)]);
     const byDomain = new Map<string, number>();
     for (const c of counters) if (domains.has(c.domain) && !byDomain.has(c.domain)) byDomain.set(c.domain, c.id);
@@ -310,6 +313,27 @@ export async function metrikaSync(teamId: string, only?: string | string[]): Pro
   }
 }
 
+/**
+ * Команды без своего токена Метрики, которые собирают её по токену другой команды (slug → slug донора). WexOra (01.12.2026):
+ * общий проект владельца, её сайты на Dolphin и в Яндекс-аккаунте Zewex. Строка `PrjMetrikaToken` у такой команды создаётся
+ * сама (копия шифрованного токена донора — только чтобы было где хранить её состояние сбора), токен при сборе берётся у донора.
+ */
+const METRIKA_LENDER: Record<string, string> = { wexora: "zewex" };
+async function lenderTeamId(teamId: string): Promise<string | null> {
+  const t = await prisma.team.findUnique({ where: { id: teamId }, select: { slug: true } });
+  const slug = t ? METRIKA_LENDER[t.slug] : undefined;
+  if (!slug) return null;
+  return (await prisma.team.findUnique({ where: { slug }, select: { id: true } }))?.id ?? null;
+}
+async function ensureBorrowedTokens(): Promise<void> {
+  for (const [slug, from] of Object.entries(METRIKA_LENDER)) {
+    const [t, f] = await Promise.all([prisma.team.findUnique({ where: { slug }, select: { id: true } }), prisma.team.findUnique({ where: { slug: from }, select: { id: true } })]);
+    if (!t || !f || (await prisma.prjMetrikaToken.findUnique({ where: { teamId: t.id }, select: { teamId: true } }))) continue;
+    const src = await prisma.prjMetrikaToken.findUnique({ where: { teamId: f.id }, select: { tokenEnc: true, hint: true } });
+    if (src) await prisma.prjMetrikaToken.create({ data: { teamId: t.id, tokenEnc: src.tokenEnc, hint: src.hint } });
+  }
+}
+
 let metrikaBusy = false;
 /**
  * Тик воркера (раз в 10 мин): новый токен — сразу; дальше раз в сутки после 03:00 по Киеву; после сбоя — повтор не чаще раза в час.
@@ -321,6 +345,7 @@ export async function metrikaTick(now = new Date()): Promise<{ synced: string[];
   const synced: string[] = [], errors: string[] = [];
   try {
     const k = kyiv(now), today = k.slice(0, 10), hour = Number(k.slice(11, 13));
+    await ensureBorrowedTokens().catch((e) => console.warn("[metrika] токен-донор:", e instanceof Error ? e.message : e));
     for (const t of await prisma.prjMetrikaToken.findMany({ select: { teamId: true, lastSyncAt: true, lastTryAt: true, counters: true } })) {
       const due = !t.lastSyncAt || (hour >= 3 && kyiv(t.lastSyncAt).slice(0, 10) !== today);
       const retry = ((t.counters as Array<{ site?: string; failed?: boolean }> | null) ?? []).filter((c) => c.failed && c.site).map((c) => c.site!);
