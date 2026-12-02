@@ -441,6 +441,8 @@ const BANNED: Banned[] = [
   // служебные слова плана и описание кадра
   { kind: "service", re: /\bhero piece\b/i },
   { kind: "service", re: /\bpicture this\b/i },
+  // утечка служебных слов промта во вступление (аудит мужских статей 2026-12-02: «The focus keyword goatee styles appears…»)
+  { kind: "service", re: /\b(?:focus|primary|seo) keyword\b/i },
   { kind: "service", re: /\bno (?:footwear|shoes?|accessories|bag|jewe(?:l)?lery)\b[^.]{0,30}\b(?:is|are) (?:visible|shown|in (?:the )?(?:frame|shot))/i },
   { kind: "service", re: /\b(?:in|from) the (?:photo|picture|image|shot)\b|\bpictured (?:above|here)\b|\bas you can see\b/i },
 ];

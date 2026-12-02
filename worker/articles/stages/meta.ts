@@ -242,7 +242,14 @@ export function ensureH1Keyword(h1: string, keyword: string, year: string): stri
   // (раньше H1 выходил «Simple Hairstyles for Women Over 50 for Women Over 50: & Easy Looks», аудит 2026-10-22).
   const [head, ...rest] = tail.split(":");
   if (head && noYear(keyword).includes(noYear(head))) tail = rest.join(":").trim();
-  let out = `${COUNT_TOKEN} ${kwTitle}${tail ? `: ${tail}` : ""}`;
+  // «for Men» в начале хвоста при ключе, где «men» уже есть («Wolf Cut for Men» + «for Men with Short Layers» →
+  // «with Short Layers»; раньше выходило «Wolf Cut for Men: for Men with…», аудит мужских статей 2026-12-02).
+  const kwSet = new Set(noYear(keyword).split(" "));
+  const lead = tail.match(/^for\s+((?:[\w'-]+\s+){0,2}[\w'-]+)(?:\s+|$)/i);
+  if (lead && lead[1].toLowerCase().split(/\s+/).every((w) => kwSet.has(w) || kwSet.has(`${w}s`) || kwSet.has(w.replace(/s$/, "")))) tail = tail.slice(lead[0].length).trim();
+  // Хвост со связкой (with/that/to…) продолжает фразу без двоеточия: «27 Wolf Cut for Men with Short Layers».
+  const joiner = /^(?:with|that|to|from|in)\b/i.test(tail) ? " " : ": ";
+  let out = `${COUNT_TOKEN} ${kwTitle}${tail ? `${joiner}${tail}` : ""}`;
   if (year && !out.includes(year)) out = `${out} ${year}`;
   return cleanTitleArtifacts(out);
 }
@@ -256,7 +263,9 @@ export function cleanTitleArtifacts(s: string): string {
   let t = String(s || "")
     .replace(/\s*:\s*&\s*/g, ": ")
     .replace(/^\s*&\s+/, "")
-    .replace(/\s+&\s*$/, "");
+    .replace(/\s+&\s*$/, "")
+    // «Curly Hair Men: for Men with Beard Styles» → «Curly Hair Men with Beard Styles» (аудит мужских статей 2026-12-02)
+    .replace(/\b(men|women)\s*:?\s+for\s+\1\b:?\s*/gi, "$1 ");
   for (let i = 0; i < 2; i++) t = t.replace(/\b((?:[\w'-]+\s+){0,5}[\w'-]+)\s+\1\b/gi, "$1");
   t = t.replace(/:\s*([\w'-]+)\s*$/, (m, w: string) => (/^20\d\d$/.test(w) ? m : ""));
   return trimDangling(t.replace(/\s+:/g, ":").replace(/\s{2,}/g, " ").trim());
