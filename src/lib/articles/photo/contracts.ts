@@ -4,7 +4,12 @@
  (имена экспортов сохранены). Бесплатная релевантность по тексту (photoRelevance.ts) — в соседнем ./relevance.ts.
  */
 import type { AttributeDict, NicheProfile } from "./profile";
-import { ageRule, audienceRule, genderRule, isChildIntent } from "./audience";
+import { ageRule, audienceRule, genderRule, isChildIntent, nicheScope } from "./audience";
+
+/** Ниша профиля для правил аудитории: мужская подниша (gender "male") даёт «mens» — тема мужская без слова men в ключе. */
+export function profileScope(profile: Pick<NicheProfile, "niche_code" | "gender">): string {
+  return profile.gender === "male" ? nicheScope(profile.niche_code, "mens") : profile.niche_code;
+}
 
 // ═══════════════════════ topicContract.ts ═══════════════════════
 
@@ -161,7 +166,7 @@ export function buildTopicContract(profile: NicheProfile, attrs: Record<string, 
   const rawTopic = String(topicText || "").toLowerCase();
   // Слова аудитории («black women») нельзя читать как цвет/признак предмета:
   // для замков по признакам они вырезаются, для правила аудитории — остаются.
-  const audienceOfTopic = audienceRule(rawTopic, profile.niche_code);
+  const audienceOfTopic = audienceRule(rawTopic, profileScope(profile));
   const topic = audienceOfTopic
     ? rawTopic.replace(new RegExp(`\\b(${audienceOfTopic.tokens.join("|")})\\b`, "gi"), " ").replace(/\s+/g, " ").trim()
     : rawTopic;
@@ -237,9 +242,9 @@ export function buildTopicContract(profile: NicheProfile, attrs: Record<string, 
   });
 
   // Пол определяется темой: в ключе нет слова про мужчин — мужчин в кадре нет (решение владельца, аудит 02 п.7.12).
-  const gender = genderRule(rawTopic, profile.niche_code);
+  const gender = genderRule(rawTopic, profileScope(profile));
   const genderLine = gender.allow === "any" ? "" : `- ${gender.rule}`;
-  const ageText = /interior|decor|home|garden/i.test(String(profile.niche_code || "")) ? "" : ageRule(rawTopic, profile.niche_code);
+  const ageText = /interior|decor|home|garden/i.test(String(profile.niche_code || "")) ? "" : ageRule(rawTopic, profileScope(profile));
   const ageLine = ageText ? `- ${ageText}` : "";
   const audience = audienceOfTopic;
   const audienceLine = audience ? `- ${audience.rule}` : "";
@@ -342,7 +347,8 @@ export interface FashionContract {
 
 /** Предметы одежды: первое совпадение в ключе = hero piece (fashionContract.ts:18-24). */
 export const FASHION_PIECES: Array<[string, RegExp]> = [
-  ["jeans", /\b(?:jeans|denim pants?)\b/i], ["shoes", /\b(?:shoes?|heels?|pumps?|loafers?|sneakers?|trainers?|boots?|sandals?|flats?)\b/i],
+  ["jeans", /\b(?:jeans|denim pants?)\b/i], ["chinos", /\bchinos?\b/i], ["polo", /\bpolos?(?: shirts?)?\b/i], ["hoodie", /\b(?:hoodies?|sweatshirts?)\b/i],
+  ["overshirt", /\b(?:overshirts?|shackets?)\b/i], ["shoes", /\b(?:shoes?|heels?|pumps?|loafers?|sneakers?|trainers?|boots?|sandals?|flats?)\b/i],
   ["dress", /\b(?:dress(?:es)?|gown|sundress)\b/i], ["skirt", /\bskirts?\b/i], ["trousers", /\b(?:trousers|pants|slacks)\b/i],
   ["shorts", /\bshorts\b/i], ["blazer", /\bblazers?\b/i], ["suit", /\bsuits?\b/i], ["coat", /\b(?:coats?|trenches|trench coat)\b/i],
   ["jacket", /\bjackets?\b/i], ["top", /\b(?:tops?|shirts?|blouses?|tees?|t-shirts?)\b/i], ["sweater", /\b(?:sweaters?|cardigans?|knitwear)\b/i],
@@ -354,7 +360,8 @@ const clean = (value: unknown): string => {
   return !text || text.toLowerCase() === "none" ? "" : text;
 };
 
-export function buildFashionContract(keyword: string, attrs?: Record<string, unknown> | null): FashionContract {
+/** scope — ниша для правила пола (nicheScope / profileScope): мужская подниша → аудитория «adult men». */
+export function buildFashionContract(keyword: string, attrs?: Record<string, unknown> | null, scope?: string | null): FashionContract {
   const source = clean(keyword).replace(/\s+/g, " ");
   const a = attrs || {};
   const attrHero = clean(a.keyword_hero_piece);
@@ -363,7 +370,10 @@ export function buildFashionContract(keyword: string, attrs?: Record<string, unk
   const hero = attrHero || matched?.[0] || "";
   const mode: OutfitMode = attrMode === "piece" || attrMode === "look" ? attrMode : hero ? "piece" : "look";
   const explicitChildAudience = isChildIntent(source);
-  const audience = clean(a.keyword_age) || clean(a.keyword_body_type) || (explicitChildAudience ? "children" : "adult women");
+  // 2026-12-02: мужская тема («mens casual outfits» или подниша mens-outfits) — «adult men»; раньше всегда «adult women».
+  const adults = genderRule(source, scope).allow === "male" ? "adult men" : "adult women";
+  const audienceBase = clean(a.keyword_age) || clean(a.keyword_body_type) || (explicitChildAudience ? "children" : adults);
+  const audience = adults === "adult men" && audienceBase !== adults && !/\b(men|man|male|guys?)\b/i.test(audienceBase) ? `men, ${audienceBase}` : audienceBase;
   const occasion = clean(a.keyword_occasion);
   const season = clean(a.keyword_season);
   const style = clean(a.keyword_style) || clean(a.keyword_outfit_type);
@@ -376,7 +386,7 @@ export function buildFashionContract(keyword: string, attrs?: Record<string, unk
   if (audience) requirements.push(`The visible styling must suit the stated audience: ${audience}.`);
   if (!explicitChildAudience) requirements.push("Every person and garment must be for adults. Baby, toddler and child models or children's garments are OFF-TOPIC.");
   if (occasion) requirements.push(`The complete styling must fit the stated occasion: ${occasion}.`);
-  const SPECIAL = /\b(wedding|bridal|bride|prom|homecoming|gala|evening gown|ball gown|quincea|maternity|bump|costume|halloween)\b/i;
+  const SPECIAL = /\b(wedding|bridal|bride|groom|groomsmen|tuxedo|black tie|prom|homecoming|gala|evening gown|ball gown|quincea|maternity|bump|costume|halloween)\b/i;
   if (!SPECIAL.test(`${source} ${occasion}`)) {
     requirements.push("No special-occasion looks: wedding or bridal gowns, prom, gala or ball gowns, maternity and costumes are OFF-TOPIC for this everyday topic.");
   }

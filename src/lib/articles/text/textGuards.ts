@@ -61,6 +61,8 @@ const HEADING_STOPWORDS = new Set([
   "your", "this", "that", "very", "super",
   "outfit", "outfits", "wear", "wearing", "styling", "hair", "hairstyle", "hairstyles", "haircut", "haircuts",
   "room", "rooms", "decor", "inspo", "inspiration", "to", "try", "best", "cute", "easy",
+  // мужская подниша (2026-12-02): слова ключа бороды/фейда есть почти в каждом H2
+  "men", "mens", "beard", "beards", "mustache", "fade", "cut", "cuts",
 ]);
 
 /** Предел длины H2: длиннее — обрезаем по границе слова (склейки «признак + заголовок» давали 80–100 символов). */

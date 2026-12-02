@@ -34,7 +34,7 @@ import { AiError } from "@/lib/pins/ai/errors";
 import { parseJsonLenient } from "@/lib/pins/ai/json";
 import { artSiteWhere, canAccessArtSite } from "./access";
 import { aiChat, articleCost, imagePart, type AiCtx, type ContentPart } from "./ai";
-import { ageRule, audienceRule, genderRule } from "./photo/audience";
+import { ageRule, audienceRule, genderRule, nicheScope } from "./photo/audience";
 import { NO_PEOPLE_RULE, noPeopleInFrame } from "./photo/contracts";
 import { resolveTrendBrief, trendBriefText } from "./photo/vision";
 import { absPath, publicUrl } from "./storage";
@@ -55,7 +55,7 @@ export const RESERVE_REJECT = 15;
 /** Предел добавлений за проверку; фактический предел — 60 фото в статье (`overNormCap` в ./aiModerationRules.ts). */
 export const MAX_ADDS = 40;
 /** Причины отклонения, с которыми кандидат не предлагается резервом (оригинал :18 + водяные знаки/логотипы). */
-export const HARD_REJECT = /фигур|комплекц|body type|slim|ai[- ]?generat|render|cgi|illustrat|cartoon|drawing|audience|gender|\bmen\b|male|child|kid|off[- ]?topic|не по теме|аудитор|мужск|детск|watermark|logo|водян|логотип/i;
+export const HARD_REJECT = /фигур|комплекц|body type|slim|ai[- ]?generat|render|cgi|illustrat|cartoon|drawing|audience|gender|\bmen\b|male|child|kid|off[- ]?topic|не по теме|аудитор|мужск|мужчин|детск|watermark|logo|водян|логотип/i;
 /** Зависшая обработка (упавший воркер) возвращается в пул (оригинал :270). */
 export const STALE_PROCESSING_MS = 15 * 60_000;
 /** Применение без heartbeat дольше 3 мин → снова proposed (оригинал watchdog :50-56). */
@@ -624,12 +624,25 @@ export function focusRules(keyword: string, niche?: string | null, motif?: strin
   const m = String(motif || "").trim();
   if (m && !/^(none|n\/a|unknown|null|-)$/i.test(m)) out.push(`MOTIF (hard): the design must visibly contain "${m}" (painted/printed/shaped). FLAG photos where the motif is absent or only hinted by colour.`);
   out.push(`DETAILS (hard): every concrete detail named in the keyword (motif, colour, shape, length, material, room, feature, audience, age, body type) must be visible in the photo. FLAG photos that contradict or miss such a named detail. Generic words (ideas, trends, 2027, cute, aesthetic) are not details.`);
-  const isHair = /hair|braid|updo|\bbun|ponytail|bob\b|pixie|bangs|curls|haircut|wolf cut|shag/.test(k);
-  if (isHair) {
+  const male = g.allow === "male";
+  // 2026-12-02: мужские стрижки, бороды и усы — тоже тема «волосы» (раньше beard / fade / taper сюда не попадали).
+  const isBeard = /beard|mustache|moustache|goatee|stubble|sideburn/.test(k);
+  const isHair = isBeard || /hair|braid|updo|\bbun|ponytail|bob\b|pixie|bangs|curls|haircut|wolf cut|shag|\bfades?\b|\btaper|buzz ?cut|crew ?cut|quiff|pompadour|slick(?:ed)? back|french crop|mullet/.test(k);
+  if (isHair && male) {
+    const what = isBeard ? "beard, mustache and how they connect to the sides" : "haircut: the fade or taper on the sides, the length and texture on top, the lines";
+    out.push(`SUBJECT = the ${isBeard ? "BEARD / FACIAL HAIR" : "HAIRCUT"}. Judge only the ${what}. A barber chair, a cape, a suit, a side profile, a back view or a head-and-shoulders crop is FINE as long as the ${isBeard ? "facial hair" : "cut"} is clearly visible. Flag only if it is too small or hidden to read, or it contradicts the keyword (e.g. a full beard for a stubble topic, a long top for a buzz cut topic).`);
+  } else if (isHair) {
     out.push(`SUBJECT = the HAIRSTYLE. Judge only the hair. A bride, a dress, a bouquet, a wedding scene, a back view or a full-length shot is FINE as long as the hairstyle is clearly visible. Never flag a photo for "shows a bride / full-length / dress, not the hairstyle" when the hair is visible. Flag only if the hair is too small/hidden to see the style, or the style contradicts the keyword (e.g. short haircut for a long-hair topic).`);
   }
   // оригинал :353-364
-  const body: Array<[RegExp, string, string]> = [
+  // 2026-12-02: мужская тема — мужские формулировки («thick beard» — про бороду, не про фигуру).
+  const body: Array<[RegExp, string, string]> = male ? [
+    [/plus[- ]?size|big and tall|big men|chubby|\bfat\b|heavy[- ]?set|husky|xl\b/, "a visibly big / heavy-set man", "slim or athletic models"],
+    [/short men|short guys/, "a visibly short man", "tall runway models"],
+    [/\btall men|tall guys/, "a visibly tall man", "short men"],
+    [/skinny men|skinny guys|thin men|slim men/, "a visibly slim / thin man", "muscular or heavy-set men"],
+    [/over 40|over 50|over 60|older men|mature/, "a visibly mature man of the stated age", "young models in their 20s"],
+  ] : [
     [/plus[- ]?size|curvy|\bcurves?\b|full[- ]figured|chubby|\bthick\b(?! (?:wavy |curly |straight |long |short )?hair)|midsize|mid-size|apple shape|big belly|bbw|xl\b/, "a visibly plus-size / curvy woman (full hips, bust, tummy, fuller arms)", "slim, thin, athletic or standard sample-size models"],
     [/petite|short women|short girls/, "a visibly petite / short woman", "tall or long-legged runway models"],
     [/\btall women|tall girls/, "a visibly tall woman", "petite women"],
@@ -641,7 +654,9 @@ export function focusRules(keyword: string, niche?: string | null, motif?: strin
     if (isHair) out.push(`BODY TYPE: the topic is for ${must}. Hair photos are often head-and-shoulders — FLAG only when the visible face/neck/shoulders clearly show ${reject}; a close-up alone is NOT a reason to flag.`);
     else out.push(`BODY TYPE (hard): every photo MUST show ${must}. FLAG any photo with ${reject} — even if the outfit is nice. Judge the body itself, not the clothing size label. If unsure the body matches, FLAG it.`);
   }
-  if (/dress|outfit|look|wear|style/.test(k) && !/wedding|bride|bridal|prom|gala|evening|formal|ball|cocktail/.test(k)) {
+  if (male && /outfit|look|wear|\bfits?\b/.test(k) && !/wedding|groom|tux|prom|gala|black tie|formal/.test(k)) {
+    out.push(`OCCASION (hard): the keyword does not ask for wedding or black-tie wear. FLAG tuxedos, groom suits with boutonnieres and wedding-party scenes.`);
+  } else if (!male && /dress|outfit|look|wear|style/.test(k) && !/wedding|bride|bridal|prom|gala|evening|formal|ball|cocktail/.test(k)) {
     out.push(`OCCASION (hard): the keyword does not ask for wedding, bridal, prom or evening wear. FLAG wedding gowns, bridal dresses, ball gowns, prom/sequinned floor-length evening gowns.`);
   }
   // Аудит круга 2 (mary jane: сверх нормы добавлен кадр одних ног без образа): в статье про образы нужен образ.
@@ -960,7 +975,7 @@ export async function reviewArticle(run: AiRunRecord, articleId: string): Promis
     const sz = (x: { width: number | null; height: number | null }) => (x.width && x.height ? ` (original ${x.width}x${x.height}px)` : "");
     // Смысл ключа («MUST show») — в правила обеих моделей и спора (аудит: не тот вариант ключа).
     const kv = await keywordVisual(ctx, spent, articleId, keyword, facts);
-    const focus = focusRules(keyword, niche, motif) + keywordVisualRule(keyword, kv.text);
+    const focus = focusRules(keyword, nicheScope(niche, recipe.subnicheCode), motif) + keywordVisualRule(keyword, kv.text);
     let calls = 0;
 
     // оригинал :836-843

@@ -135,7 +135,10 @@ const SMALL_WORDS = new Set(["a", "an", "and", "the", "for", "of", "to", "in", "
 // оригинал: stage77:722-764
 function detectHairNoun(keyword: string): string {
   const k = keyword.toLowerCase();
-  if (/\b(color|colour|balayage|highlights|ombre|babylights|money piece|toner|brunette|blonde|copper|caramel|chocolate|honey|ash|platinum|red|burgundy|brown)\b/.test(k)) return "hair color ideas";
+  // 2026-12-02: мужская подниша — бороды и усы отдельным словом, фейды и тейперы — стрижки.
+  if (/\b(mustaches?|moustaches?)\b/.test(k) && !/\bbeards?\b/.test(k)) return "mustache styles";
+  if (/\b(beards?|goatee|stubble|facial hair)\b/.test(k)) return "beard styles";
+  if (/\b(fades?|taper|buzz ?cut|crew ?cut|french crop|textured crop|undercut|edgar|caesar)\b/.test(k)) return "haircuts";
   if (/\b(haircut|cut|bob|lob|pixie|shag|wolf|butterfly|jellyfish|mullet|layers|layered)\b/.test(k)) return "haircuts";
   if (/\b(bangs|fringe)\b/.test(k)) return "haircuts with bangs";
   if (/\b(updo|braid|ponytail|bun|half-up|hairdo)\b/.test(k)) return "hairstyles";

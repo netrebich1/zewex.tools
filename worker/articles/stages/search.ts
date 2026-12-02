@@ -13,7 +13,7 @@ import { PHOTO_LOOPS, type ArticleCursor, type ArticleFacts } from "@/lib/articl
 import { getNicheProfile, specializeProfile } from "@/lib/articles/photo/profile";
 import { buildSearchQuery, hostOf, isBlockedDomain, nextGeo, normalizeSearchConfig, searchImagesWithFallback, searchSerpApi, type PhotoCandidateInput, type SearchCfg, type SearchResult } from "@/lib/articles/photo/search";
 import { fallbackTrendBrief, generateTopupQueries, languageName, translateSearchQueries } from "@/lib/articles/photo/queries";
-import { buildFashionContract, buildInteriorContract, buildTopicContract, isInteriorNiche } from "@/lib/articles/photo/contracts";
+import { buildFashionContract, buildInteriorContract, buildTopicContract, isInteriorNiche, profileScope } from "@/lib/articles/photo/contracts";
 import { audienceFacts } from "@/lib/articles/photo/audience";
 import { parseKeywordAttributes } from "@/lib/articles/photo/keyword";
 import { AiError } from "@/lib/pins/ai/errors";
@@ -107,9 +107,9 @@ export const search: ArtStageHandler = async (ctx) => {
     const searchKeyword = primaryTemplate.replace(/\{keyword\}/g, keyword).replace(/\s+/g, " ").trim() || keyword;
 
     const topicContract = buildTopicContract(profile, attrs, keyword);
-    const fashion = profile.niche_code === "outfits" ? gen.fashion_contract || buildFashionContract(keyword, attrs) : undefined;
+    const fashion = profile.niche_code === "outfits" ? gen.fashion_contract || buildFashionContract(keyword, attrs, profileScope(profile)) : undefined;
     const interior = isInteriorNiche(profile.niche_code, recipe.subnicheCode) ? gen.interior_contract || buildInteriorContract(keyword, attrs) : undefined;
-    const trend = gen.trend_brief || fallbackTrendBrief(niche, keyword);
+    const trend = gen.trend_brief || fallbackTrendBrief(profileScope(profile), keyword);
 
     const nextFacts: ArticleFacts = {
       ...facts,
@@ -117,7 +117,7 @@ export const search: ArtStageHandler = async (ctx) => {
       topicContract: topicContract as unknown as Record<string, unknown>,
       fashionContract: fashion ? (fashion as unknown as Record<string, unknown>) : undefined,
       interiorContract: interior ? (interior as unknown as Record<string, unknown>) : undefined,
-      audience: audienceFacts(keyword, niche) as unknown as Record<string, unknown>,
+      audience: audienceFacts(keyword, profileScope(profile)) as unknown as Record<string, unknown>,
       trendBrief: trend ? ({ ...trend, ru: gen.trend_brief_ru, source: gen.trend_brief ? "ai" : "fallback" } as Record<string, unknown>) : undefined,
       keywordRu: gen.keyword_ru || facts.keywordRu,
     };

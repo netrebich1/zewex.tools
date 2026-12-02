@@ -8,7 +8,7 @@ import { aiChat, type AiCtx } from "@/lib/articles/ai";
 import { fillPrompt, resolvePromptOptional, stageModel } from "@/lib/articles/prompts";
 import { SLOTS, type ArticleFacts, type ArticleRecipeSnapshot } from "@/lib/articles/types";
 import { defaultProfile, topicKindLabel, type NicheProfile } from "./profile";
-import { buildFashionContract, buildInteriorContract, fashionContractPrompt, interiorContractPrompt, isInteriorNiche, type FashionContract, type InteriorContract } from "./contracts";
+import { buildFashionContract, buildInteriorContract, fashionContractPrompt, interiorContractPrompt, isInteriorNiche, profileScope, type FashionContract, type InteriorContract } from "./contracts";
 import { audienceRule, genderRule } from "./audience";
 import type { SearchCfg } from "./search";
 import { parseTrendBrief, resolveTrendBrief, trendWindow, type TrendBrief } from "./vision";
@@ -136,12 +136,12 @@ export async function generateTopupQueries(
 ): Promise<TopupQueries> {
   const niche = recipe.nicheCode;
   const prof = profile || defaultProfile(niche, recipe.subnicheCode);
-  const fashionContract = prof.niche_code === "outfits" ? buildFashionContract(keyword, attrs) : undefined;
+  const fashionContract = prof.niche_code === "outfits" ? buildFashionContract(keyword, attrs, profileScope(prof)) : undefined;
   const interiorContract = isInteriorNiche(prof.niche_code, recipe.subnicheCode) ? buildInteriorContract(keyword, attrs) : undefined;
   const negatives = (prof.search_templates?.negative || []).join(", ");
   // Аудитория темы («black women») обязана остаться в каждом запросе, иначе поиск возвращает моделей другой этничности.
-  const audience = audienceRule(keyword, niche);
-  const gender = genderRule(keyword, niche);
+  const audience = audienceRule(keyword, profileScope(prof));
+  const gender = genderRule(keyword, profileScope(prof));
   const genderWord = gender.allow === "female" ? "women" : gender.allow === "male" ? "men" : "";
   const audienceWord = audience ? (keyword.toLowerCase().match(new RegExp(`\\b(${audience.tokens.join("|")})\\b[\\s-]*\\w*`))?.[0] || "").trim() : "";
   const keepAudienceOnly = (q: string) => {

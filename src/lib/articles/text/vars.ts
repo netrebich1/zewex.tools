@@ -19,6 +19,7 @@ import type { Article, ArtPhoto, ArtSection } from "@prisma/client";
 import type { ArticlePlan, ArticleFacts, ArticleRecipeSnapshot } from "@/lib/articles/types";
 import { getNicheProfile, specializeProfile, topicKindLabel, subjectLabel, describeAttributes, type NicheProfile } from "@/lib/articles/photo/profile";
 import { buildFashionContract, buildInteriorContract, fashionContractPrompt, interiorContractPrompt, isInteriorNiche, type FashionContract, type InteriorContract } from "@/lib/articles/photo/contracts";
+import { nicheScope } from "@/lib/articles/photo/audience";
 import { sanitizeFacts } from "@/lib/articles/photo/factSanitize";
 import { sanitizeTopic } from "./textGuards";
 import { COUNT_TOKEN } from "./countToken";
@@ -61,7 +62,7 @@ export function contractsFor(ctx: VarsCtx): { fashion: FashionContract | null; i
   const { recipe, facts, article } = ctx;
   const attrs = (facts.keywordAttributes ?? null) as Record<string, unknown> | null;
   const kw = article.focusKeyword || article.keyword || "";
-  const fashion = isOutfitsNiche(recipe.nicheCode) ? asContract<FashionContract>(facts.fashionContract) ?? buildFashionContract(kw, attrs) : asContract<FashionContract>(facts.fashionContract);
+  const fashion = isOutfitsNiche(recipe.nicheCode) ? asContract<FashionContract>(facts.fashionContract) ?? buildFashionContract(kw, attrs, nicheScope(recipe.nicheCode, recipe.subnicheCode)) : asContract<FashionContract>(facts.fashionContract);
   const interior = isInteriorNiche(recipe.nicheCode, recipe.subnicheCode) ? asContract<InteriorContract>(facts.interiorContract) ?? buildInteriorContract(kw, attrs) : asContract<InteriorContract>(facts.interiorContract);
   return { fashion, interior };
 }

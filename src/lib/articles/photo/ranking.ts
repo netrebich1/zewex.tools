@@ -44,6 +44,8 @@ const GOOD_SOURCES = [
   "pinterest", "instagram", "vogue", "elle", "byrdie", "allure", "cosmopolitan",
   "harpersbazaar", "refinery29", "whowhatwear", "glamour", "popsugar", "stylecraze",
   "thecut", "hypebae", "latest-hairstyles", "hairstyleonpoint", "prettydesigns",
+  // мужская подниша (2026-12-02)
+  "gq", "esquire", "menshairstylestoday", "menshaircuts", "haircutinspiration", "fashionbeans", "therighthairstyles", "mensfashioner", "hypebeast",
 ];
 /** Домены-агрегаторы и магазины: кадр обычно каталожный (оригинал: :29). */
 const WEAK_SOURCES = ["amazon", "aliexpress", "ebay", "etsy", "alamy", "shutterstock", "dreamstime", "istockphoto", "walmart", "temu", "shein"];

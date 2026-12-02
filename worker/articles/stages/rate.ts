@@ -37,6 +37,7 @@ import {
   isInteriorNiche,
   NO_PEOPLE_RULE,
   noPeopleInFrame,
+  profileScope,
   type FashionContract,
   type InteriorContract,
   type TopicContract,
@@ -228,12 +229,12 @@ export const rate: ArtStageHandler = async (ctx) => {
   const attrs = (ctx.facts.keywordAttributes ?? null) as Record<string, unknown> | null;
   const topicContract = asContract<TopicContract>(ctx.facts.topicContract, "reviewRules") ?? buildTopicContract(profile, attrs, focusTopic);
   const fashionContract: FashionContract | null = niche === "outfits"
-    ? asContract<FashionContract>(ctx.facts.fashionContract, "hard_requirements") ?? buildFashionContract(topic, attrs)
+    ? asContract<FashionContract>(ctx.facts.fashionContract, "hard_requirements") ?? buildFashionContract(topic, attrs, profileScope(profile))
     : null;
   const interiorContract: InteriorContract | null = isInteriorNiche(niche, subniche)
     ? asContract<InteriorContract>(ctx.facts.interiorContract, "hard_requirements") ?? buildInteriorContract(article.focusKeyword || topic, attrs)
     : null;
-  const audience = audienceRule(topic, niche);
+  const audience = audienceRule(topic, profileScope(profile));
   // Интерьер и декор — без людей (2026-10-19): жёсткий отказ по полю person_visible / subject_age.
   const noPeople = noPeopleInFrame(niche, subniche, article.focusKeyword || article.keyword || topic);
   // оригинал: :297-298
@@ -272,7 +273,7 @@ export const rate: ArtStageHandler = async (ctx) => {
     : "";
   // Частые ошибки чтения кадра (аудит woman-trend 2026-10-22): кольца на пальцах описаны как «полоса страз», зебра
   // названа леопардом, светлые пряди — «lowlights», причёска в пучке — «боб». Правила идут в оценку, факты — к автору.
-  const FACT_GUARDS = factGuards(niche, `${article.keyword || ""} ${article.focusKeyword || ""}`);
+  const FACT_GUARDS = factGuards(profileScope(profile), `${article.keyword || ""} ${article.focusKeyword || ""}`);
   const CONTRACT_RULES = (FACT_GUARDS ? `\n\nREAD THE PHOTO EXACTLY:\n${FACT_GUARDS}` : "") + (topicContract.reviewRules.length
     ? `\n\nTOPIC CONTRACT (hard limits from the article topic):\n${topicContract.reviewRules.map((r, i) => `${i + 1}. ${r}`).join("\n")}`
     : "");
@@ -640,6 +641,11 @@ export function factGuards(niche: string, keyword: string): string {
   }
   if (/outfit|fashion|dress/.test(niche) || /dress|outfit|skirt|top|pants/.test(k)) {
     out.push("- Name an animal print exactly as seen: leopard/cheetah = rosette spots; zebra/tiger = stripes; giraffe/cow = patches; snake = scales. If the keyword names a print and the photo shows a different one, topic_ok false.");
+  }
+  // Мужская подниша (2026-12-02): фейд и тейпер, борода и усы — точные названия по видимому, без догадок.
+  if (/\bmens\b/.test(niche) || /\b(fades?|taper|beards?|mustache|moustache|goatee|stubble)\b/.test(k)) {
+    out.push("- A fade blends the sides down to skin or a very short guard; a taper only shortens the sideburns and the neckline. Name the fade height by where the blend starts (low = just above the ear, mid = temple, high = near the top of the head). Never invent clipper guard numbers.");
+    out.push("- Facial hair: stubble is a few days of growth with skin showing through; a short beard covers the skin evenly; a full beard has visible length below the jaw; a goatee is on the chin only; a mustache alone means no beard. If the keyword names a beard or fade type and the photo shows a different one, topic_ok false.");
   }
   if (/hair/.test(niche) || /hair|bob|cut|braid|lowlight|highlight|balayage/.test(k)) {
     out.push("- Lowlights are strands DARKER than the base; highlights, balayage and babylights are LIGHTER. Describe what you see; never call lighter pieces lowlights.");

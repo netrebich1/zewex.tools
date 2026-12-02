@@ -40,6 +40,11 @@ export interface AttributeDict {
 export interface NicheProfile {
   niche_code: string;
   label: string;
+  /**
+   * Пол аудитории подниши (2026-12-02, мужские подниши mens-hair / mens-outfits). Пусто — как раньше: пол из ключа,
+   * по умолчанию женщины. "male" — тема мужская, даже если в ключе нет слова men («fade haircut», «mustache styles»).
+   */
+  gender?: "male";
   attributes: NicheAttribute[];
   /** словари признаков для чек-листа релевантности */
   required_visuals: AttributeDict[];
@@ -495,8 +500,126 @@ const MAKEUP: NicheProfile = {
   },
 };
 
+// ── МУЖСКИЕ ВОЛОСЫ И БОРОДА (подниша mens-hair, 2026-12-02) ──
+// niche_code остаётся "hair": вся логика ниши волос (замки семейства стрижки, факты, мета) работает как у женской.
+const MENS_FADE_DICT: AttributeDict = {
+  label: "fade",
+  values: {
+    "low fade": ["low fade", "low taper"], "mid fade": ["mid fade", "mid taper"], "high fade": ["high fade", "high and tight", "high taper"],
+    "skin fade": ["skin fade", "bald fade", "zero fade"], "drop fade": ["drop fade"], "burst fade": ["burst fade"], taper: ["taper", "tapered"],
+  },
+};
+const MENS_CUT_DICT: AttributeDict = {
+  label: "cut",
+  values: {
+    buzz: ["buzz cut", "buzzcut", "induction"], crew: ["crew cut", "ivy league"], crop: ["french crop", "textured crop", "crop top", "caesar"],
+    quiff: ["quiff"], pompadour: ["pompadour"], "slick back": ["slick back", "slicked back"], "side part": ["side part", "comb over", "hard part"],
+    curtains: ["curtain", "middle part", "e-boy"], mullet: ["mullet"], undercut: ["undercut"], long: ["long hair", "shoulder length", "man bun", "flow"],
+  },
+};
+const MENS_BEARD_DICT: AttributeDict = {
+  label: "beard",
+  values: {
+    stubble: ["stubble", "5 o'clock", "designer stubble"], short: ["short beard", "short boxed", "boxed beard"], full: ["full beard", "corporate beard"],
+    long: ["long beard", "garibaldi", "bandholz", "viking"], goatee: ["goatee", "van dyke", "balbo", "anchor beard", "circle beard"],
+    mustache: ["mustache", "moustache", "handlebar", "chevron", "horseshoe", "pencil mustache", "walrus"], "chin strap": ["chin strap", "chinstrap"],
+  },
+};
+const MENS_HAIR: NicheProfile = {
+  niche_code: "hair",
+  label: "Мужские волосы и борода",
+  gender: "male",
+  attributes: [
+    { key: "keyword_hair_cut", label: "haircut family (fade, taper, crew cut, buzz cut, French crop, quiff, pompadour, slick back, mullet, long hair…)" },
+    { key: "keyword_fade", label: "fade / taper type", values: ["low fade", "mid fade", "high fade", "skin fade", "drop fade", "burst fade", "taper", "none"] },
+    { key: "keyword_hair_length", label: "length on top", values: ["buzzed", "short", "medium", "long", "none"] },
+    { key: "keyword_hair_texture", label: "texture / curl pattern", values: ["straight", "wavy", "curly", "coily", "thick", "thin", "none"] },
+    { key: "keyword_beard", label: "facial hair style (stubble, short boxed beard, full beard, long beard, goatee, mustache…)" },
+    { key: "keyword_hair_color", label: "hair or beard colour (gray, salt and pepper, platinum, highlights…)" },
+    { key: "keyword_hair_styling", label: "styling (textured, slicked back, quiff, waves, twists, man bun…)" },
+    { key: "keyword_face_shape", label: "face shape", values: ["round", "oval", "square", "oblong", "diamond", "none"] },
+    { key: "keyword_aesthetic", label: "aesthetic (old money, korean, edgy…)" },
+    { key: "keyword_occasion", label: "occasion" },
+    { key: "keyword_age", label: "age group", values: ["teen", "20s", "30s", "40s", "50s", "60s", "older", "none"] },
+  ],
+  required_visuals: [
+    MENS_FADE_DICT,
+    MENS_CUT_DICT,
+    MENS_BEARD_DICT,
+    { label: "texture", values: { wavy: ["wavy", "waves", "360 waves"], coily: ["coily", "afro", "4c"], curly: ["curly", "curls", "perm"], straight: ["straight", "sleek"] } },
+    { label: "colour", values: { grey: ["gray", "grey", "salt and pepper", "silver"], platinum: ["platinum", "bleached", "blonde", "blond"], black: ["black"], brown: ["brown"], highlights: ["highlights", "frosted tips"] } },
+  ],
+  exclusive_terms: [
+    { scope: "hair|haircut|hairstyle|fade|taper|cut", variants: [["buzz", "buzz cut", "crew cut", "skin fade"], ["long hair", "shoulder length", "man bun", "flow"]] },
+    { scope: "beard|mustache|moustache|goatee", variants: [["stubble"], ["long beard", "garibaldi", "viking"]] },
+    { scope: "beard|mustache|moustache|goatee", variants: [["clean shaven"], ["beard", "mustache", "moustache", "goatee"]] },
+  ],
+  diversity_axes: [
+    { key: "fade", weight: 2.6, values: MENS_FADE_DICT.values },
+    { key: "cut", weight: 2.4, values: MENS_CUT_DICT.values },
+    { key: "texture", weight: 2.2, values: { wavy: ["wavy", "waves"], coily: ["coily", "afro", "twists"], curly: ["curly", "curls"], straight: ["straight", "sleek"] } },
+    { key: "beard", weight: 1.8, values: { ...MENS_BEARD_DICT.values, none: ["clean shaven", "no beard"] } },
+    { key: "color", weight: 1.2, values: { grey: ["gray", "grey", "salt and pepper"], blonde: ["blonde", "platinum", "bleached"], dark: ["black", "dark brown"], brown: ["brown", "chestnut"] } },
+  ],
+  search_templates: { primary: ["{keyword}"], topup: ["{keyword} men", "{keyword} barber", "{keyword} side view"], negative: ["wig for sale", "hair system", "toupee", "clipper product"] },
+  constraint_specs: { source: "cutSpecs" },
+  concept_fields: ["cut", "sides", "top", "texture", "beard", "colour", "who_it_suits", "upkeep", "occasion"],
+  fact_block: {
+    fields: ["cut", "sides", "top", "texture", "beard"],
+    note: "форма стрижки, бока (фейд/тейпер) и длина сверху обязательны в тексте секции",
+    subject_label: "the haircut and facial hair — cut, sides, top and beard",
+    photo_facts: PHOTO_FACT_DESCRIPTIONS["mens-hair"],
+  },
+};
+
+// ── МУЖСКАЯ ОДЕЖДА (подниша mens-outfits, 2026-12-02): niche_code "outfits", контракт образа тот же, словари мужские ──
+const MENS_OUTFITS: NicheProfile = {
+  ...OUTFITS,
+  label: "Мужская одежда",
+  gender: "male",
+  attributes: [
+    { key: "keyword_outfit_type", label: "outfit type (suit, jeans look, chinos look, streetwear, layered fit…)" },
+    { key: "keyword_hero_piece", label: "hero garment" },
+    { key: "keyword_silhouette", label: "silhouette", values: ["slim", "straight", "relaxed", "oversized", "tapered", "wide leg", "none"] },
+    { key: "keyword_palette", label: "colour palette" },
+    { key: "keyword_style", label: "style / aesthetic (old money, streetwear, smart casual, workwear, minimalist…)" },
+    { key: "keyword_occasion", label: "occasion" },
+    { key: "keyword_season", label: "season", values: ["summer", "fall", "winter", "spring", "none"] },
+    { key: "keyword_age", label: "age group", values: ["teen", "20s", "30s", "40s", "50s", "60s", "older", "none"] },
+    { key: "keyword_body_type", label: "body type (big and tall, short, skinny…)" },
+    { key: "keyword_setting", label: "setting" },
+  ],
+  required_visuals: [
+    { label: "garment", values: {
+      jeans: ["jeans", "denim"], chinos: ["chinos", "chino"], trousers: ["trousers", "pants", "slacks"], shorts: ["shorts"],
+      suit: ["suit", "tuxedo", "blazer"], shirt: ["shirt", "oxford", "linen shirt", "overshirt"], polo: ["polo"], knit: ["sweater", "knit", "cardigan", "quarter zip"],
+      hoodie: ["hoodie", "sweatshirt"], coat: ["coat", "overcoat", "trench", "peacoat"], jacket: ["jacket", "bomber", "leather jacket", "denim jacket"],
+    } },
+    { label: "silhouette", values: { oversized: ["oversized", "baggy"], slim: ["slim", "fitted", "tailored"], relaxed: ["relaxed", "straight"], wide: ["wide leg", "pleated"] } },
+    COLOUR_DICT,
+  ],
+  exclusive_terms: [
+    { scope: "outfit|suit|jeans|denim|shorts|wear|style|look|fit", variants: [["suit", "tuxedo"], ["jeans", "denim"], ["shorts"]] },
+    { scope: "outfit|look|wear|fit", variants: [["summer", "beach"], ["winter", "snow", "puffer"]] },
+  ],
+  diversity_axes: [
+    { key: "color", weight: 2.6, values: COLOR_VOCAB },
+    { key: "garment", weight: 2.4, values: {
+      jeans: ["jeans", "denim"], chinos: ["chinos"], trousers: ["trousers", "pants", "slacks"], shorts: ["shorts"], suit: ["suit", "blazer", "tuxedo"],
+      shirt: ["shirt", "oxford", "overshirt"], polo: ["polo"], knit: ["sweater", "knit", "cardigan", "quarter zip"], hoodie: ["hoodie", "sweatshirt"],
+    } },
+    { key: "layer", weight: 1.8, values: { coat: ["coat", "overcoat", "trench", "puffer", "parka"], jacket: ["jacket", "bomber", "blazer", "overshirt"], none: ["no jacket", "single layer"], vest: ["vest", "gilet", "waistcoat"] } },
+    { key: "silhouette", weight: 1.6, values: { oversized: ["oversized", "baggy"], slim: ["slim", "fitted", "tailored"], wide: ["wide leg", "pleated"], straight: ["straight", "relaxed"] } },
+    { key: "shoes", weight: 1.2, values: { sneakers: ["sneakers", "trainers"], boots: ["boots", "chelsea", "work boots"], loafers: ["loafers", "penny"], dress: ["derby", "oxford shoes", "brogues", "dress shoes"], sandals: ["sandals", "slides"] } },
+  ],
+  search_templates: { primary: ["{keyword}"], topup: ["{keyword} men", "{keyword} menswear street style", "{keyword} outfit men"], negative: ["product listing", "shop now", "flat lay"] },
+  fact_block: { ...OUTFITS.fact_block, photo_facts: PHOTO_FACT_DESCRIPTIONS["mens-outfits"] },
+};
+
 // оригинал: nicheProfile.ts:732-760
 export const DEFAULT_NICHE_PROFILES: Record<string, NicheProfile> = {
+  "mens-hair": MENS_HAIR,
+  "mens-outfits": MENS_OUTFITS,
   nails: NAILS,
   manicure: { ...NAILS, niche_code: "manicure", label: "Маникюр" },
   pedicure: { ...NAILS, niche_code: "pedicure", label: "Педикюр" },
@@ -538,6 +661,7 @@ function mergeProfile(base: NicheProfile, row: { label?: string | null; profile?
   };
   return {
     niche_code: base.niche_code,
+    ...(base.gender ? { gender: base.gender } : {}),
     label: row.label || base.label,
     attributes: pick("attributes", p.attributes),
     required_visuals: pick("required_visuals", p.required_visuals),
@@ -577,7 +701,10 @@ export async function getNicheProfile(nicheCode?: string | null, subnicheCode?: 
   try {
     if (codes.length) {
       const rows = await prisma.artNicheProfile.findMany({ where: { nicheCode: { in: codes }, isActive: true } });
-      const row = codes.map((c) => rows.find((r) => r.nicheCode === c)).find(Boolean);
+      // Подниша со своим профилем в коде (mens-hair, mens-outfits) не берёт строку родительской ниши из таблицы:
+      // иначе женский профиль «hair» из базы лёг бы поверх мужского.
+      const ownSub = subnicheCode && DEFAULT_NICHE_PROFILES[String(subnicheCode)] ? String(subnicheCode) : null;
+      const row = ownSub ? rows.find((r) => r.nicheCode === ownSub) : codes.map((c) => rows.find((r) => r.nicheCode === c)).find(Boolean);
       if (row) profile = mergeProfile(base, { label: row.label, profile: row.profile });
     }
   } catch (e) {
@@ -644,8 +771,8 @@ export function subjectLabel(profile: NicheProfile): string {
   return profile.fact_block?.subject_label || "the subject of the topic";
 }
 
-// ── Тип темы внутри ниши волос: стрижка / цвет / причёска (nicheProfile.ts:877-1033) ──
-export type HairTopicKind = "cut" | "colour" | "style";
+// ── Тип темы внутри ниши волос: стрижка / цвет / причёска (nicheProfile.ts:877-1033); "beard" — только мужская подниша ──
+export type HairTopicKind = "cut" | "colour" | "style" | "beard";
 
 const HAIR_CUT_WORDS = [
   "haircut", "hair cut", "cut", "cuts", "bob", "lob", "pixie", "bixie", "shag", "shaggy",
@@ -712,12 +839,93 @@ const HAIR_KIND_LABEL: Record<HairTopicKind, string> = {
   cut: "haircut (shape, length, layers, bangs)",
   colour: "hair colour (base shade, colouring technique, tone)",
   style: "hairstyle / styling (how the hair is worn and how it holds)",
+  beard: "beard / facial hair style (shape, length, cheek and neck lines, mustache)",
+};
+
+// ── Мужская подниша (mens-hair): свои слова типа темы и свой разбор ──
+const MENS_CUT_WORDS = [
+  "haircut", "haircuts", "hair cut", "cut", "cuts", "fade", "taper", "buzz", "crew cut", "french crop", "textured crop", "crop",
+  "undercut", "mullet", "edgar", "caesar", "ivy league", "high and tight", "short hair", "medium length", "long hair",
+];
+const MENS_BEARD_WORDS = ["beard", "beards", "mustache", "moustache", "goatee", "stubble", "facial hair", "sideburns", "van dyke", "handlebar", "chin strap"];
+const MENS_COLOUR_WORDS = ["color", "colour", "dyed", "dye", "gray", "grey", "salt and pepper", "platinum", "bleached", "blonde", "highlights", "frosted", "silver"];
+const MENS_STYLE_WORDS = [
+  "hairstyle", "hairstyles", "slick back", "slicked", "quiff", "pompadour", "comb over", "side part", "man bun", "braids", "twists",
+  "locs", "dreads", "waves", "360 waves", "curls", "perm", "middle part", "curtains", "flow",
+];
+
+/** Тип темы мужской подниши: слова бороды весят вдвое («beard fade» — тема бороды); по умолчанию — стрижка. */
+export function mensHairTopicKind(topicText?: string | null): HairTopicKind {
+  const t = String(topicText || "").toLowerCase();
+  if (!t.trim()) return "cut";
+  const scores: [HairTopicKind, number][] = [
+    ["cut", scoreWords(t, MENS_CUT_WORDS)],
+    ["beard", scoreWords(t, MENS_BEARD_WORDS) * 2],
+    ["colour", scoreWords(t, MENS_COLOUR_WORDS)],
+    ["style", scoreWords(t, MENS_STYLE_WORDS)],
+  ];
+  scores.sort((a, b) => b[1] - a[1]);
+  return scores[0][1] > 0 ? scores[0][0] : "cut";
+}
+
+const MENS_KIND_LABEL: Record<HairTopicKind, string> = {
+  cut: "men's haircut (fade or taper on the sides, length and texture on top, neckline)",
+  beard: "beard / facial hair style (shape, length, cheek and neck lines, mustache)",
+  colour: "men's hair or beard colour (gray blending, bleach, highlights, tone on a short cut)",
+  style: "men's hairstyle / styling (how the top is worn, finish, how it holds)",
 };
 
 /** Человеко-читаемый тип темы для промтов ({topic_kind}); для не-волос — пусто. */
 export function topicKindLabel(profile: NicheProfile, topicText?: string | null): string {
   if (profile.niche_code !== "hair") return "";
+  if (profile.gender === "male") return MENS_KIND_LABEL[mensHairTopicKind(topicText)];
   return HAIR_KIND_LABEL[hairTopicKind(topicText)];
+}
+
+/** Мужская подниша волос: профиль под тип темы (стрижка / борода / цвет / укладка). */
+function specializeMensHair(profile: NicheProfile, topicText?: string | null): NicheProfile {
+  const kind = mensHairTopicKind(topicText);
+  const byLabel = (label: string) => profile.required_visuals.find((v) => v.label === label);
+  const keep = (...items: (AttributeDict | undefined)[]) => items.filter(Boolean) as AttributeDict[];
+  const [fade, cut, beard, texture, colour] = ["fade", "cut", "beard", "texture", "colour"].map(byLabel);
+  const facts = (fields: string[], note: string, subject_label: string) => ({ ...profile.fact_block, fields, note, subject_label });
+  if (kind === "beard") {
+    return {
+      ...profile,
+      required_visuals: keep(beard, colour),
+      diversity_axes: weighAxes(profile.diversity_axes, { beard: 3.4, fade: 1.2, cut: 1, texture: 1.2, color: 1.4 }),
+      search_templates: { ...profile.search_templates, topup: ["{keyword} men", "{keyword} beard style", "{keyword} side profile"] },
+      concept_fields: ["beard", "length", "lines", "mustache", "colour", "who_it_suits", "upkeep", "occasion"],
+      fact_block: facts(["beard", "sides", "colour", "cut"], "форма и длина бороды, линии щёк и шеи обязательны в тексте секции", "the beard and mustache — shape, length and lines"),
+    };
+  }
+  if (kind === "colour") {
+    return {
+      ...profile,
+      required_visuals: keep(colour, cut),
+      diversity_axes: weighAxes(profile.diversity_axes, { color: 3.4, cut: 1.8, fade: 1.4, texture: 1.4, beard: 1 }),
+      search_templates: { ...profile.search_templates, topup: ["{keyword} men", "{keyword} men hair color", "{keyword} barber"] },
+      concept_fields: ["colour", "technique", "cut", "sides", "who_it_suits", "upkeep", "mood"],
+      fact_block: facts(["colour", "cut", "sides", "top"], "цвет, техника и то, как цвет лежит на стрижке, обязательны в тексте секции", "the hair colour — shade, technique and how it sits on the cut"),
+    };
+  }
+  if (kind === "style") {
+    return {
+      ...profile,
+      required_visuals: keep(cut, texture),
+      diversity_axes: weighAxes(profile.diversity_axes, { cut: 2.8, texture: 2.6, fade: 1.8, beard: 1, color: 1 }),
+      search_templates: { ...profile.search_templates, topup: ["{keyword} men", "{keyword} hairstyle men", "{keyword} side view"] },
+      concept_fields: ["styling", "top", "texture", "sides", "finish", "who_it_suits", "hold", "occasion"],
+      fact_block: facts(["styling", "top", "texture", "sides"], "как уложен верх и как держится укладка обязательны в тексте секции", "the hairstyle — how the top is styled and how it holds"),
+    };
+  }
+  return {
+    ...profile,
+    required_visuals: keep(fade, cut, texture),
+    diversity_axes: weighAxes(profile.diversity_axes, { fade: 3, cut: 2.6, texture: 2.2, beard: 1, color: 1 }),
+    concept_fields: ["cut", "sides", "top", "texture", "lines", "who_it_suits", "upkeep", "mood"],
+    fact_block: facts(["cut", "sides", "top", "texture"], "форма стрижки, бока (фейд/тейпер) и длина сверху обязательны в тексте секции", "the haircut — cut, fade on the sides and length on top"),
+  };
 }
 
 function weighAxes(axes: DiversityAxis[], weights: Record<string, number>): DiversityAxis[] {
@@ -727,6 +935,7 @@ function weighAxes(axes: DiversityAxis[], weights: Record<string, number>): Dive
 /** Уточняет профиль под конкретную тему. Работает для волос (стрижка / цвет / причёска); остальные ниши — без изменений. */
 export function specializeProfile(profile: NicheProfile, topicText?: string | null): NicheProfile {
   if (profile.niche_code !== "hair") return profile;
+  if (profile.gender === "male") return specializeMensHair(profile, topicText);
   const kind = hairTopicKind(topicText);
   const byLabel = (label: string) => profile.required_visuals.find((v) => v.label === label);
   const colour = byLabel("colour") || COLOUR_DICT;

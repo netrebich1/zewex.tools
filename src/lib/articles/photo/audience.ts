@@ -61,12 +61,27 @@ export function ageRule(keyword: string, niche?: string | null): string {
 // ── photoGender.ts ──
 export type GenderAllow = "female" | "male" | "any";
 
-const MALE_WORDS = /\b(men|mens|men's|man|male|males|boy|boys|guy|guys|gentleman|gentlemen|barber|beard|husband|groom|dad|father|papa|father's)\b/i;
+// 2026-12-02: бороды и усы — всегда мужская тема; «beard» был только в единственном числе.
+const MALE_WORDS = /\b(men|mens|men's|man|male|males|boy|boys|guy|guys|gentleman|gentlemen|barber|barbers|barbershop|beard|beards|bearded|mustache|mustaches|moustache|moustaches|goatee|goatees|stubble|sideburns|husband|groom|groomsmen|dad|father|papa|father's)\b/i;
+// Мужские стрижки без слова men («low taper fade», «buzz cut», «pompadour») — мужская тема только рядом с волосами:
+// «taper candles» в декоре остаётся без пола.
+// «tapered», «undercut» и «buzz cut» сюда не входят: «tapered pixie», «undercut bob», «Buzz Cut 2027» пишутся и на женских
+// сайтах; «tuxedo» — тоже («tuxedo blazer outfits»). Мужской buzz cut — через подниша mens-hair или слово men в ключе.
+const MALE_HAIR_WORDS = /\b(fade|fades|taper|crew ?cut|quiff|pompadour|high and tight|caesar cut|edgar cut|french crop)\b/i;
+const HAIR_CONTEXT = /\b(hair|haircut|haircuts|hairstyle|hairstyles|cut|cuts)\b/i;
 const FEMALE_WORDS = /\b(women|womens|women's|woman|female|females|girl|girls|lady|ladies|bride|bridal|mom|mother|mum|wife|feminine)\b/i;
 const UNISEX_WORDS = /\b(unisex|couple|couples|family|kids|children|baby|toddler|his and hers|matching)\b/i;
 
 function audienceText(keyword: string, niche?: string | null): string {
   return normalizeAmbiguous(`${keyword || ""} ${niche || ""}`);
+}
+
+/**
+ * Ниша для правил аудитории: код ниши + код подниши. Подниша мужская (mens-hair, mens-outfits) → в тексте есть «mens»,
+ * и тема считается мужской даже без слова men в ключе. Для подниши null — ровно код ниши, как раньше.
+ */
+export function nicheScope(niche?: string | null, subniche?: string | null): string {
+  return [niche, subniche].filter(Boolean).join(" ");
 }
 
 export interface GenderRule {
@@ -80,7 +95,7 @@ export interface GenderRule {
 /** Правило пола по ключу статьи. По умолчанию — только женщины (оригинал: photoGender.ts:30-62). */
 export function genderRule(keyword: string, niche?: string | null): GenderRule {
   const text = audienceText(keyword, niche);
-  const male = MALE_WORDS.test(text);
+  const male = MALE_WORDS.test(text) || (MALE_HAIR_WORDS.test(text) && HAIR_CONTEXT.test(text));
   const female = FEMALE_WORDS.test(text);
   const unisex = UNISEX_WORDS.test(text);
 

@@ -16,7 +16,7 @@ import { articleDir, makeThumb, photoRel, photoThumbRel, publicUrl, removePath, 
 import { downloadImage } from "@/lib/articles/photo/download";
 import { getNicheProfile, specializeProfile } from "@/lib/articles/photo/profile";
 import { parseKeywordAttributes } from "@/lib/articles/photo/keyword";
-import { buildFashionContract, buildInteriorContract, buildTopicContract, isInteriorNiche } from "@/lib/articles/photo/contracts";
+import { buildFashionContract, buildInteriorContract, buildTopicContract, isInteriorNiche, profileScope } from "@/lib/articles/photo/contracts";
 import { audienceFacts } from "@/lib/articles/photo/audience";
 import { fallbackTrendBrief } from "@/lib/articles/photo/queries";
 import { buildCaption } from "@/lib/articles/photo/caption";
@@ -389,9 +389,9 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
   const facts = clean({
     keywordAttributes: attrs,
     topicContract: buildTopicContract(profile, attrs, keyword),
-    fashionContract: profile.niche_code === "outfits" ? buildFashionContract(keyword, attrs) : undefined,
+    fashionContract: profile.niche_code === "outfits" ? buildFashionContract(keyword, attrs, profileScope(profile)) : undefined,
     interiorContract: isInteriorNiche(profile.niche_code, shape.subnicheCode) ? buildInteriorContract(keyword, attrs) : undefined,
-    audience: audienceFacts(keyword, shape.nicheCode),
+    audience: audienceFacts(keyword, profileScope(profile)),
     trendBrief: trend,
   });
   const cfg = (shape.photoSearch ?? {}) as PhotoSearchConfig;

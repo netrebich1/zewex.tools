@@ -143,6 +143,13 @@ export function nicheRules(nicheCode: string, keyword: string): string {
       `Every section has one "Ask your tech for: ..." line.\n`
     );
   }
+  // Мужская подниша (mens-hair, 2026-12-02): стрижка у барбера, цвет — у колориста, борода — у барбера.
+  if (n.includes("hair") && /\bmens\b/.test(n)) {
+    return (
+      `MEN'S HAIR: EVERY section has one line that starts "Ask your barber for:" (cuts, fades, beards, styling) or "Ask your colorist for:" (color topics) with 2-8 exact words from the facts, using real barber terms (fade height, clipper guard numbers only when the facts give them, length on top in inches, neckline). ` +
+      `Copy the fade, the length on top and the beard exactly as the facts state; never invent a guard number, never explain why a shade suits a skin tone.\n`
+    );
+  }
   if (n.includes("hair")) {
     return (
       `HAIR: EVERY section has one line that starts "Ask your colorist for:" (color topics) or "Ask your stylist for:" (cut and styling topics) with 2-6 exact words from the facts. ` +
@@ -327,7 +334,7 @@ async function writeBatch(env: WriterEnv, batch: ArtSection[], batchNumber: numb
   system += `\n\n${countTokenPromptBlock()}`;
   // Стоп-лист поверх промта набора (его могли править в портале) и затёртые на сайте обороты (аудит text-v2, п. 10–11).
   system += `\n\n${BANNED_PROMPT_LINE}`;
-  system += `\n${nicheRules(ctx.recipe.nicheCode, focusKeywordOf(ctx) || article.keyword)}`;
+  system += `\n${nicheRules([ctx.recipe.nicheCode, ctx.recipe.subnicheCode].filter(Boolean).join(" "), focusKeywordOf(ctx) || article.keyword)}`;
   // Обороты показываем в исходном виде, со знаками: образцы без запятых автор копировал вместе с потерей пунктуации.
   if (env.overused.length) system += `\nOVERUSED ON THIS SITE (never use these phrases or close variants): ${env.overused.slice(0, 15).map((g) => `"${env.overusedShown.get(g) ?? g}"`).join(", ")}.`;
   let user = userF.user;
@@ -882,7 +889,7 @@ async function rewriteSection(env: WriterEnv, sec: ArtSection, issues: string[],
   const words = countWordsFromHtml(before);
   await ctx.tick(`Перепись секции ${sec.position}: штампы`);
   const system =
-    `You are a copy editor for a US women's lifestyle blog. Rewrite ONE article section so it keeps every useful fact ` +
+    `You are a copy editor for a US ${/\bmens\b/.test(String(ctx.recipe.subnicheCode || "")) ? "men's" : "women's"} lifestyle blog. Rewrite ONE article section so it keeps every useful fact ` +
     `and its structure (<p>, <ul>, <li> only) but drops the listed phrases. Replace a first-person claim of wearing, testing, ` +
     `booking or compliments with a plain statement or general knowledge ("this finish typically lasts two to three weeks"). ` +
     `Replace a cliché with a concrete, specific sentence. Keep the length within 10% (${words} words now). ` +
