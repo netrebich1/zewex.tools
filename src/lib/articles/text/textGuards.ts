@@ -176,11 +176,12 @@ const ADJ_TAIL_RE = /\b(?:black|white|brown|blonde|brunette|red|pink|nude|beige|
 
 /**
  * Хвост к повторяющемуся заголовку (аудит 2026-10-22: «…Cinched Waist, Black Open-Toe Sandals»): предмет присоединяется
- * словами — «X With Tail» или «X With Y and Tail»; признак (цвет, длина, текстура) остаётся через запятую.
+ * словами — «X With Tail» или «X With Y and Tail»; признак (цвет, длина, текстура) встаёт перед заголовком
+ * («Dark Brown High Skin Fade With Messy Texture» вместо «…, Dark Brown» — аудит мужских статей 2026-12-02).
  */
 export function joinHeadingTail(base: string, tail: string): string {
   const t = tail.replace(/^(?:with|and)\s+/i, "").trim();
-  if (t.split(/\s+/).length === 1 || ADJ_TAIL_RE.test(t)) return `${base}, ${t}`;
+  if (t.split(/\s+/).length === 1 || ADJ_TAIL_RE.test(t)) return `${t} ${base}`;
   return /\bwith\b/i.test(base) ? `${base} and ${t}` : `${base} With ${t}`;
 }
 
