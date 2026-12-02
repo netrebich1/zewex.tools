@@ -26,7 +26,8 @@ export default async function NewDomainRunPage({ searchParams }: { searchParams:
   } else {
     // Удобный старт: зоны, приставки и правила из последнего подбора пользователя, бренды пустые.
     // Подбор старого формата (до наборов стран) не берём: его гео-приставки теперь живут в наборах стран.
-    const last = await prisma.domainRun.findFirst({ where: { ...domainRunWhere(me), createdById: me.id }, orderBy: { createdAt: "desc" } });
+    const recent = await prisma.domainRun.findMany({ where: { ...domainRunWhere(me), createdById: me.id }, orderBy: { createdAt: "desc" }, take: 10 });
+    const last = recent.find((r) => parseSettings(r.settings).mode !== "emd");
     if (last) {
       const s = parseSettings(last.settings);
       const modern = Array.isArray((last.settings as { items?: unknown } | null)?.items);
@@ -38,6 +39,8 @@ export default async function NewDomainRunPage({ searchParams }: { searchParams:
   // Режим «максимум» по умолчанию всегда (старые подборы его не знали): ключи и выдача, все варианты, зона страны и зоны конкурентов; снять можно в форме
   // Анализ ключей по умолчанию включён; «Повторить» сохраняет выбор подбора (например, слоты без ключей)
   defaults = { ...defaults, autoResearch: true, checkAll: true, autoZones: true, useKeywords: from ? defaults.useKeywords : true };
+  // Пустые «Мои приставки» без «Повторить» — не выбор пользователя, а пустой источник: берём приставки по умолчанию и запас
+  if (!from && defaults.suffixTiers.every((t) => !t.length)) defaults = { ...defaults, suffixTiers: DEFAULT_SETTINGS.suffixTiers, usePool: true };
   const savedPresets: Record<string, CountryPreset> = {};
   for (const p of await prisma.domainCountryPreset.findMany()) savedPresets[p.countryCode] = defaultCountryPreset(p.countryCode, p.tlds);
   return (

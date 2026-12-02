@@ -313,6 +313,31 @@ export function geoWordsOf(code: string): Set<string> {
   return new Set(geoTiers(code).flat());
 }
 
+let FOREIGN: Map<string, Set<string>> | null = null;
+/** Части многословных английских названий стран, которые сами по себе — обычные слова */
+const NAME_PART_KEEP = new Set(["new", "south", "north", "east", "west", "united", "republic", "island", "islands", "saint", "the", "and", "of", "great", "central", "democratic", "federal", "states", "kingdom", "guinea", "coast", "virgin", "sint"]);
+/** Слово — гео-форма какой-то страны (кроме кодов из 2 букв: de, ga, do — обычные слова) или часть её названия (africa). */
+function geoOwners(): Map<string, Set<string>> {
+  if (FOREIGN) return FOREIGN;
+  const m = new Map<string, Set<string>>();
+  const put = (w: string, code: string) => { if (w.length < 3) return; const s = m.get(w) ?? new Set<string>(); s.add(code); m.set(w, s); };
+  for (const code of TABLE.keys()) {
+    for (const w of geoWordsOf(code)) put(w, code);
+    const c = countryByCode(code);
+    if (c) for (const part of c.en.toLowerCase().split(/[^a-z]+/)) if (!NAME_PART_KEEP.has(part)) put(part, code);
+  }
+  FOREIGN = m;
+  return m;
+}
+/** Приставка — гео чужой страны: у бренда DE не берём zambia, mocambique, southafrica; своё гео (deutschland, de) остаётся. */
+export function isForeignGeo(word: string, country: string): boolean {
+  const own = geoWordsOf(country);
+  const w = word.toLowerCase();
+  if (own.has(w)) return false;
+  const owners = geoOwners().get(w);
+  return !!owners && !owners.has(country.toLowerCase());
+}
+
 /** Коды без своей рабочей доменной зоны (зона не делегирована или закрыта для регистрации). */
 const NO_CCTLD = new Set(["bq", "bl", "mf"]);
 

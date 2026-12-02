@@ -373,7 +373,8 @@ async function processDomainRunInner(run: DomainRun, workerId: string, shouldSto
   const recheckMode = prev?.recheck === true;
   // Вторая пачка EMD: только новые зоны, готовые домены не трогаем
   const exactMode = prev?.zones === true && settings.mode === "emd" && settings.emd?.pendingExact === true;
-  const zoneMode = exactMode || (prev?.zones === true && settings.mode === "emd" && !!settings.emd?.pendingZones.length);
+  const extendMode = prev?.extend === true && settings.mode !== "emd";
+  const zoneMode = exactMode || extendMode || (prev?.zones === true && settings.mode === "emd" && !!settings.emd?.pendingZones.length);
   // Бренд, на котором прервались: его частичные результаты стираем и проверяем заново.
   if (!recheckMode && !zoneMode && startAt < items.length) await prisma.domainCandidate.deleteMany({ where: { runId: run.id, brand: items[startAt]!.brand, country: items[startAt]!.country } });
   const agg = await prisma.domainCandidate.groupBy({ by: ["status"], where: { runId: run.id }, _count: { _all: true } });
@@ -392,7 +393,7 @@ async function processDomainRunInner(run: DomainRun, workerId: string, shouldSto
     const rows = await prisma.$queryRaw<Array<{ stopRequested: number | boolean; workerId: string | null }>>`SELECT stopRequested, workerId FROM DomainRun WHERE id = ${run.id}`;
     const r = rows[0];
     if (!r || r.workerId !== workerId) return "lost";
-    const progress: DomainRunProgress = { brand, brandIndex, brandsTotal: items.length, checked: totalChecked, available: totalAvailable, updatedAt: new Date().toISOString(), ...(recheckMode ? { recheck: true } : {}), ...(zoneMode ? { zones: true } : {}) };
+    const progress: DomainRunProgress = { brand, brandIndex, brandsTotal: items.length, checked: totalChecked, available: totalAvailable, updatedAt: new Date().toISOString(), ...(recheckMode ? { recheck: true } : {}), ...(zoneMode && !extendMode ? { zones: true } : {}), ...(extendMode ? { extend: true } : {}) };
     await prisma.$executeRaw`UPDATE DomainRun SET leaseUntil = DATE_ADD(NOW(3), INTERVAL ${RUN_LEASE_SECONDS} SECOND), progress = ${JSON.stringify(progress)}, totalChecked = ${totalChecked}, totalAvailable = ${totalAvailable} WHERE id = ${run.id}`;
     lastLease = Date.now();
     if (Boolean(r.stopRequested)) return "stop";

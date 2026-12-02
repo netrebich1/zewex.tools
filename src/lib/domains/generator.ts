@@ -5,7 +5,7 @@
  * каждая метка × каждая зона.
  */
 import { RESEARCH_SOURCE_LABELS, type BrandItem, type CandidatePattern, type CountryPreset, type LetterMode, type SuffixSource, type TldSource } from "./types";
-import { alpha3, countryTld } from "./geo";
+import { alpha3, countryTld, isForeignGeo } from "./geo";
 import { countryByCode } from "./countries";
 
 export type DomainCandidateInput = {
@@ -234,11 +234,15 @@ export function buildCandidatesForBrand(brand: string, suffixTiers: string[][], 
   const plural = pluralThemeVariant(brand);
 
   const geoCodes = casinoGeoCodes(options.country);
+  // «casino/casinos + гео» — у всех брендов без casino в названии, даже если casino нет в приставках (тогда — уровень 2)
+  const hasCasinoBase = tiers.some((t) => t.some((s) => CASINO_GEO_BASES.includes(s)));
+  const brandHasCasino = words.some((w) => /casino|kasino/.test(w)) || /casino|kasino/.test(joined);
+  const casinoTier = !hasCasinoBase && !brandHasCasino && geoCodes.length ? 1 : -1;
   tiers.forEach((tier, index) => {
     if (index === 1 && plural) pushWords([plural], "brand-plural", 2);
     pushGroup(tier, index + 1);
     // Правило «casino/casinos + гео»: brandcasinonl, brand-casinonl, brandcasino-nl, brand-casino-nl (и с nld)
-    for (const base of tier.filter((s) => CASINO_GEO_BASES.includes(s))) {
+    for (const base of index === casinoTier ? CASINO_GEO_BASES : tier.filter((s) => CASINO_GEO_BASES.includes(s))) {
       for (const g of geoCodes) {
         labels.push({ label: `${joined}${base}${g}`, suffix: `${base}${g}`, tier: index + 1, pattern: "brand+suffix" });
         if (options.allowHyphen) {
@@ -332,7 +336,7 @@ export function brandTierEntries(item: BrandItem, s: PlanSettings, pool?: Modifi
     const tier = i + 1;
     const list: Array<{ suffix: string; source: SuffixSource }> = [];
     for (const g of preset?.tiers[i] ?? []) push(list, g, { kind: "geo", tier, detail: `гео-база страны ${cc}` });
-    for (const m of s.useKeywords === false ? [] : item.modifiers.filter((x) => x.tier === tier).sort((a, b) => b.volume - a.volume)) {
+    for (const m of s.useKeywords === false ? [] : item.modifiers.filter((x) => x.tier === tier && !isForeignGeo(cleanSuffix(x.suffix), item.country)).sort((a, b) => b.volume - a.volume)) {
       const where = (m.sources ?? []).map((k) => RESEARCH_SOURCE_LABELS[k] ?? k).join(", ");
       const detail = ["ключ бренда", where, m.volume ? `частота ${m.volume}/мес` : "", m.query ? `запрос «${m.query}»` : "", m.reason ? `ИИ: ${m.reason}` : ""].filter(Boolean).join(" · ");
       push(list, m.suffix, { kind: "brand", tier, detail, ...(m.volume ? { volume: m.volume } : {}) });

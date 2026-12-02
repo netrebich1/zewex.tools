@@ -180,6 +180,8 @@ export type DomainRunProgress = {
   recheck?: boolean;
   /** EMD: вторая пачка — проверяются только новые зоны (settings.emd.pendingZones), ничего не стирая */
   zones?: boolean;
+  /** Под бренды: дополнить подбор новыми вариантами — ничего не стирая, ключи и выдача не собираются заново */
+  extend?: boolean;
 };
 
 export const DEFAULT_SETTINGS: DomainRunSettings = {
