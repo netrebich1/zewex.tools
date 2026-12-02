@@ -5,7 +5,7 @@
  * каждая метка × каждая зона.
  */
 import { RESEARCH_SOURCE_LABELS, type BrandItem, type CandidatePattern, type CountryPreset, type LetterMode, type SuffixSource, type TldSource } from "./types";
-import { alpha3, countryTld, isForeignGeo } from "./geo";
+import { alpha3, countryTld, geoWordsOf, isForeignGeo } from "./geo";
 import { countryByCode } from "./countries";
 
 export type DomainCandidateInput = {
@@ -291,11 +291,23 @@ export type PlanSettings = { suffixTiers: string[][]; tlds: string[]; countryPre
 export type ModifierPool = Map<string, [string[], string[], string[]]>;
 
 /** Запас модификаторов по стране: модификаторы всех брендов страны по уровням, по убыванию суммарной частоты. */
+/** В запас не берём: площадки и сайты-отзовики, прошлые годы */
+const POOL_JUNK = /^(reddit|trustpilot|youtube|wiki|wikipedia|facebook|sister|sistersites|siteslike)$|20(1\d|2[0-5])/;
+
+/** Ключ бренда годится в запас страны: не чужое гео, не мусор; гео-уровень — только со своим гео (uklogin), города одного бренда (stuttgart у mania) — нет. */
+function poolable(suffix: string, tier: number, country: string): boolean {
+  const s = cleanSuffix(suffix);
+  if (!s || POOL_JUNK.test(s) || isForeignGeo(s, country)) return false;
+  if (tier !== 1) return true;
+  const geo = [...geoWordsOf(country)].filter((g) => g.length >= 2);
+  return geo.some((g) => s.startsWith(g) || s.endsWith(g));
+}
+
 export function modifierPool(items: BrandItem[]): ModifierPool {
   const acc = new Map<string, Map<string, { tier: number; volume: number }>>();
   for (const it of items) {
     const m = acc.get(it.country) ?? new Map<string, { tier: number; volume: number }>();
-    for (const mod of it.modifiers) {
+    for (const mod of it.modifiers.filter((x) => poolable(x.suffix, x.tier, it.country))) {
       const prev = m.get(mod.suffix);
       m.set(mod.suffix, { tier: Math.min(prev?.tier ?? 3, mod.tier), volume: (prev?.volume ?? 0) + mod.volume });
     }
