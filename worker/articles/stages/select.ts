@@ -344,11 +344,15 @@ export const select: ArtStageHandler = async (ctx) => {
 
   // Внутри статьи не берём почти одинаковые кадры (оригинал: :487-504)
   const dims = (profile.diversity_axes || []).map((ax) => ax.key);
+  // Одна знаменитость — одно фото в статье (аудит мужских статей 2026-12-02: Брэд Питт на 5 фото «Goatee Styles»).
+  const celebOf = (p: PoolRow) => String(readBreakdown(p.c).celebrity || "");
   const takeDistinct = (candidates: PoolRow[], limit: number, acc: PoolRow[]): PoolRow[] => {
     for (const c of candidates) {
       if (acc.length >= limit) break;
       const ct = photoTraits(c, profile);
+      const celeb = celebOf(c);
       const tooSimilar = acc.some((a) => {
+        if (celeb && celebOf(a) === celeb) return true;
         if (c.phash && a.phash && phashDistance(a.phash, c.phash) <= NEAR_DUPLICATE_DISTANCE) return true;
         const at = photoTraits(a, profile);
         const known = dims.filter((d) => ct[d] && at[d]);
@@ -388,8 +392,15 @@ export const select: ArtStageHandler = async (ctx) => {
   if (chosen.length < needed && allowReused) chosen = takeDistinct(reused, needed, chosen);
   if (chosen.length < needed) {
     const usedIds = new Set(chosen.map((c) => c.id));
+    const usedCelebs = new Set(chosen.map(celebOf).filter(Boolean));
     const rest = [...fresh, ...(allowReused ? reused : []), ...(allowSameSite ? sameSiteReused : [])].filter((p) => !usedIds.has(p.id));
-    chosen = chosen.concat(rest.slice(0, needed - chosen.length));
+    for (const p of rest) {
+      if (chosen.length >= needed) break;
+      const cb = celebOf(p);
+      if (cb && usedCelebs.has(cb)) continue;
+      if (cb) usedCelebs.add(cb);
+      chosen.push(p);
+    }
   }
 
   const gridDetails = {

@@ -901,7 +901,7 @@ export async function reviewArticle(run: AiRunRecord, articleId: string): Promis
       where: { articleId, OR: [{ status: { in: ["reserve", "keep"] } }, { status: "rejected", rejectStage: "rate" }] },
       orderBy: [{ aiScore: "desc" }],
       take: 400,
-      select: { id: true, thumbPath: true, path: true, url: true, thumbUrl: true, width: true, height: true, status: true, rejectReason: true, sha256: true },
+      select: { id: true, thumbPath: true, path: true, url: true, thumbUrl: true, width: true, height: true, status: true, rejectReason: true, sha256: true, aiBreakdown: true },
     }),
   ]);
   const current: CurrentPhoto[] = photos.map((p) => ({ id: p.id, thumbPath: p.thumbPath, path: p.path, publicUrl: p.thumbPath ? publicUrl(p.thumbPath) : p.publicUrl || p.sourceUrl, sourceUrl: p.sourceUrl, width: p.width, height: p.height }));
@@ -916,7 +916,19 @@ export async function reviewArticle(run: AiRunRecord, articleId: string): Promis
   // RESERVE_FIRST (оригинал mixV3 :833 — 15), следующие — только при недоборе нормы.
   const usedCand = new Set(photos.map((p) => p.candidateId).filter(Boolean));
   const usedSha = new Set(photos.map((p) => p.sha256).filter(Boolean));
-  const pool = cands.filter((c) => !usedCand.has(c.id) && !(c.sha256 && usedSha.has(c.sha256)));
+  // Одна знаменитость — одно фото в статье: резерв не предлагает второй кадр того же человека (2026-12-02).
+  const celebOf = (b: unknown) => (b && typeof b === "object" && !Array.isArray(b) ? String((b as { celebrity?: unknown }).celebrity || "") : "");
+  const usedCelebs = new Set(
+    (await prisma.artPhotoCandidate.findMany({ where: { id: { in: [...usedCand] as string[] } }, select: { aiBreakdown: true } })).map((c) => celebOf(c.aiBreakdown)).filter(Boolean),
+  );
+  const pool = cands.filter((c) => {
+    if (usedCand.has(c.id) || (c.sha256 && usedSha.has(c.sha256))) return false;
+    const cb = celebOf(c.aiBreakdown);
+    if (!cb) return true;
+    if (usedCelebs.has(cb)) return false;
+    usedCelebs.add(cb);
+    return true;
+  });
   const toReserve = (c: (typeof pool)[number], src: "keep" | "reject"): ReservePhoto => ({ id: c.id, thumbPath: c.thumbPath, path: c.path, url: c.thumbPath ? publicUrl(c.thumbPath) : c.thumbUrl || c.url, thumbUrl: c.thumbUrl, width: c.width, height: c.height, src });
   const reserveAll = [
     ...pool.filter((c) => c.status !== "rejected").slice(0, RESERVE_KEEP).map((c) => toReserve(c, "keep")),

@@ -186,6 +186,10 @@ export type PolishOpts = { usSpelling?: boolean; /** Не дотягивать �
 const COPY_REPLACEMENTS: Array<[RegExp, string]> = [
   [/(?<!nail |gel |fresh |clear |top |base )\bpolished\b/gi, "neat"],
   [/\bsophisticated\b/gi, "grown-up"],
+  // «costume» и «This article shows 20…» (аудит мужских статей 2026-12-02): штамп модели — заменяем без повтора запроса.
+  [/(?<=\b(?:look|looks|looking|feel|feels|feeling|too)\s+)(?:like\s+)?(?:a\s+)?costume(?:-like|y)?\b/gi, "overdone"],
+  [/\bnot a costume\b/gi, "not a dress-up look"],
+  [/\bThis (?:article|guide|post|roundup) (?:shows|covers|shares|features|explores|rounds up|walks through|includes|gives you|has) (?=\d)/g, "Here are "],
   [/\breads as\b/gi, "looks"],
   [/\bread as\b/gi, "look"],
   [/\breading as\b/gi, "looking"],

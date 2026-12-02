@@ -156,6 +156,8 @@ export type AiBreakdown = {
   topic_ok?: boolean;
   topic_miss?: string;
   subject_age?: string;
+  /** узнанная знаменитость (строчными); в статье — не больше одного фото одного человека */
+  celebrity?: string;
   score_threshold?: number;
   /** балл модели как есть (до обнуления по чек-листу) */
   raw_score?: number;
@@ -276,6 +278,13 @@ export type RatingJudgement = {
  *  requestedKeep = topicOk && verdict keep && score ≥ порог;
  *  keep = requestedKeep && есть факты/описание && !lowVirality && !dated && !catalogue && !clearlySynthetic && !childInAdultTopic.
  */
+/** Имя узнанной знаменитости из оценки фото: строчными, без пустых и «unknown» (одна знаменитость — одно фото в статье). */
+export function normalizeCelebrity(v: unknown): string {
+  const s = String(v ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!s || s.length > 60 || /^(?:none|null|unknown|n\/a|no|not sure|unclear|-)$/.test(s) || !/[a-z]/.test(s)) return "";
+  return s;
+}
+
 export function judgeRatingItem(
   item: Record<string, unknown>,
   opts: { scoreThreshold: number; requirementsCount: number; audienceCode: string | null; adultTopic: boolean; factKeys: string[]; rescue?: boolean; noPeople?: boolean },
@@ -310,6 +319,7 @@ export function judgeRatingItem(
   const aiArtifacts = Array.isArray(item.ai_artifacts) ? (item.ai_artifacts as unknown[]).map((v) => String(v).trim()).filter(Boolean).slice(0, 5) : [];
   const clearlySynthetic = aiLikelihood !== null && aiLikelihood >= SYNTHETIC_LIKELIHOOD_MIN && aiArtifacts.length >= 1;
   const subjectAge = String(item.subject_age || "").toLowerCase();
+  const celebrity = normalizeCelebrity(item.celebrity);
   const childInAdultTopic = opts.adultTopic && subjectAge === "child";
   // Интерьер и декор: человек в кадре — по полю person_visible или по subject_age (adult/child = человек есть).
   const personVisible = item.person_visible === true || String(item.person_visible).toLowerCase() === "true" || subjectAge === "adult" || subjectAge === "child";
@@ -379,6 +389,7 @@ export function judgeRatingItem(
     topic_ok: topicOk,
     ...(miss ? { topic_miss: miss } : {}),
     ...(subjectAge ? { subject_age: subjectAge } : {}),
+    ...(celebrity ? { celebrity } : {}),
     ...(opts.noPeople ? { person_visible: personVisible } : {}),
     score_threshold: opts.scoreThreshold,
     raw_score: score,

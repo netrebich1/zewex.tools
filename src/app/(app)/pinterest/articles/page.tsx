@@ -5,18 +5,54 @@ import { articlesInWork, errorsLastHour, moderationCounts, sitesFunnel, workerSt
 import { SiteFunnel, FunnelLegend } from "@/components/articles/SiteFunnel";
 import { ArticlesBoard } from "@/components/articles/ArticlesBoard";
 import { fmtDate } from "@/lib/utils";
+import { prisma } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
+
+type RecipeChip = { id: string; number: number | null; name: string; format: string; forCopy: boolean };
+
+/** Номера сценариев для таблицы-очереди: какой номер ставить под какую тематику (просьба владельца 2026-12-02). */
+function RecipeNumbers({ recipes }: { recipes: RecipeChip[] }) {
+  if (!recipes.length) return null;
+  const clean = (n: string) => n.replace(/\s*[·—-]\s*(?:реальные фото|AI[- ]?фото|Article Copy)/gi, "").replace(/\s+AI фото$/i, "").trim();
+  const groups: Array<{ title: string; hint: string; items: RecipeChip[] }> = [
+    { title: "Реальные фото", hint: "основные статьи", items: recipes.filter((r) => r.format === "REAL_PHOTO" && !r.forCopy) },
+    { title: "Мешап (Article Copy)", hint: "из общего банка фото", items: recipes.filter((r) => r.forCopy) },
+    { title: "AI-фото", hint: "сгенерированные картинки", items: recipes.filter((r) => r.format !== "REAL_PHOTO" && !r.forCopy) },
+  ].filter((g) => g.items.length);
+  return (
+    <Card title="Номера сценариев" description="Какой номер сценария ставить в таблице под тематику статьи." actions={<Link href="/pinterest/articles/scenarios" className="btn-ghost btn-sm">Все сценарии</Link>}>
+      <div className="space-y-3">
+        {groups.map((g) => (
+          <div key={g.title} className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium w-full sm:w-48 shrink-0">{g.title} <span className="help inline">· {g.hint}</span></span>
+            {g.items.map((r) => (
+              <Link key={r.id} href={`/pinterest/articles/scenarios/${r.id}`} title={r.name} className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-sm hover:bg-black/5">
+                <span className="font-semibold tabular-nums">№{r.number}</span>
+                <span>{clean(r.name)}</span>
+              </Link>
+            ))}
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
 
 /** Обзор сервиса «Статьи»: воронка по сайтам, воркер, ошибки за час, модерация, живой список статей в работе. */
 export default async function ArticlesHome() {
   const me = await requireUser();
   const sites = await sitesFunnel(me);
-  const [worker, errors, mod, inWork] = await Promise.all([
+  const [worker, errors, mod, inWork, recipes] = await Promise.all([
     workerState(me),
     errorsLastHour(sites.map((s) => s.id)),
     moderationCounts(me),
     articlesInWork(me),
+    prisma.artRecipe.findMany({
+      where: { isActive: true, number: { not: null } },
+      orderBy: { number: "asc" },
+      select: { id: true, number: true, name: true, format: true, forCopy: true },
+    }),
   ]);
   const active = sites.filter((s) => s.isActive);
   const archived = sites.filter((s) => !s.isActive);
@@ -38,6 +74,8 @@ export default async function ArticlesHome() {
       />
 
       <div className="space-y-5">
+        <RecipeNumbers recipes={recipes} />
+
         <Card title="Сейчас в работе" description="Статьи, которые выполняет воркер, и очередь. Обновляется само.">
           <ArticlesBoard initial={inWork} worker={worker} errorsHour={errors} />
         </Card>
