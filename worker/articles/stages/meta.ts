@@ -196,7 +196,7 @@ export function titleCase(s: string): string {
  * Запретные слова меты и H1 (аудит text-v3: «Discover 20 stunning…», «to Elevate Your Style», «for effortless style»,
  * «chic» в 2 из 3 H1). Слово из ключа статьи запретным не считается.
  */
-const META_BANNED_RE = /\b(stunning|elevate[sd]?|elevating|effortless(?:ly)?|chic|dreamy|gorgeous|jaw-?dropping|must-have|whether you(?:'re| are)?)\b/gi;
+const META_BANNED_RE = /\b(stunning|elevate[sd]?|elevating|effortless(?:ly)?|chic|dreamy|gorgeous|jaw-?dropping|must-have|vibes?|whether you(?:'re| are)?)\b/gi;
 
 export function metaBannedWords(text: string, keyword: string): string[] {
   const kw = String(keyword || "").toLowerCase();

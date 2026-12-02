@@ -66,7 +66,9 @@ export const assemble: ArtStageHandler = async (ctx) => {
   const caption = captionCfgFrom(recipe.photoSearch?.captionMode, recipe.photoSearch?.captionTemplate);
   // Детерминированная чистка (тире, американское написание, парность <p>) — и для статей, написанных до неё.
   const isCopy = !!(ctx.cursor as Record<string, unknown>).copy;
-  const pol = { usSpelling: usesUsSpelling(recipe.photoSearch?.language, recipe.photoSearch?.country), keepHeadingCase: isCopy, copy: isCopy };
+  // Мужские подниши (mens-*): штампы заменяются кодом так же, как в мешапе (аудит мужских статей 2026-12-02: «reads as», «versatile»).
+  const isMens = /\bmens\b/.test(String(recipe.subnicheCode || ""));
+  const pol = { usSpelling: usesUsSpelling(recipe.photoSearch?.language, recipe.photoSearch?.country), keepHeadingCase: isCopy, copy: isCopy || isMens };
   // Мешап: салонные реплики не чаще чем в половине секций и не подряд — кодом, писатель это правило не держит.
   const htmls = isCopy ? capArticlePhrases(trimSalonLines(active.map((s) => s.html || ""))) : active.map((s) => s.html || "");
 

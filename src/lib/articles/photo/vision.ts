@@ -623,12 +623,14 @@ const FALLBACK: Record<string, TrendBrief> = {
   tattoo: { window: "", in: ["fine-line", "micro realism", "ornamental blackwork"], out: ["tribal armbands", "infinity symbols", "lower-back tribal"], photo_style_out: ["blurry fresh tattoo with cling film"] },
   // мужские подниши (2026-12-02)
   "mens-hair": { window: "", in: ["low and mid taper fades", "textured crops and fringes", "natural curls and waves on top", "short boxed and well-lined beards"], out: ["spiky gelled tops", "frosted tips", "extreme hard-part razor lines", "chin-strap beards"], photo_style_out: ["harsh flash", "low-res selfie", "barbershop mirror clutter"] },
+  "mens-beard": { window: "", in: ["short boxed beards with crisp cheek and neck lines", "full beards kept shorter on the sides", "mustaches with natural or lightly waxed ends", "gray and salt-and-pepper beards worn without dye"], out: ["pencil-thin chin straps", "razor-drawn beard designs", "unkempt neckline", "over-dyed flat black beards"], photo_style_out: ["harsh flash", "low-res selfie", "heavy beauty filters"] },
   "mens-outfits": { window: "", in: ["relaxed straight and pleated trousers", "quiet-luxury knitwear", "overshirts and chore jackets", "loafers and clean sneakers"], out: ["skinny jeans with distressing", "graphic-print tees under blazers", "pointed square-toe shoes", "tight cropped suits"], photo_style_out: ["mirror selfie with flash", "dated Instagram filters"] },
 };
 
 export function fallbackTrendBrief(niche: string | null | undefined, keyword: string): TrendBrief | null {
   const n = String(niche || "").toLowerCase();
-  const mens = /\bmens\b/.test(n) ? (/hair/.test(n) ? "mens-hair" : /outfit|fashion|cloth/.test(n) ? "mens-outfits" : "") : "";
+  const beard = /\b(beards?|bearded|mustaches?|moustaches?|goatees?|stubble|facial hair)\b/i.test(keyword);
+  const mens = /\bmens\b/.test(n) ? (/hair/.test(n) ? (beard ? "mens-beard" : "mens-hair") :/outfit|fashion|cloth/.test(n) ? "mens-outfits" : "") : "";
   const key = mens ? mens : /nail/.test(n) ? "nails" : /hair/.test(n) ? "hair" : /outfit|fashion|cloth/.test(n) ? "outfits"
     : /interior|decor|home|outdoor/.test(n) ? "interior" : /makeup/.test(n) ? "makeup" : /tattoo/.test(n) ? "tattoo" : "";
   const b = FALLBACK[key];

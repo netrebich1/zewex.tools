@@ -231,7 +231,12 @@ export const BLOCKED_ROOTS = new Set<string>([
   "bigstockphoto.com", "unsplash.com", "pexels.com", "pixabay.com",
   // низкокачественные / спамные блоги
   "sewmamasew.com",
+  // ИИ-генераторы аватаров, примерочные и сайты с ИИ-картинками стрижек (аудит мужских статей 2026-12-02)
+  "aragon.ai", "haircutai.app", "tryon.my", "tapertrends.com", "hairstyleai.com", "hairstyleai.app",
 ]);
+
+/** Корень домена похож на ИИ-сервис: зона .ai или «…ai.app», «tryon», «haircutai» в имени. */
+const AI_ROOT_RE = /(?:\.ai$|ai\.app$|tryon|haircutai|hairstyleai|aihairstyle|aiheadshot)/;
 
 /** Поддомены и части адреса, выдающие магазин/корзину/каталог. */
 const BLOCKED_HOST_HINTS = ["shop.", "store.", "shopping.", "cart.", "checkout.", "market.", "marketplace.", "forum.", "forums.", "community."];
@@ -247,6 +252,7 @@ export function isBlockedDomain(host?: string | null, excludeList: string[] = []
     if (h === ex || h.endsWith(`.${ex}`) || root === ex || root === rootDomain(ex)) return ex;
   }
   if (root && BLOCKED_ROOTS.has(root)) return root;
+  if (root && AI_ROOT_RE.test(root)) return root;
   for (const hint of BLOCKED_HOST_HINTS) if (h.startsWith(hint)) return hint.replace(".", "");
   return null;
 }
