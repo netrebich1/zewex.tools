@@ -202,8 +202,10 @@ export async function enablePinsForSite(_p: FormState, f: FormData): Promise<For
     const recipe = mergeRecipe({ publishing: { wpConnectionId: accessId, linkDomain: access.linkDomain ?? "", photoLinkPercent: 40 } });
     const site = await prisma.pinSite.create({ data: { teamId: access.teamId, name: access.name, slug, recipe, wpConnectionId: accessId, createdById: me.id } });
     // шаблон «Мужские» есть у каждого сайта (в рецепт не включается — выбирается в прогоне под мужские статьи)
-    const menIds = listAiStyles(MEN_AI_CATEGORY).map((s) => s.id);
-    if (menIds.length) await prisma.pinSet.create({ data: { siteId: site.id, name: "Мужские", topic: "", setKind: "ai", styleIds: menIds, pinCount: menIds.length } });
+    for (const [name, category] of [["Мужские", MEN_AI_CATEGORY]] as const) {
+      const ids = listAiStyles(category).map((s) => s.id);
+      if (ids.length) await prisma.pinSet.create({ data: { siteId: site.id, name, topic: "", setKind: "ai", styleIds: ids, pinCount: ids.length } });
+    }
   } catch (e) { return fail(e); }
   revalidatePath(`/sites/${accessId}`);
   revalidatePath("/sites");

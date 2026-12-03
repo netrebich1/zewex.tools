@@ -8,6 +8,7 @@
  * Варианты, у которых пример уже есть, пропускаются (кроме --force).
  */
 import { setDefaultResultOrder } from "dns";
+import { mkdir, writeFile } from "fs/promises";
 import { prisma } from "@/lib/db";
 import { BLOG_AI_CATEGORY, listAiStyles } from "@/lib/pins/prompts/aiStyles";
 import { ARTICLE_KIND_LABELS, kindKicker, pointsForStyle, type ArticleInfo, type ArticleKind } from "@/lib/pins/articleKind";
@@ -87,10 +88,19 @@ const TOPIC_SAMPLES: Record<string, string[]> = {
     "spiky hair men", "business casual outfits men work", "wolf cut for men", "mens flannel shirt", "mullet haircut for men",
     "cowboy aesthetic men", "curly hair men", "dunks outfits men", "painted buzzcut", "mens penny loafers",
   ],
+  // Детские: причёски девочек и мальчиков, детская одежда по сезонам и поводам (чередуются причёски и одежда).
+  kids: [
+    "toddler girl hairstyles", "kids school outfits", "boys haircuts", "toddler girl outfits", "little girl braids",
+    "kids christmas outfits", "toddler boy haircut", "baby boy outfits", "picture day hairstyles", "girls spring outfits",
+    "kids braids with beads", "boys winter outfits", "easy hairstyles for kids", "kids fall outfits", "curly hairstyles for girls",
+    "kids easter outfits", "boys fade haircut", "toddler boy outfits", "hair bow hairstyles", "girls birthday party outfits",
+    "back to school hairstyles", "family photo outfits kids", "little girl ponytail hairstyles", "baby girl summer outfits", "curly haircuts for boys",
+  ],
 };
 
 /** Ниша темы примера: у мужских — по слову в ключе (борода / волосы / образ). */
 function topicNiche(category: string, topic: string, def: string): string {
+  if (category === "kids") return /hair|braid|bun|ponytail|cut|bow|curl/.test(topic) ? "hair" : "outfit";
   if (category !== "men") return def;
   if (/beard|mustache|goatee/.test(topic)) return "beard";
   if (/hair|cut|perm|fade|taper|buzz|mullet/.test(topic)) return "hair";
@@ -177,13 +187,14 @@ async function main() {
       byTopic.set(t, [...(byTopic.get(t) ?? []), s]);
     }
     prompts = [];
-    const men = category === "men";
+    const men = category === "men" || category === "kids";
     for (const [t, list] of byTopic) {
       const tn = topicNiche(category, t, niche);
       for (const s of list) sampleOf.set(s.id, { keyword: t, niche: tn });
-      // мужские статьи — аудитория men, с годом 2027 и по ~25 идей, как реальные статьи сайтов
+      // мужские и детские статьи — с годом 2027 и по ~25 идей, как реальные статьи сайтов (аудиторию men/kids
+      // генератор промтов ставит сам по категории стиля)
       prompts.push(...await generateAiPrompts(ctx, {
-        keyword: t, topic: t, niche: tn, language: "en", audience: men ? "men" : "women", siteName: "", year, season, seasonWord: season, ideaCount: men ? 25 : 12,
+        keyword: t, topic: t, niche: tn, language: "en", audience: category === "men" ? "men" : "women", siteName: "", year, season, seasonWord: season, ideaCount: men ? 25 : 12,
         styles: list.map((s) => ({ id: s.id, tags: { season: false, year: men, number: s.type === "listicle", siteName: false, cta: true } })),
       }));
     }
@@ -197,6 +208,38 @@ async function main() {
   console.log(`prompts: ${prompts.length}/${styles.length}`);
   if (dry) { for (const p of prompts) console.log(`\n--- ${p.styleId}\n${p.prompt}`); return; }
 
+  // Сравнение качества (--compare=low,medium,high --out=/tmp/dir): один промт в каждом качестве, файлы в out, цена в лог;
+  // примеры галереи не создаются. Для решений «стоит ли поднять качество боевых картинок».
+  const compare = flag("compare").split(",").map((s) => s.trim()).filter((q): q is "low" | "medium" | "high" => q === "low" || q === "medium" || q === "high");
+  if (compare.length) {
+    const out = flag("out", "/tmp/pin-quality");
+    await mkdir(out, { recursive: true });
+    const jobs = prompts.flatMap((p) => compare.map((q) => ({ p, q })));
+    const cost: Record<string, number[]> = {};
+    let k = 0;
+    const cw = async () => {
+      for (;;) {
+        const j = jobs.shift();
+        if (!j) return;
+        const n = ++k;
+        try {
+          const img = await aiImage(ctx, { prompt: j.p.prompt, size: "1024x1536", quality: j.q });
+          const jpeg = await toCleanJpeg(img.bytes, { maxSide: 1536, quality: 90 });
+          await writeFile(`${out}/${j.p.styleId}__${j.q}.jpg`, jpeg.data);
+          (cost[j.q] ??= []).push(img.costUsd ?? NaN);
+          console.log(`[${n}] ok ${j.p.styleId} ${j.q} $${img.costUsd?.toFixed(4) ?? "?"} ${img.model ?? ""}`);
+        } catch (e) {
+          console.log(`[${n}] FAIL ${j.p.styleId} ${j.q}: ${(e as Error).message}`);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, cw));
+    for (const [q, list] of Object.entries(cost)) console.log(`quality ${q}: ${list.length} img, avg $${(list.reduce((a, b) => a + b, 0) / list.length).toFixed(4)}`);
+    await writeFile(`${out}/prompts.json`, JSON.stringify(prompts.map((p) => ({ ...p, topic: sampleOf.get(p.styleId)?.keyword })), null, 1));
+    return;
+  }
+
+  const quality = (["low", "medium", "high"] as const).find((q) => q === flag("quality")) ?? "medium";
   let ok = 0, fail = 0, i = 0;
   const queue = [...prompts];
   const worker = async () => {
@@ -205,7 +248,7 @@ async function main() {
       if (!p) return;
       const n = ++i;
       try {
-        const img = await aiImage(ctx, { prompt: p.prompt, size: "1024x1536", quality: "medium" });
+        const img = await aiImage(ctx, { prompt: p.prompt, size: "1024x1536", quality });
         const jpeg = await toCleanJpeg(img.bytes, { maxSide: 1536, quality: 90 });
         const smp = sampleOf.get(p.styleId) ?? { keyword, niche };
         const ex = await prisma.pinExample.create({ data: { niche: smp.niche, styleId: p.styleId, topic: smp.keyword, caption: p.prompt, sortOrder: 0 } });

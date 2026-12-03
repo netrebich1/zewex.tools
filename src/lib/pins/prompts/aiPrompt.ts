@@ -10,7 +10,7 @@
 
 import { aiChat, type AiCtx } from "@/lib/pins/ai/client";
 import { AiError } from "@/lib/pins/ai/errors";
-import { getAiStyle, MEN_AI_CATEGORY, type AiStyle } from "./aiStyles";
+import { getAiStyle, KIDS_AI_CATEGORY, MEN_AI_CATEGORY, type AiStyle } from "./aiStyles";
 import type { ElementTags } from "./elements";
 
 export const AI_PROMPT_BATCH_SIZE = 3;
@@ -19,7 +19,11 @@ export const AI_BATCH_TIMEOUT_MS = 55_000;
 export const AI_SINGLE_TIMEOUT_MS = 35_000;
 const BETWEEN_BATCH_DELAY_MS = 150;
 
-export type Audience = "women" | "men" | "mix";
+/** kids — только для детских стилей (категория kids), ставится автоматически по стилю, в рецепте сайта её нет. */
+export type Audience = "women" | "men" | "mix" | "kids";
+
+/** Категории стилей со своей аудиторией: их батчи не смешиваются с остальными, аудитория берётся отсюда. */
+const CATEGORY_AUDIENCE: Record<string, Audience> = { [MEN_AI_CATEGORY]: "men", [KIDS_AI_CATEGORY]: "kids" };
 
 export type AiPromptStyleInput = {
   id: string;
@@ -62,10 +66,45 @@ export type AiPromptResult = { styleId: string; prompt: string };
 
 /* ------------------------------- system prompt ------------------------------- */
 
+/**
+ * Фотореализм людей (2026-12-03, владелец: мужчины и дети «как мультик», нужно «как настоящее фото»).
+ * gpt-image уходит в «ИИ-глянец» от слов вроде hyper-realistic / 8k / flawless — промт должен говорить языком фотографа.
+ */
+const PEOPLE_REALISM_BLOCK = `
+=== PHOTO REALISM OF PEOPLE (HARD RULE) ===
+Every person in the pin must look like a REAL, UNRETOUCHED PHOTOGRAPH of an ordinary person, never a render,
+illustration or "AI beauty" face. In EVERY prompt describe the photo the way a photographer would:
+- camera & lens: e.g. "shot on a full-frame camera, 50mm or 85mm lens, f/2.8, natural depth of field";
+- light: a real source (window light, overcast daylight, golden hour outdoors, soft studio key light) with honest shadows;
+- skin & hair: visible natural skin texture (pores, small marks, natural redness), flyaway hairs, real hair strands, matte skin, no airbrushing;
+- people: ordinary attractive people of varied ages, ethnicities, face shapes and builds — not idealized models, not identical faces across frames;
+- expression & pose: candid, relaxed, natural mid-moment expressions; real fabric with folds and creases;
+- finish: subtle film grain, true-to-life colors, slight imperfections, documentary / lifestyle editorial feel.
+NEVER write the words "hyper-realistic", "ultra-detailed", "8k", "flawless", "perfect skin", "CGI", "render",
+"3D", "illustration", "doll-like", "porcelain" — they push the image toward artificial gloss.
+In collages every frame must be a different real person (or the same person only when the style says "every angle").
+=== end PHOTO REALISM ===
+`;
+
+const KIDS_LOCK_BLOCK = `
+=== KIDS LOCK (HARD RULE) ===
+This pin is for a kids' fashion / kids' hairstyle article for PARENTS. Every person shown must be a CHILD whose age and
+gender match the topic (baby, toddler, little girl, little boy, school-age girl or boy, tween). If the topic names no gender,
+mix girls and boys. An adult may appear ONLY as a parent's hands doing the hair (braiding, brushing) or as a parent holding
+a toddler with the face out of frame — the child is always the hero.
+Children are shown age-appropriately and wholesomely: fully and modestly dressed in everyday kids' clothes, natural childlike
+poses (playing, walking, laughing, sitting, looking at the camera), real family settings (home, playground, park, school
+steps, kids' room, salon chair). No makeup, no adult glamour posing, no lingerie or swimwear focus, no fashion-model posing.
+Kids' outfits look like real clothes a parent can buy: soft cotton, knitwear, denim, sneakers, little boots, bows and
+hair clips. Kids' hair: real children's hair texture — fine, curly, coily, straight — with neat but natural styling.
+=== end KIDS LOCK ===
+`;
+
 function buildGenderBlock(genderTarget: string): string {
   const g = (genderTarget || "women").toLowerCase();
+  if (g === "kids") return KIDS_LOCK_BLOCK + PEOPLE_REALISM_BLOCK;
   if (g === "men") {
-    return `\n=== GENDER LOCK (HARD RULE) ===\nWhenever a HUMAN model, portrait, hands, body, silhouette, face or lifestyle figure appears in the pin, it MUST be MALE. Only men, only masculine hands, only male hair models, only male fashion looks. Never show women or feminine figures. If the style would normally show a woman, replace with a man of the appropriate aesthetic. For niches with no people (product, interior, macro), this rule is inert.\n=== end GENDER LOCK ===\n`;
+    return `\n=== GENDER LOCK (HARD RULE) ===\nWhenever a HUMAN model, portrait, hands, body, silhouette, face or lifestyle figure appears in the pin, it MUST be MALE. Only men, only masculine hands, only male hair models, only male fashion looks. Never show women or feminine figures. If the style would normally show a woman, replace with a man of the appropriate aesthetic. For niches with no people (product, interior, macro), this rule is inert.\n=== end GENDER LOCK ===\n` + PEOPLE_REALISM_BLOCK;
   }
   if (g === "mix") {
     return `\n=== GENDER MIX ===\nWhenever a HUMAN model appears, freely choose men OR women (or both together) — vary across prompts so the batch feels inclusive. No exclusive lock either way.\n=== end GENDER MIX ===\n`;
@@ -384,8 +423,9 @@ function extractRows(json: unknown): RawPromptRow[] {
 }
 
 async function callBatch(ctx: AiCtx, input: AiPromptInput, batch: ResolvedStyle[], timeoutMs: number): Promise<AiPromptResult[]> {
-  // мужские стили (категория men) рисуют мужчин на любом сайте; батчи с ними не смешиваются (см. generateAiPrompts)
-  const audience = batch.length && batch.every((b) => b.style.category === MEN_AI_CATEGORY) ? "men" : input.audience;
+  // мужские и детские стили рисуют своих героев на любом сайте; батчи с ними не смешиваются (см. generateAiPrompts)
+  const own = batch.length ? CATEGORY_AUDIENCE[batch[0].style.category] : undefined;
+  const audience = own && batch.every((b) => CATEGORY_AUDIENCE[b.style.category] === own) ? own : input.audience;
   const system = buildSystemPrompt(input.keyword.trim(), input.language || "en", input.niche, audience);
   const user = buildUserMessage(input, batch);
   const res = await aiChat(ctx, "text_main", {
@@ -443,9 +483,11 @@ export async function generateAiPrompts(ctx: AiCtx, input: AiPromptInput, opts?:
   const selected = resolveStyles(input);
   if (!selected.length) return [];
 
-  // мужские стили — отдельными батчами: у них своя аудитория в системном промте
+  // мужские и детские стили — отдельными батчами: у них своя аудитория в системном промте
   const batches: ResolvedStyle[][] = [];
-  for (const group of [selected.filter((s) => s.style.category !== MEN_AI_CATEGORY), selected.filter((s) => s.style.category === MEN_AI_CATEGORY)]) {
+  const groupOf = (s: ResolvedStyle) => CATEGORY_AUDIENCE[s.style.category] ?? "";
+  for (const g of [...new Set(selected.map(groupOf))]) {
+    const group = selected.filter((s) => groupOf(s) === g);
     for (let i = 0; i < group.length; i += AI_PROMPT_BATCH_SIZE) batches.push(group.slice(i, i + AI_PROMPT_BATCH_SIZE));
   }
 
