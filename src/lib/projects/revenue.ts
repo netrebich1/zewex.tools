@@ -272,9 +272,15 @@ function cmp(cur: number, prev: number, f: (n: number) => string): Cell {
 }
 
 /**
- * Вкладка «Доходы» команды: первая строка — итог, дальше строка на пару «сайт + сеть» по убыванию дохода за 30 дней
- * (один сайт в двух аккаунтах одной сети складывается). kinds — ниша сайта из сетки (домен → «женские» / «декор» / …).
- * null — у команды нет ни аккаунтов сетей, ни данных (вкладку не создаём).
+ * Вкладка «Доходы» команды (расклад владельца 03.12.2026): одна строка = один сайт, по убыванию общего дохода за 30 дней;
+ * первая строка — итог. Блоки: общий доход, общий RPM, отдельно Ezoic и AdSense, визиты Ezoic; в каждом — день / 7 дней / 30 дней
+ * с приростом к прошлому такому же периоду.
+ * Все сети считаются ЗА ОДНИ И ТЕ ЖЕ ДНИ — до общего последнего дня `end`: это день, до которого дошло большинство сайтов Ezoic
+ * (он закрывает дни позже AdSense). Более свежие дни AdSense не показываются, пока их нет у Ezoic.
+ * Общий RPM = весь доход сайта (Ezoic + AdSense) на 1000 визитов по счёту Ezoic. У сайта без Ezoic визитов нет — там RPM
+ * считается на 1000 просмотров страниц AdSense, это помечено в примечании.
+ * kinds — ниша сайта из сетки (домен → «женские» / «декор» / …). Чужие адреса из AdSense (сайта нет в портале и доход
+ * меньше $1 за весь период) не показываются. null — у команды нет ни аккаунтов сетей, ни данных.
  */
 export async function buildRevenueTab(teamSlug: string, kinds: Map<string, string>, today: string): Promise<Tab | null> {
   const team = await prisma.team.findUnique({ where: { slug: teamSlug }, select: { id: true } });
@@ -284,77 +290,80 @@ export async function buildRevenueTab(teamSlug: string, kinds: Map<string, strin
   const accounts = await prisma.prjRevAccount.findMany({ where: { OR: [{ teamId: team.id }, { id: { in: [...new Set(rows.map((r) => r.accountId))] } }] }, orderBy: [{ source: "asc" }, { createdAt: "asc" }], select: { source: true, label: true, lastSyncAt: true, lastError: true } });
   if (!accounts.length && !rows.length) return null;
 
-  type S = { site: string; source: string; rev: Series; vis: Series; pv: Series; last: string; hasVis: boolean; hasPv: boolean };
+  type S = { site: string; ez: Series; ad: Series; all: Series; vis: Series; pv: Series; lastEz: string; hasEz: boolean; hasAd: boolean };
+  const blank = (site: string): S => ({ site, ez: new Map(), ad: new Map(), all: new Map(), vis: new Map(), pv: new Map(), lastEz: "", hasEz: false, hasAd: false });
   const by = new Map<string, S>();
   const add = (m: Series, d: string, v: number) => m.set(d, (m.get(d) ?? 0) + v);
+  let lastAny = "";
   for (const r of rows) {
-    const k = `${r.source}|${r.site}`;
-    const s = by.get(k) ?? by.set(k, { site: r.site, source: r.source, rev: new Map(), vis: new Map(), pv: new Map(), last: r.day, hasVis: false, hasPv: false }).get(k)!;
-    add(s.rev, r.day, r.revenue);
-    if (r.visits != null) { add(s.vis, r.day, r.visits); s.hasVis = true; }
-    if (r.pageviews != null) { add(s.pv, r.day, r.pageviews); s.hasPv = true; }
-    if (r.day > s.last) s.last = r.day;
+    const s = by.get(r.site) ?? by.set(r.site, blank(r.site)).get(r.site)!;
+    add(s.all, r.day, r.revenue);
+    if (r.source === "ezoic") { s.hasEz = true; add(s.ez, r.day, r.revenue); if (r.visits != null) add(s.vis, r.day, r.visits); if (r.day > s.lastEz) s.lastEz = r.day; }
+    else { s.hasAd = true; add(s.ad, r.day, r.revenue); if (r.pageviews != null) add(s.pv, r.day, r.pageviews); }
+    if (r.day > lastAny) lastAny = r.day;
   }
-  const list = [...by.values()];
-  // Общий последний день — тот, до которого дошло большинство сайтов: сеть закрывает дни с задержкой, и свежий день
-  // сначала появляется у одного-двух сайтов (03.12.2026: 02.12 был у одного сайта из 41 — итог за день показывал $0 ▼100%).
-  // Такой неполный день не считаем ни у кого, пока он не появится у большинства.
+  // Общий последний день: до которого дошло большинство сайтов Ezoic (свежий день сначала появляется у одного-двух сайтов —
+  // 03.12.2026 итог за такой день показывал $0 ▼100%). Без Ezoic — последний день, что есть.
   const lastCount = new Map<string, number>();
-  for (const s of list) lastCount.set(s.last, (lastCount.get(s.last) ?? 0) + 1);
-  const end = [...lastCount].sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0]?.[0] ?? "";
-  for (const s of list) if (s.last > end) s.last = end;
-  list.sort((a, b) => sum(b.rev, end, 30) - sum(a.rev, end, 30) || a.site.localeCompare(b.site));
-  // Итог: доход — по всем сетям; визиты и RPM на визит — только по строкам, где сеть отдаёт визиты (иначе RPM занижался бы).
-  const total: S = { site: "ИТОГО", source: "", rev: new Map(), vis: new Map(), pv: new Map(), last: end, hasVis: false, hasPv: false };
-  const visRev: Series = new Map(), pvRev: Series = new Map();
+  for (const s of by.values()) if (s.lastEz) lastCount.set(s.lastEz, (lastCount.get(s.lastEz) ?? 0) + 1);
+  const end = [...lastCount].sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0]?.[0] ?? lastAny;
+  const total75 = (s: S) => { let t = 0; for (const v of s.all.values()) t += v; return t; };
+  const all = [...by.values()];
+  const list = all.filter((s) => kinds.has(s.site) || total75(s) >= 1);
+  const hidden = all.length - list.length;
+  list.sort((a, b) => sum(b.all, end, 30) - sum(a.all, end, 30) || a.site.localeCompare(b.site));
+  // Итог. Общий RPM итога — доход только тех сайтов, у которых есть визиты Ezoic, на их визиты (иначе RPM завышался бы доходом сайтов без счётчика визитов).
+  const total = blank("ИТОГО"); const visRev: Series = new Map();
   for (const s of list) {
-    for (const [d, v] of s.rev) { add(total.rev, d, v); if (s.hasVis) add(visRev, d, v); if (s.hasPv) add(pvRev, d, v); }
-    for (const [d, v] of s.vis) add(total.vis, d, v);
-    for (const [d, v] of s.pv) add(total.pv, d, v);
-    total.hasVis ||= s.hasVis; total.hasPv ||= s.hasPv;
+    for (const [m, t] of [[s.ez, total.ez], [s.ad, total.ad], [s.all, total.all], [s.vis, total.vis]] as const) for (const [d, v] of m) add(t, d, v);
+    if (s.hasEz) for (const [d, v] of s.all) add(visRev, d, v);
+    total.hasEz ||= s.hasEz; total.hasAd ||= s.hasAd;
   }
 
-  const h1 = ["САЙТ", "НИША", "СЕТЬ", "ДОХОД", "", "", "RPM · ДОХОД НА 1000 ВИЗИТОВ", "", "", "ВИЗИТЫ ПО ДАННЫМ СЕТИ", "", "", "RPM СТРАНИЦЫ", "ДАННЫЕ НА", "ПРИМЕЧАНИЕ"];
-  const h2 = ["", "", "", "день", "7 дней", "30 дней", "день", "7 дней", "30 дней", "день", "7 дней", "30 дней", "30 дней · на 1000 просмотров", "", ""];
+  const day = end ? `день ${dm(end)}` : "день";
+  const h1 = ["САЙТ", "НИША", "ВСЕГО · ДОХОД", "", "", "ВСЕГО · RPM (ДОХОД НА 1000 ВИЗИТОВ)", "", "", "EZOIC · ДОХОД", "", "", "ADSENSE · ДОХОД", "", "", "ВИЗИТЫ (EZOIC)", "", "ДАННЫЕ ПО", "ПРИМЕЧАНИЕ"];
+  const h2 = ["", "", day, "7 дней", "30 дней", day, "7 дней", "30 дней", day, "7 дней", "30 дней", day, "7 дней", "30 дней", "7 дней", "30 дней", "", ""];
   const values: (string | number)[][] = [h1, h2];
   const colors: [number, number, Color][] = [];
   const rpm = (rev: number, n: number) => (n > 0 ? (rev / n) * 1000 : 0);
   const state = accounts.map((a) => `${SOURCE_LABEL[a.source] ?? a.source} «${a.label}»: ${a.lastError ? `ошибка — ${a.lastError}` : a.lastSyncAt ? `собрано ${a.lastSyncAt.toLocaleString("ru-RU", { timeZone: TZ, dateStyle: "short", timeStyle: "short" })}` : "первый сбор в течение 10 минут"}`).join("; ");
+  // Три окна: день к тому же дню недели неделей раньше, 7 дней к предыдущим 7, 30 к предыдущим 30.
+  const win: Array<[number, number]> = [[1, 7], [7, 7], [30, 30]];
 
   const line = (s: S, isTotal: boolean) => {
-    const r = values.length; const row: (string | number)[] = [s.site, isTotal ? "" : kinds.get(s.site) ?? "—", isTotal ? [...new Set(list.map((x) => SOURCE_LABEL[x.source] ?? x.source))].join(" + ") : SOURCE_LABEL[s.source] ?? s.source];
+    const r = values.length; const row: (string | number)[] = [s.site, isTotal ? "" : kinds.get(s.site) ?? "—"];
     const put = (c: Cell) => { if (c.color) colors.push([r, row.length, c.color]); row.push(c.text); };
     const none = (n: number) => { for (let i = 0; i < n; i++) { colors.push([r, row.length, "x"]); row.push("—"); } };
-    const e = s.last;
-    // Доход, с которым сравниваются визиты и просмотры: у итога — только строки сетей, отдающих этот знаменатель.
-    const rv = isTotal ? visRev : s.rev, rp = isTotal ? pvRev : s.rev;
-    // Три окна: день к тому же дню недели неделей раньше, 7 дней к предыдущим 7, 30 к предыдущим 30.
-    const win: Array<[number, number]> = [[1, 7], [7, 7], [30, 30]];
-    for (const [n, back] of win) put(cmp(sum(s.rev, e, n), sum(s.rev, addDays(e, -back), n), usd));
-    if (s.hasVis) {
-      for (const [n, back] of win) put(cmp(rpm(sum(rv, e, n), sum(s.vis, e, n)), rpm(sum(rv, addDays(e, -back), n), sum(s.vis, addDays(e, -back), n)), usd));
-      for (const [n, back] of win) put(cmp(sum(s.vis, e, n), sum(s.vis, addDays(e, -back), n), int));
-    } else none(6);
-    if (s.hasPv) put(cmp(rpm(sum(rp, e, 30), sum(s.pv, e, 30)), rpm(sum(rp, addDays(e, -30), 30), sum(s.pv, addDays(e, -30), 30)), usd)); else none(1);
+    const money = (m: Series) => { for (const [n, back] of win) put(cmp(sum(m, end, n), sum(m, addDays(end, -back), n), usd)); };
     const notes: string[] = [];
-    if (isTotal) { if (state) notes.push(state); }
-    else {
+    money(s.all);
+    // Общий RPM: весь доход на визиты Ezoic; у сайта без Ezoic — на просмотры страниц AdSense.
+    const hasVis = s.vis.size > 0, rev = isTotal ? visRev : s.all, den = hasVis ? s.vis : s.pv;
+    if (den.size) for (const [n, back] of win) put(cmp(rpm(sum(rev, end, n), sum(den, end, n)), rpm(sum(rev, addDays(end, -back), n), sum(den, addDays(end, -back), n)), usd));
+    else none(3);
+    if (s.hasEz) money(s.ez); else none(3);
+    if (s.hasAd) money(s.ad); else none(3);
+    if (hasVis) { for (const [n, back] of win.slice(1)) put(cmp(sum(s.vis, end, n), sum(s.vis, addDays(end, -back), n), int)); } else none(2);
+    if (isTotal) {
+      if (state) notes.push(state);
+      if (hidden) notes.push(`скрыто чужих адресов из AdSense без дохода: ${hidden}`);
+    } else {
       if (!kinds.has(s.site)) notes.push("сайта нет в сетке портала");
-      if (!s.hasVis) notes.push("сеть не отдаёт визиты — считается только RPM страницы");
-      if (e < end) notes.push(`сеть не отдала данные после ${dm(e)}`);
+      if (!hasVis && den.size) notes.push("нет Ezoic — RPM на 1000 просмотров страниц AdSense");
+      if (s.hasEz && s.lastEz < end) notes.push(`Ezoic не отдал данные после ${dm(s.lastEz)}`);
     }
-    row.push(`по ${dm(e)}`, notes.join("; "));
+    row.push(end ? `по ${dm(end)}` : "—", notes.join("; "));
     if (isTotal) colors.push([r, 0, "y"]);
     values.push(row);
   };
   if (list.length) { line(total, true); for (const s of list) line(s, false); }
-  else values.push(["нет данных", "", "", "—", "—", "—", "—", "—", "—", "—", "—", "—", "—", "—", state]);
+  else values.push(["нет данных", "", ...Array(14).fill("—"), "—", state]);
 
-  const widths: Record<number, number> = { 0: 200, 1: 85, 2: 80, 12: 130, 13: 80, 14: 420 };
-  for (let c = 3; c <= 11; c++) widths[c] = 120;
+  const widths: Record<number, number> = { 0: 200, 1: 85, 16: 80, 17: 420 };
+  for (let c = 2; c <= 15; c++) widths[c] = 112;
   return {
     title: REVENUE_TAB, values: values.slice(0, 300), colors: colors.filter(([r]) => r < 300),
-    merges: [[0, 2, 0, 1], [0, 2, 1, 2], [0, 2, 2, 3], [0, 1, 3, 6], [0, 1, 6, 9], [0, 1, 9, 12], [0, 2, 13, 14], [0, 2, 14, 15]],
-    widths, dates: [], groups: [3, 6, 9, 12, 13], cols: h1.length, noteCol: -1, frozenCols: 1,
+    merges: [[0, 2, 0, 1], [0, 2, 1, 2], [0, 1, 2, 5], [0, 1, 5, 8], [0, 1, 8, 11], [0, 1, 11, 14], [0, 1, 14, 16], [0, 2, 16, 17], [0, 2, 17, 18]],
+    widths, dates: [], groups: [2, 5, 8, 11, 14, 16], cols: h1.length, noteCol: -1, frozenCols: 1,
   };
 }
