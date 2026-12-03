@@ -8,6 +8,7 @@
 import { prisma } from "@/lib/db";
 import { resolveSlot, runSlot, disableKey, parseModelSpec, type ResolvedSlot } from "@/lib/run";
 import { isOpenRouter } from "@/lib/adapters";
+import { cachedDfs } from "@/lib/dfsCache";
 import { AiError, classifyAiError, type ClassifiedError } from "@/lib/pins/ai/errors";
 import { acquire, DEFAULT_LIMITS } from "@/lib/pins/ai/limiter";
 import { parseJsonLenient } from "@/lib/pins/ai/json";
@@ -230,8 +231,11 @@ export function imagePart(bytes: Buffer, mime = "image/jpeg", detail: "low" | "h
 export async function dfsRequest(ctx: AiCtx, endpoint: string, body: unknown[], timeoutMs = 130_000): Promise<{ ok: boolean; status: number; data: unknown; error?: string; costUsd: number | null }> {
   const r = await resolveSlot(ctx.userId, PROJECT_SLUG, SLOTS.photoDfs, ctx.teamId);
   if (!r.ok) return { ok: false, status: r.status, data: null, error: r.error, costUsd: null };
-  const res = await runSlot({ userId: ctx.userId, projectSlug: PROJECT_SLUG, slotKey: SLOTS.photoDfs, payload: { endpoint, body }, timeoutMs, signal: ctx.signal, meta: { teamId: ctx.teamId, refId: ctx.postId }, pre: r.value });
-  return { ok: res.ok, status: res.status, data: res.data, error: res.error, costUsd: res.meta?.costUsd ?? null };
+  // Кэш против дублей задач (письмо DataForSEO 03.12.2026): тот же запрос за срок — из БД, без списания.
+  return cachedDfs(endpoint, body, async () => {
+    const res = await runSlot({ userId: ctx.userId, projectSlug: PROJECT_SLUG, slotKey: SLOTS.photoDfs, payload: { endpoint, body }, timeoutMs, signal: ctx.signal, meta: { teamId: ctx.teamId, refId: ctx.postId }, pre: r.value });
+    return { ok: res.ok, status: res.status, data: res.data, error: res.error, costUsd: res.meta?.costUsd ?? null };
+  });
 }
 
 /** SerpAPI: параметры запроса через слот (photo_serp — картинки, serp_organic — органика). */

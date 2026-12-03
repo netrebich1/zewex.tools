@@ -1760,6 +1760,20 @@ model DeeplCache {
   @@index([createdAt])
 }
 
+/// Кэш ответов DataForSEO (src/lib/dfsCache.ts): тот же эндпоинт + тело в пределах срока — без новой задачи.
+model DfsCache {
+  hash      String   @id @db.Char(64)
+  endpoint  String   @db.VarChar(120)
+  /// gzip(JSON ответа)
+  data      Bytes    @db.LongBlob
+  costUsd   Float?
+  hits      Int      @default(0)
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
 /**
  * ---------- Трафик сайтов: Google Analytics 4 (проект `analytics`) ----------
  */
