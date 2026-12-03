@@ -79,7 +79,23 @@ const TOPIC_SAMPLES: Record<string, string[]> = {
     "christmas wreath ideas", "scandinavian christmas decor", "christmas staircase decor", "pink christmas decor", "rustic christmas tree ideas",
     "christmas kitchen decor", "black and gold christmas tree", "new year's party decor", "christmas coffee table decor", "farmhouse christmas decor",
   ],
+  // Мужские проекты: ключи реальных статей mens-club / mens-talk (стрижки, борода, образы), чередуются.
+  men: [
+    "low taper haircut", "beard shaping", "chelsea boots outfit mens", "korean perm men", "grey beard",
+    "mens linen shirt", "flat top haircut", "handlebar mustache", "winter outfits men streetwear", "men blonde hair",
+    "bald beard", "grey suit men", "thick hair men", "goatee beard styles", "90s mens fashion",
+    "spiky hair men", "business casual outfits men work", "wolf cut for men", "mens flannel shirt", "mullet haircut for men",
+    "cowboy aesthetic men", "curly hair men", "dunks outfits men", "painted buzzcut", "mens penny loafers",
+  ],
 };
+
+/** Ниша темы примера: у мужских — по слову в ключе (борода / волосы / образ). */
+function topicNiche(category: string, topic: string, def: string): string {
+  if (category !== "men") return def;
+  if (/beard|mustache|goatee/.test(topic)) return "beard";
+  if (/hair|cut|perm|fade|taper|buzz|mullet/.test(topic)) return "hair";
+  return "outfit";
+}
 
 const flag = (k: string, def = "") => (process.argv.find((a) => a.startsWith(`--${k}=`))?.split("=").slice(1).join("=") ?? (process.argv.includes(`--${k}`) ? "1" : def));
 
@@ -161,11 +177,14 @@ async function main() {
       byTopic.set(t, [...(byTopic.get(t) ?? []), s]);
     }
     prompts = [];
+    const men = category === "men";
     for (const [t, list] of byTopic) {
-      for (const s of list) sampleOf.set(s.id, { keyword: t, niche });
+      const tn = topicNiche(category, t, niche);
+      for (const s of list) sampleOf.set(s.id, { keyword: t, niche: tn });
+      // мужские статьи — аудитория men, с годом 2027 и по ~25 идей, как реальные статьи сайтов
       prompts.push(...await generateAiPrompts(ctx, {
-        keyword: t, topic: t, niche, language: "en", audience: "women", siteName: "", year, season, seasonWord: season, ideaCount: 12,
-        styles: list.map((s) => ({ id: s.id, tags: { season: false, year: false, number: s.type === "listicle", siteName: false, cta: true } })),
+        keyword: t, topic: t, niche: tn, language: "en", audience: men ? "men" : "women", siteName: "", year, season, seasonWord: season, ideaCount: men ? 25 : 12,
+        styles: list.map((s) => ({ id: s.id, tags: { season: false, year: men, number: s.type === "listicle", siteName: false, cta: true } })),
       }));
     }
   } else {
