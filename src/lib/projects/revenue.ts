@@ -273,7 +273,7 @@ function cmp(cur: number, prev: number, f: (n: number) => string): Cell {
 
 /**
  * Вкладка «Доходы» команды (расклад владельца 03.12.2026): одна строка = один сайт, по убыванию общего дохода за 30 дней;
- * первая строка — итог. Блоки: общий доход, общий RPM, отдельно Ezoic и AdSense, визиты Ezoic; в каждом — день / 7 дней / 30 дней
+ * первая строка — итог. Блоки: общий доход, общий RPM, Ezoic (доход и свой RPM), AdSense (доход и свой RPM), визиты Ezoic; в каждом — день / 7 дней / 30 дней
  * с приростом к прошлому такому же периоду.
  * Все сети считаются ЗА ОДНИ И ТЕ ЖЕ ДНИ — до общего последнего дня `end`: это день, до которого дошло большинство сайтов Ezoic
  * (он закрывает дни позже AdSense). Более свежие дни AdSense не показываются, пока их нет у Ezoic.
@@ -315,14 +315,15 @@ export async function buildRevenueTab(teamSlug: string, kinds: Map<string, strin
   // Итог. Общий RPM итога — доход только тех сайтов, у которых есть визиты Ezoic, на их визиты (иначе RPM завышался бы доходом сайтов без счётчика визитов).
   const total = blank("ИТОГО"); const visRev: Series = new Map();
   for (const s of list) {
-    for (const [m, t] of [[s.ez, total.ez], [s.ad, total.ad], [s.all, total.all], [s.vis, total.vis]] as const) for (const [d, v] of m) add(t, d, v);
+    for (const [m, t] of [[s.ez, total.ez], [s.ad, total.ad], [s.all, total.all], [s.vis, total.vis], [s.pv, total.pv]] as const) for (const [d, v] of m) add(t, d, v);
     if (s.hasEz) for (const [d, v] of s.all) add(visRev, d, v);
     total.hasEz ||= s.hasEz; total.hasAd ||= s.hasAd;
   }
 
   const day = end ? `день ${dm(end)}` : "день";
-  const h1 = ["САЙТ", "НИША", "ВСЕГО · ДОХОД", "", "", "ВСЕГО · RPM (ДОХОД НА 1000 ВИЗИТОВ)", "", "", "EZOIC · ДОХОД", "", "", "ADSENSE · ДОХОД", "", "", "ВИЗИТЫ (EZOIC)", "", "ДАННЫЕ ПО", "ПРИМЕЧАНИЕ"];
-  const h2 = ["", "", day, "7 дней", "30 дней", day, "7 дней", "30 дней", day, "7 дней", "30 дней", day, "7 дней", "30 дней", "7 дней", "30 дней", "", ""];
+  const h1 = ["САЙТ", "НИША", "ВСЕГО · ДОХОД", "", "", "ВСЕГО · RPM (ВЕСЬ ДОХОД НА 1000 ВИЗИТОВ)", "", "", "EZOIC · ДОХОД", "", "", "EZOIC · RPM (НА 1000 ВИЗИТОВ)", "", "", "ADSENSE · ДОХОД", "", "", "ADSENSE · RPM (НА 1000 ПРОСМОТРОВ)", "", "", "ВИЗИТЫ (EZOIC)", "", "ДАННЫЕ ПО", "ПРИМЕЧАНИЕ"];
+  const trio = [day, "7 дней", "30 дней"];
+  const h2 = ["", "", ...trio, ...trio, ...trio, ...trio, ...trio, ...trio, "7 дней", "30 дней", "", ""];
   const values: (string | number)[][] = [h1, h2];
   const colors: [number, number, Color][] = [];
   const rpm = (rev: number, n: number) => (n > 0 ? (rev / n) * 1000 : 0);
@@ -341,8 +342,10 @@ export async function buildRevenueTab(teamSlug: string, kinds: Map<string, strin
     const hasVis = s.vis.size > 0, rev = isTotal ? visRev : s.all, den = hasVis ? s.vis : s.pv;
     if (den.size) for (const [n, back] of win) put(cmp(rpm(sum(rev, end, n), sum(den, end, n)), rpm(sum(rev, addDays(end, -back), n), sum(den, addDays(end, -back), n)), usd));
     else none(3);
-    if (s.hasEz) money(s.ez); else none(3);
-    if (s.hasAd) money(s.ad); else none(3);
+    // RPM сети — как его считает сама сеть: Ezoic — доход Ezoic на 1000 визитов (EPMV), AdSense — доход AdSense на 1000 просмотров страниц.
+    const own = (revM: Series, denM: Series) => { for (const [n, back] of win) put(cmp(rpm(sum(revM, end, n), sum(denM, end, n)), rpm(sum(revM, addDays(end, -back), n), sum(denM, addDays(end, -back), n)), usd)); };
+    if (s.hasEz) { money(s.ez); if (hasVis) own(s.ez, s.vis); else none(3); } else none(6);
+    if (s.hasAd) { money(s.ad); if (s.pv.size) own(s.ad, s.pv); else none(3); } else none(6);
     if (hasVis) { for (const [n, back] of win.slice(1)) put(cmp(sum(s.vis, end, n), sum(s.vis, addDays(end, -back), n), int)); } else none(2);
     if (isTotal) {
       if (state) notes.push(state);
@@ -357,13 +360,13 @@ export async function buildRevenueTab(teamSlug: string, kinds: Map<string, strin
     values.push(row);
   };
   if (list.length) { line(total, true); for (const s of list) line(s, false); }
-  else values.push(["нет данных", "", ...Array(14).fill("—"), "—", state]);
+  else values.push(["нет данных", "", ...Array(20).fill("—"), "—", state]);
 
-  const widths: Record<number, number> = { 0: 200, 1: 85, 16: 80, 17: 420 };
-  for (let c = 2; c <= 15; c++) widths[c] = 112;
+  const widths: Record<number, number> = { 0: 200, 1: 85, 22: 80, 23: 420 };
+  for (let c = 2; c <= 21; c++) widths[c] = 112;
   return {
     title: REVENUE_TAB, values: values.slice(0, 300), colors: colors.filter(([r]) => r < 300),
-    merges: [[0, 2, 0, 1], [0, 2, 1, 2], [0, 1, 2, 5], [0, 1, 5, 8], [0, 1, 8, 11], [0, 1, 11, 14], [0, 1, 14, 16], [0, 2, 16, 17], [0, 2, 17, 18]],
-    widths, dates: [], groups: [2, 5, 8, 11, 14, 16], cols: h1.length, noteCol: -1, frozenCols: 1,
+    merges: [[0, 2, 0, 1], [0, 2, 1, 2], [0, 1, 2, 5], [0, 1, 5, 8], [0, 1, 8, 11], [0, 1, 11, 14], [0, 1, 14, 17], [0, 1, 17, 20], [0, 1, 20, 22], [0, 2, 22, 23], [0, 2, 23, 24]],
+    widths, dates: [], groups: [2, 5, 8, 11, 14, 17, 20, 22], cols: h1.length, noteCol: -1, frozenCols: 1,
   };
 }
