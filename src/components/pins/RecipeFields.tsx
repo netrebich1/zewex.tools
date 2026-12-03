@@ -144,6 +144,7 @@ export function RecipeFields({ r, data, scope }: { r: Recipe; data: RecipeFields
             <Field label="Доски">
               <input type="hidden" name="multiBoardPresent" value="1" />
               <label className={`${chip} mt-0.5`}><input type="checkbox" name="multiBoard" defaultChecked={r.boards.multiBoard} className="h-3.5 w-3.5" /> до 3 досок на пин</label>
+              <label className="mt-1 flex items-center gap-1.5 text-[12px] text-muted">статья минимум в <input type="number" name="minBoards" min={0} max={5} defaultValue={r.boards.minBoards ?? 0} className="input w-14 py-0.5" /> досках (0 — выкл.)</label>
             </Field>
           </div>
           <details className="rounded-lg border border-line px-3 py-2">

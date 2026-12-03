@@ -31,6 +31,12 @@ export function bestBoard(names: readonly string[], ...texts: Array<string | nul
   return best ?? names[0];
 }
 
+/** Доски по убыванию числа общих слов с ключом / заголовком (равные — по порядку сайта): добор до minBoards. */
+export function rankBoards(names: readonly string[], ...texts: Array<string | null | undefined>): string[] {
+  const words = new Set(tokens(texts.join(" ")));
+  return names.map((n, i) => ({ n, i, hit: tokens(n).filter((w) => words.has(w)).length })).sort((a, b) => b.hit - a.hit || a.i - b.i).map((x) => x.n);
+}
+
 /** Есть ли у сайта хоть одна доска именно под блог (иначе прогон подскажет завести). */
 export const hasBlogBoards = (boards: ReadonlyArray<{ purpose?: string | null }>): boolean => boards.some((b) => asBoardPurpose(b.purpose) === "blog");
 

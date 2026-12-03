@@ -34,6 +34,18 @@ export const texts: StageHandler = async (ctx) => {
   await ctx.tick({ done: 0, total: items.length, label: "Тексты" });
   const acc: ItemOutcome = { retry: 0 };
   let done = 0;
+  // minBoards > 0 (владелец 03.12): пины статьи по кругу раздаются по её доскам (1-й пин — 1-я доска, 2-й — 2-я…), а не все в первую.
+  const slot = new Map<string, number>();
+  if ((Number(rc.recipe.boards.minBoards) || 0) > 0 && items.length) {
+    const all = await prisma.pinRunItem.findMany({ where: { runId: rc.run.id, pageId: { in: [...new Set(items.map((i) => i.pageId))] } }, orderBy: { sortOrder: "asc" }, select: { id: true, pageId: true } });
+    const seen = new Map<string, number>();
+    for (const x of all) { const n = seen.get(x.pageId) ?? 0; slot.set(x.id, n); seen.set(x.pageId, n + 1); }
+  }
+  const boardOf = (it: (typeof items)[number]): string => {
+    if (it.boardName) return it.boardName;
+    const bs = (it.page.boards as string[]) ?? [];
+    return bs.length ? bs[(slot.get(it.id) ?? 0) % bs.length] : "";
+  };
 
   for (const group of chunk(items, 30)) {
     if (ctx.signal.aborted || acc.fatal) break;
@@ -44,7 +56,7 @@ export const texts: StageHandler = async (ctx) => {
       pageTitle: it.page.pageTitle,
       h1: it.page.h1,
       url: it.page.finalUrl || it.page.url,
-      boardName: it.boardName || ((it.page.boards as string[])[0] ?? ""),
+      boardName: boardOf(it),
       kind: it.kind === "photo" ? "photo" : "pin",
       engine: it.engine,
       prompt: it.prompt || undefined,
@@ -65,7 +77,7 @@ export const texts: StageHandler = async (ctx) => {
       for (const it of group) {
         const t = res.get(it.id);
         if (t?.title) {
-          const boardName = it.boardName || ((it.page.boards as string[])[0] ?? "");
+          const boardName = boardOf(it);
           await prisma.pinRunItem.update({ where: { id: it.id }, data: { title: t.title.slice(0, LIMITS.title), description: t.description.slice(0, LIMITS.description), altText: t.altText.slice(0, LIMITS.alt), boardName, ...okPatch } });
         } else {
           await failItem(it, "texts", new AiError({ code: "empty", kind: "transient", message: "Модель не вернула текст для этого пина" }, 502), acc);

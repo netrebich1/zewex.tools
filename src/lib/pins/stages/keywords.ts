@@ -16,6 +16,8 @@ export type KeywordInput = {
   language: string;
   boards: string[];
   multiBoard: boolean;
+  /** > 0 — ровно столько разных досок на страницу (Recipe.boards.minBoards). */
+  minBoards?: number;
 };
 
 export type KeywordResult = {
@@ -53,9 +55,16 @@ export function fallbackKeyword(p: { url: string; h1?: string; title?: string })
 }
 
 /** Системный промт классификации (текст правил сохранён из legacy; формат ответа — объект {"results":[...]}). */
-export function buildSystemPrompt(boardList: string[], multiBoard: boolean): string {
+export function buildSystemPrompt(boardList: string[], multiBoard: boolean, minBoards = 0): string {
+  const need = Math.min(minBoards, boardList.length);
   const boardsRule = boardList.length
-    ? multiBoard
+    ? need >= 2
+      ? `   MULTI-BOARD MODE: return EXACTLY ${need} DIFFERENT boards for every page (never fewer).
+   Each board must be one a Pinterest user would happily find this article on, and each should add a different angle:
+   the exact item/cut/style board first, then e.g. the occasion, season, aesthetic, length/texture, or broader group board.
+   Stay in the same category as the article (hair articles → hair/beard/grooming boards, outfit articles → outfit/style/item boards).
+   Never pick a board about a different gender. Rank the array by relevance: boards[0] must always be the strongest match.`
+      : multiBoard
       ? `   MULTI-BOARD MODE. Default is 1 board — the single best match, always first in the array.
    Add a 2nd board (and only very rarely a 3rd) ONLY when ALL of these are true for that extra board:
      - it is in the SAME category as the keyword (never mix nails/hair/outfit/makeup/skincare/home/food),
@@ -188,7 +197,7 @@ function str(v: unknown): string {
 }
 
 /** Нормализует одну строку ответа под список досок и допустимые значения. */
-export function normalizeRow(hit: Row | undefined, page: KeywordPage, boardList: string[], multiBoard: boolean, fallbackNiche: NicheId): KeywordResult {
+export function normalizeRow(hit: Row | undefined, page: KeywordPage, boardList: string[], multiBoard: boolean, fallbackNiche: NicheId, minBoards = 0): KeywordResult {
   const boardsRaw: unknown = hit?.boards;
   const boardRaw: unknown = hit?.board;
   const rawBoards: unknown[] = Array.isArray(boardsRaw) ? boardsRaw : boardRaw ? [boardRaw] : [];
@@ -205,7 +214,7 @@ export function normalizeRow(hit: Row | undefined, page: KeywordPage, boardList:
   const niche = detectNiche([keyword, page.title, page.h1, topic, page.url].filter(Boolean).join(" "), fallbackNiche).niche;
   return {
     keyword,
-    boards: Array.from(new Set(multiBoard ? validBoards.slice(0, 3) : validBoards.slice(0, 1))),
+    boards: Array.from(new Set(validBoards)).slice(0, minBoards >= 2 ? Math.max(3, minBoards) : multiBoard ? 3 : 1),
     topic,
     niche,
     season,
@@ -226,7 +235,7 @@ export async function detectKeywords(
   const boardList = input.boards.map((b) => String(b || "").trim()).filter(Boolean);
   const siteNiche = input.siteNiche.trim().toLowerCase();
   const fallbackNiche: NicheId = (NICHE_IDS as string[]).includes(siteNiche) ? (siteNiche as NicheId) : "decor";
-  const system = buildSystemPrompt(boardList, input.multiBoard);
+  const system = buildSystemPrompt(boardList, input.multiBoard, input.minBoards ?? 0);
 
   const chunks: KeywordPage[][] = [];
   for (let i = 0; i < input.pages.length; i += CHUNK) chunks.push(input.pages.slice(i, i + CHUNK));
@@ -253,7 +262,7 @@ export async function detectKeywords(
         const rows = rowsFromJson(res.json);
         chunk.forEach((p, k) => {
           const hit = rows.find((r) => Number(r.i) === k) ?? rows[k];
-          out.set(p.url, normalizeRow(hit, p, boardList, input.multiBoard, fallbackNiche));
+          out.set(p.url, normalizeRow(hit, p, boardList, input.multiBoard, fallbackNiche, input.minBoards ?? 0));
         });
         done += chunk.length;
         if (opts.onBatch) await opts.onBatch(done, total);

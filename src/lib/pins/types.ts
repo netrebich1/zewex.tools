@@ -167,7 +167,8 @@ export type Recipe = {
     /** perPagePerDay — жёстко (владелец 23.11: «строго 1 пин на URL в день»): норма дня его не ломает, недобор уходит на следующие дни. */
     perPageStrict?: boolean;
   };
-  boards: { multiBoard: boolean };
+  /** minBoards (03.12, владелец): > 0 — статья обязательно в N разных досках, пины статьи раздаются по ним по кругу. 0 — как раньше (все пины в первую доску). */
+  boards: { multiBoard: boolean; minBoards?: number };
 };
 
 export const DEFAULT_RECIPE: Recipe = {

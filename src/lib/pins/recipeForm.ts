@@ -113,6 +113,6 @@ export function recipeFromForm(f: FormData, base: unknown, opts: RecipeFormOptio
       stepMinDays: num(f, "stepMinDays", r.schedule.stepMinDays, 1, 60),
       stepMaxDays: Math.max(num(f, "stepMinDays", r.schedule.stepMinDays, 1, 60), num(f, "stepMaxDays", r.schedule.stepMaxDays, 1, 60)),
     },
-    boards: { multiBoard: has("multiBoardPresent") ? f.get("multiBoard") === "on" : r.boards.multiBoard },
+    boards: { multiBoard: has("multiBoardPresent") ? f.get("multiBoard") === "on" : r.boards.multiBoard, minBoards: num(f, "minBoards", r.boards.minBoards ?? 0, 0, 5) },
   };
 }

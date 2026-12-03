@@ -6,7 +6,7 @@ import { AiError } from "@/lib/pins/ai/errors";
 import type { StageHandler } from "./index";
 import { loadRunCtx } from "./_shared";
 import { detectArticleKinds } from "@/lib/pins/articleKind";
-import { bestBoard, boardsFor } from "@/lib/pins/boards";
+import { bestBoard, boardsFor, rankBoards } from "@/lib/pins/boards";
 import type { PageStructure } from "@/lib/pins/articleAnalyzer";
 import type { Prisma } from "@prisma/client";
 
@@ -18,11 +18,12 @@ export const meta: StageHandler = async (ctx) => {
   const rc = await loadRunCtx(ctx);
   const boards = await prisma.pinBoard.findMany({ where: { siteId: rc.site.id }, orderBy: { sortOrder: "asc" } });
   const boardNames = boards.map((b) => b.name);
+  const minBoards = Math.max(0, Math.min(5, Number(rc.recipe.boards.minBoards) || 0));
   // Блоговые статьи выбирают из досок «для блога» и «для всех», подборки — из «для идей» и «для всех» (PinBoard.purpose).
   const blogBoards = boardsFor(boards, "blog"), ideaBoards = boardsFor(boards, "ideas");
   if (!boardNames.length) return { fatal: "У сайта нет досок Pinterest. Добавьте доски в настройках сайта и нажмите «Продолжить»." };
 
-  const todo = rc.pages.filter((p) => (!p.keyword || !(Array.isArray(p.boards) && (p.boards as unknown[]).length)) && p.metaAttempts < 3);
+  const todo = rc.pages.filter((p) => (!p.keyword || !(Array.isArray(p.boards) && (p.boards as unknown[]).length >= Math.max(1, Math.min(minBoards, boardNames.length)))) && p.metaAttempts < 3);
   await ctx.tick({ done: 0, total: todo.length, label: "Ключи и доски" });
   if (!todo.length) return { summary: "все страницы уже с ключами" };
 
@@ -77,6 +78,7 @@ export const meta: StageHandler = async (ctx) => {
           language: rc.recipe.text.language,
           boards: g.boards,
           multiBoard: rc.recipe.boards.multiBoard,
+          minBoards,
         },
         {
           signal: ctx.signal,
@@ -101,6 +103,12 @@ export const meta: StageHandler = async (ctx) => {
     const allowed = isBlogPage(p) ? blogBoards : ideaBoards;
     const pageBoards = (r?.boards || []).filter((b) => allowed.includes(b));
     if (!pageBoards.length) pageBoards.push(bestBoard(allowed.length ? allowed : boardNames, keyword, p.h1 || p.pageTitle) ?? boardNames[0]);
+    // Минимум N досок на статью (владелец 03.12): недобор модели — ближайшими по словам ключа/заголовка.
+    const minB = Math.min(minBoards, (allowed.length ? allowed : boardNames).length);
+    for (const b of rankBoards(allowed.length ? allowed : boardNames, keyword, p.h1 || p.pageTitle)) {
+      if (pageBoards.length >= minB) break;
+      if (!pageBoards.includes(b)) pageBoards.push(b);
+    }
     if (!keyword) withoutKeyword++;
     await prisma.pinRunPage.update({
       where: { id: p.id },
