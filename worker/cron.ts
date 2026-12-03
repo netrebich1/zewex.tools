@@ -24,6 +24,7 @@ import { copyBatchTick } from "@/lib/copy/batch";
 import { copySheetTick, copyTeamSheetTick } from "@/lib/copy/sheet";
 import { prjGridTick } from "@/lib/projects/grid";
 import { metrikaTick } from "@/lib/projects/stats";
+import { revenueTick } from "@/lib/projects/revenue";
 import { oldUrlsTick } from "@/lib/projects/oldurls";
 import { recurringTick } from "@/lib/finance/recurring";
 
@@ -119,6 +120,9 @@ ${r.note}`); }).catch((e) => log.warn("copy auto failed", e)), 60_000));
   // Проекты, вкладка «Трафик»: Яндекс Метрика по токенам команд — новый токен сразу, дальше раз в сутки после 03:00 по Киеву.
   const metrika = () => metrikaTick().then((r) => { if (r.synced.length) log.info(`metrika synced: ${r.synced.join("; ")}`); if (r.errors.length) log.warn(`metrika errors: ${r.errors.join("; ")}`); }).catch((e) => log.warn("metrika tick failed", e));
   timers.push(setTimeout(metrika, 5 * 60_000), setInterval(metrika, 10 * 60_000));
+  // Проекты, вкладка «Доходы»: доход сайтов из рекламных сетей (Ezoic) по ключам команд — новый ключ сразу, дальше раз в 6 часов.
+  const revenue = () => revenueTick().then((r) => { if (r.synced.length) log.info(`revenue synced: ${r.synced.join("; ")}`); if (r.errors.length) log.warn(`revenue errors: ${r.errors.join("; ")}`); }).catch((e) => log.warn("revenue tick failed", e));
+  timers.push(setTimeout(revenue, 4 * 60_000), setInterval(revenue, 10 * 60_000));
   // Финансы: регулярные операции — раз в час проверяем, не пора ли внести (и через минуту после старта).
   const finRecurring = () => recurringTick().then((r) => { if (r.created || r.skipped) log.info(`finance recurring: +${r.created}, skipped ${r.skipped}`); }).catch((e) => log.warn("finance recurring failed", e));
   timers.push(setTimeout(finRecurring, 60_000), setInterval(finRecurring, 60 * 60_000));

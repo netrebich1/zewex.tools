@@ -4,7 +4,7 @@ import { SubmitButton } from "@/components/ui/SubmitButton";
 import { isAdmin, requireUploader } from "@/lib/uploader/access";
 import { uplSettings } from "@/lib/uploader/runs";
 import { HUMANIZE_FIELDS, parseHumanize } from "@/lib/uploader/types";
-import { saveDolphinTokenAction, saveMetrikaTokenAction, saveSettingsAction } from "@/actions/uploader";
+import { saveDolphinTokenAction, saveEzoicKeyAction, saveMetrikaTokenAction, saveSettingsAction } from "@/actions/uploader";
 import { prisma } from "@/lib/db";
 import { teamTokenRows } from "@/lib/uploader/teams";
 
@@ -16,6 +16,7 @@ export default async function UploaderSettingsPage() {
   const [s, tokens] = await Promise.all([uplSettings(), teamTokenRows(me)]);
   const h = parseHumanize(s.humanize);
   const metrika = new Map((await prisma.prjMetrikaToken.findMany({ where: { teamId: { in: tokens.map((t) => t.teamId) } }, select: { teamId: true, hint: true, lastSyncAt: true, lastError: true, counters: true } })).map((m) => [m.teamId, m]));
+  const ezoic = new Map((me.superAdmin ? await prisma.prjRevKey.findMany({ where: { source: "ezoic" }, select: { teamId: true, hint: true, lastSyncAt: true, lastError: true, sites: true } }) : []).map((k) => [k.teamId, k]));
   const admin = isAdmin(me);
   return (
     <>
@@ -56,6 +57,27 @@ export default async function UploaderSettingsPage() {
           })}</div>
           <div className="help mt-3">Как получить токен: 1) на oauth.yandex.ru создайте приложение («Для доступа к API или отладки»), в правах отметьте «Яндекс Метрика → Получение статистики, чтение параметров своих и доверенных счётчиков»; 2) откройте в браузере, где вошли в нужный аккаунт Яндекса, адрес <code>https://oauth.yandex.ru/authorize?response_type=token&amp;client_id=ИДЕНТИФИКАТОР_ПРИЛОЖЕНИЯ</code> и разрешите доступ; 3) скопируйте выданный токен сюда.</div>
         </Card>
+        {me.superAdmin && (
+          <Card title="Доходы: ключ Ezoic по командам" description="Для вкладки «Доходы» в таблице команды: доход, визиты и RPM по сайтам аккаунта Ezoic. Портал забирает цифры каждые 6 часов. Карточку видит и ключ вводит только главный администратор; хранится зашифрованным. Вкладку «Доходы» увидят все, у кого открыта таблица команды.">
+            <div className="space-y-3">{tokens.map((t) => {
+              const k = ezoic.get(t.teamId);
+              const list = (k?.sites as Array<{ days?: number }> | null) ?? [];
+              return (
+                <div key={t.teamId} className="rounded-xl border border-line p-3">
+                  <div className="flex flex-wrap items-center gap-2 text-[13.5px]"><b>{t.teamName}</b>{k ? <code>{k.hint}</code> : <span className="help">не подключён</span>}
+                    {k?.lastSyncAt ? <span className="help">· собрано {k.lastSyncAt.toLocaleString("ru-RU", { timeZone: "Europe/Kyiv" })} · сайтов с данными {list.filter((s) => (s.days ?? 0) > 0).length} из {list.length}</span> : k && !k.lastError ? <span className="help">· первый сбор в течение 10 минут</span> : null}
+                    {k?.lastError ? <span className="text-danger">· {k.lastError}</span> : null}</div>
+                  <ActionForm action={saveEzoicKeyAction} className="mt-2 flex flex-wrap gap-2">
+                    <input type="hidden" name="teamId" value={t.teamId} />
+                    <input name="key" type="password" className="input font-mono text-[12.5px] min-w-[240px] flex-1" placeholder={`ключ API Ezoic команды ${t.teamName}`} autoComplete="off" required />
+                    <SubmitButton className="btn-primary" pendingText="Проверяю…">{k ? "Заменить" : "Подключить"}</SubmitButton>
+                  </ActionForm>
+                </div>
+              );
+            })}</div>
+            <div className="help mt-3">Где взять ключ: в кабинете Ezoic откройте Settings → API, нажмите значок копирования рядом с «Your API key» и вставьте ключ сюда. Сервис «Big Data Analytics» на той же странице должен быть включён (ON).</div>
+          </Card>
+        )}
         <Card title="Поведение агента («как человек»)" description="Диапазоны «от–до»: агент каждый раз берёт случайное значение. Проверка истории: через сколько минут после конца заливки и как часто повторять, если Pinterest ещё обрабатывает.">
           <ActionForm action={saveSettingsAction} className="space-y-3">
             <fieldset disabled={!admin} className="space-y-3">

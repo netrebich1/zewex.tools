@@ -16,6 +16,7 @@ import { suggestProfiles } from "@/lib/uploader/match";
 import { setFor } from "@/lib/uploader/sets";
 import { agentTeamId, agentTeamOptions, profileAllowed, profileScope, teamTokenRows } from "@/lib/uploader/teams";
 import { metrikaCounters } from "@/lib/projects/stats";
+import { ezoicDomains } from "@/lib/projects/revenue";
 
 export type FormState = { error?: string; ok?: string };
 export type TokenState = FormState & { token?: string };
@@ -337,6 +338,24 @@ export async function saveMetrikaTokenAction(_p: FormState, f: FormData): Promis
     await prisma.prjMetrikaToken.upsert({ where: { teamId }, update: data, create: { teamId, ...data } });
     refresh(`${BASE}/settings`);
     return { ok: `Токен принят: Метрика отдала ${counters.length} счётчиков. Первый сбор начнётся в течение 10 минут, дальше — каждую ночь; цифры появятся на вкладке «Трафик» таблицы команды.` };
+  } catch (e) { return fail(e); }
+}
+
+/** Ключ API Ezoic команды (доходы — только главный админ): проверяем запросом списка сайтов, храним зашифрованным; первый сбор — в течение 10 минут. */
+export async function saveEzoicKeyAction(_p: FormState, f: FormData): Promise<FormState> {
+  const me = await requireUploader();
+  if (!me.superAdmin) return { error: "Ключи рекламных сетей вводит только главный администратор" };
+  const teamId = str(f, "teamId");
+  const team = await prisma.team.findUnique({ where: { id: teamId }, select: { name: true } });
+  if (!team) return { error: "Команда не найдена" };
+  const key = str(f, "key");
+  if (!key) return { error: "Вставьте ключ API Ezoic" };
+  try {
+    const domains = await ezoicDomains(key);
+    const data = { keyEnc: encryptSecret(key), hint: secretHint(key), updatedById: me.id, lastSyncAt: null, lastTryAt: null, lastError: null };
+    await prisma.prjRevKey.upsert({ where: { teamId_source: { teamId, source: "ezoic" } }, update: data, create: { teamId, source: "ezoic", ...data } });
+    refresh(`${BASE}/settings`);
+    return { ok: `Ключ принят: в аккаунте Ezoic сайтов — ${domains.length}. Первый сбор начнётся в течение 10 минут, дальше — каждые 6 часов; цифры появятся на вкладке «Доходы» таблицы команды «${team.name}».` };
   } catch (e) { return fail(e); }
 }
 
