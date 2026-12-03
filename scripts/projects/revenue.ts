@@ -1,9 +1,10 @@
-/** Ручной сбор доходов по всем аккаунтам рекламных сетей (на сервере, с .env): `npx tsx scripts/projects/revenue.ts`. Не дожидается расписания воркера. */
+/** Ручной сбор доходов по всем аккаунтам рекламных сетей (на сервере, с .env): `npx tsx scripts/projects/revenue.ts [ezoic|adsense]`. Не дожидается расписания воркера. */
 import { prisma } from "@/lib/db";
 import { syncAccount } from "@/lib/projects/revenue";
 
 async function main() {
-  const accounts = await prisma.prjRevAccount.findMany({ orderBy: [{ source: "asc" }, { createdAt: "asc" }], select: { id: true, source: true, label: true } });
+  const only = process.argv[2]; // необязательно: ezoic | adsense
+  const accounts = await prisma.prjRevAccount.findMany({ where: only ? { source: only } : {}, orderBy: [{ source: "asc" }, { createdAt: "asc" }], select: { id: true, source: true, label: true } });
   if (!accounts.length) { console.log("аккаунтов нет"); return; }
   for (const a of accounts) {
     const t = Date.now();
