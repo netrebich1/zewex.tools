@@ -3045,40 +3045,57 @@ model PrjMetrikaToken {
   updatedAt   DateTime  @updatedAt
 }
 
-/// Ключ API рекламной сети команды для вкладки «Доходы» (src/lib/projects/revenue.ts). Вводит только главный админ, хранится зашифрованным.
-model PrjRevKey {
+/// Аккаунт рекламной сети для вкладки «Доходы» (src/lib/projects/revenue.ts). У команды их может быть несколько на каждую сеть.
+/// Подключает только главный админ; секрет хранится зашифрованным. Доход сайта записывается команде сайта, а не команде аккаунта.
+model PrjRevAccount {
+  id          String    @id @default(uuid()) @db.Char(36)
+  /// Команда, к которой отнесён аккаунт: ей достаются сайты аккаунта, которых нет в портале
   teamId      String    @db.VarChar(191)
-  /// ezoic (дальше: adsense, mediavine)
+  /// ezoic | adsense
   source      String    @db.VarChar(12)
-  keyEnc      String    @db.Text
+  /// Название для людей: «Ezoic основной», почта Google
+  label       String    @db.VarChar(120)
+  /// Ezoic: ключ API; AdSense: refresh token OAuth
+  secretEnc   String    @db.Text
   hint        String    @db.VarChar(32)
   updatedById String?   @db.VarChar(64)
-  /// Сайты аккаунта сети: [{id, site, days, failed?}]
+  /// Сайты аккаунта: [{site, days, team, failed?}]
   sites       Json?
   lastSyncAt  DateTime?
   lastTryAt   DateTime?
   lastError   String?   @db.VarChar(255)
+  createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  @@id([teamId, source])
+  @@index([teamId, source])
 }
 
-/// Доход сайта за день по данным рекламной сети (USD). Сайт = домен; день — по часовому поясу сети (Ezoic: America/Chicago).
-model PrjRevDay {
+/// Доход сайта за день по данным аккаунта рекламной сети (USD). Сайт = домен; teamId — команда сайта в портале
+/// (если сайта в портале нет — команда аккаунта). День — по часовому поясу сети (Ezoic: America/Chicago, AdSense: пояс аккаунта).
+model PrjRevStat {
   id        String   @id @default(uuid()) @db.Char(36)
+  accountId String   @db.Char(36)
   teamId    String   @db.VarChar(191)
-  /// ezoic
   source    String   @db.VarChar(12)
   site      String   @db.VarChar(190)
   day       String   @db.VarChar(10)
   revenue   Float    @default(0)
-  /// Визиты и просмотры страниц по данным самой сети — знаменатель RPM
+  /// Визиты и просмотры страниц по данным самой сети — знаменатель RPM (AdSense визиты не отдаёт)
   visits    Int?
   pageviews Int?
   updatedAt DateTime @updatedAt
 
-  @@unique([source, site, day])
+  @@unique([accountId, site, day])
   @@index([teamId, day])
+}
+
+/// OAuth-клиент Google Cloud для подключения аккаунтов AdSense (одна строка, id = 1). Вводит главный админ в настройках заливки.
+model PrjGoogleClient {
+  id          Int      @id @default(1)
+  clientId    String   @db.VarChar(255)
+  secretEnc   String   @db.Text
+  updatedById String?  @db.VarChar(64)
+  updatedAt   DateTime @updatedAt
 }
 
 /// Запуск заливки («кнопка» или расписание) = пачка визитов в профили

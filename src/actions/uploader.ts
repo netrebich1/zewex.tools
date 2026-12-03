@@ -341,10 +341,10 @@ export async function saveMetrikaTokenAction(_p: FormState, f: FormData): Promis
   } catch (e) { return fail(e); }
 }
 
-/** Ключ API Ezoic команды (доходы — только главный админ): проверяем запросом списка сайтов, храним зашифрованным; первый сбор — в течение 10 минут. */
-export async function saveEzoicKeyAction(_p: FormState, f: FormData): Promise<FormState> {
+/** Аккаунт Ezoic команды (доходы — только главный админ): ключ проверяем запросом списка сайтов, храним зашифрованным; у команды может быть несколько аккаунтов. */
+export async function addEzoicAccountAction(_p: FormState, f: FormData): Promise<FormState> {
   const me = await requireUploader();
-  if (!me.superAdmin) return { error: "Ключи рекламных сетей вводит только главный администратор" };
+  if (!me.superAdmin) return { error: "Аккаунты рекламных сетей подключает только главный администратор" };
   const teamId = str(f, "teamId");
   const team = await prisma.team.findUnique({ where: { id: teamId }, select: { name: true } });
   if (!team) return { error: "Команда не найдена" };
@@ -352,10 +352,44 @@ export async function saveEzoicKeyAction(_p: FormState, f: FormData): Promise<Fo
   if (!key) return { error: "Вставьте ключ API Ezoic" };
   try {
     const domains = await ezoicDomains(key);
-    const data = { keyEnc: encryptSecret(key), hint: secretHint(key), updatedById: me.id, lastSyncAt: null, lastTryAt: null, lastError: null };
-    await prisma.prjRevKey.upsert({ where: { teamId_source: { teamId, source: "ezoic" } }, update: data, create: { teamId, source: "ezoic", ...data } });
+    const hint = secretHint(key);
+    const label = (str(f, "label") || `Ezoic ${domains[0]?.domain ?? hint}`).slice(0, 120);
+    // Тот же ключ у той же команды — обновляем запись, а не плодим второй аккаунт с теми же сайтами.
+    const same = await prisma.prjRevAccount.findFirst({ where: { teamId, source: "ezoic", hint }, select: { id: true } });
+    const data = { secretEnc: encryptSecret(key), hint, label, updatedById: me.id, lastSyncAt: null, lastTryAt: null, lastError: null };
+    if (same) await prisma.prjRevAccount.update({ where: { id: same.id }, data });
+    else await prisma.prjRevAccount.create({ data: { teamId, source: "ezoic", ...data } });
     refresh(`${BASE}/settings`);
-    return { ok: `Ключ принят: в аккаунте Ezoic сайтов — ${domains.length}. Первый сбор начнётся в течение 10 минут, дальше — каждые 6 часов; цифры появятся на вкладке «Доходы» таблицы команды «${team.name}».` };
+    return { ok: `Ключ принят: в аккаунте Ezoic сайтов — ${domains.length}. Первый сбор начнётся в течение 10 минут, дальше — каждые 6 часов; цифры появятся на вкладке «Доходы» в таблицах команд, чьи это сайты.` };
+  } catch (e) { return fail(e); }
+}
+
+/** Отключить аккаунт рекламной сети: удаляется запись и все собранные по нему дни. */
+export async function deleteRevAccountAction(_p: FormState, f: FormData): Promise<FormState> {
+  const me = await requireUploader();
+  if (!me.superAdmin) return { error: "Только главный администратор" };
+  const id = str(f, "id");
+  try {
+    const acc = await prisma.prjRevAccount.findUnique({ where: { id }, select: { label: true } });
+    if (!acc) return { error: "Аккаунт не найден" };
+    await prisma.$transaction([prisma.prjRevStat.deleteMany({ where: { accountId: id } }), prisma.prjRevAccount.delete({ where: { id } })]);
+    refresh(`${BASE}/settings`);
+    return { ok: `Аккаунт «${acc.label}» отключён, его цифры убраны из «Доходов»` };
+  } catch (e) { return fail(e); }
+}
+
+/** OAuth-клиент Google Cloud для подключения AdSense (Client ID + Client secret): вводит главный админ, секрет хранится зашифрованным. */
+export async function saveGoogleClientAction(_p: FormState, f: FormData): Promise<FormState> {
+  const me = await requireUploader();
+  if (!me.superAdmin) return { error: "Только главный администратор" };
+  const clientId = str(f, "clientId"), secret = str(f, "clientSecret");
+  if (!/\.apps\.googleusercontent\.com$/.test(clientId)) return { error: "Client ID должен заканчиваться на .apps.googleusercontent.com — скопируйте его целиком" };
+  if (!secret) return { error: "Вставьте Client secret" };
+  try {
+    const data = { clientId, secretEnc: encryptSecret(secret), updatedById: me.id };
+    await prisma.prjGoogleClient.upsert({ where: { id: 1 }, update: data, create: { id: 1, ...data } });
+    refresh(`${BASE}/settings`);
+    return { ok: "Клиент Google сохранён. Теперь нажмите «Подключить AdSense» у нужной команды." };
   } catch (e) { return fail(e); }
 }
 

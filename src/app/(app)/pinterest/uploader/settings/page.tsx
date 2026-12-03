@@ -1,26 +1,32 @@
-import { Card, Field, PageHeader } from "@/components/ui";
+import { Card, Field, Messages, PageHeader, sp, type SearchParams } from "@/components/ui";
 import { ActionForm } from "@/components/ActionForm";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { isAdmin, requireUploader } from "@/lib/uploader/access";
 import { uplSettings } from "@/lib/uploader/runs";
 import { HUMANIZE_FIELDS, parseHumanize } from "@/lib/uploader/types";
-import { saveDolphinTokenAction, saveEzoicKeyAction, saveMetrikaTokenAction, saveSettingsAction } from "@/actions/uploader";
+import { addEzoicAccountAction, deleteRevAccountAction, saveDolphinTokenAction, saveGoogleClientAction, saveMetrikaTokenAction, saveSettingsAction } from "@/actions/uploader";
 import { prisma } from "@/lib/db";
 import { teamTokenRows } from "@/lib/uploader/teams";
+import { adsenseRedirectUri, googleClient, SOURCE_LABEL } from "@/lib/projects/revenue";
 
 export const dynamic = "force-dynamic";
 
 /** Настройки: токены Dolphin API по командам портала, «человечность» агента, задержки проверки, адрес массовой загрузки. */
-export default async function UploaderSettingsPage() {
+export default async function UploaderSettingsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const me = await requireUploader();
+  const params = await searchParams;
   const [s, tokens] = await Promise.all([uplSettings(), teamTokenRows(me)]);
   const h = parseHumanize(s.humanize);
   const metrika = new Map((await prisma.prjMetrikaToken.findMany({ where: { teamId: { in: tokens.map((t) => t.teamId) } }, select: { teamId: true, hint: true, lastSyncAt: true, lastError: true, counters: true } })).map((m) => [m.teamId, m]));
-  const ezoic = new Map((me.superAdmin ? await prisma.prjRevKey.findMany({ where: { source: "ezoic" }, select: { teamId: true, hint: true, lastSyncAt: true, lastError: true, sites: true } }) : []).map((k) => [k.teamId, k]));
+  // Доходы (аккаунты рекламных сетей) — только главный админ.
+  const revAccounts = me.superAdmin ? await prisma.prjRevAccount.findMany({ orderBy: [{ source: "asc" }, { createdAt: "asc" }], select: { id: true, teamId: true, source: true, label: true, hint: true, lastSyncAt: true, lastError: true, sites: true } }) : [];
+  const gClient = me.superAdmin ? await googleClient() : null;
+  const gClientId = me.superAdmin ? (await prisma.prjGoogleClient.findUnique({ where: { id: 1 }, select: { clientId: true } }))?.clientId ?? null : null;
   const admin = isAdmin(me);
   return (
     <>
       <PageHeader title="Настройки" subtitle="Общие для всех агентов. Меняет администратор; агенты получают настройки при каждом выходе на связь, пересобирать программу не нужно." />
+      <Messages error={sp(params, "error")} ok={sp(params, "ok")} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Токены Dolphin Anty API по командам" description="У каждой команды свой аккаунт Dolphin и свой токен (dolphin-anty.com → API). Агент получает токен только своей команды, и в сопоставлении сайтам предлагаются только профили их команды — профили команд не пересекаются. Меняет администратор или лид команды; хранится зашифрованным.">
           <div className="space-y-3">{tokens.map((t) => (
@@ -58,24 +64,62 @@ export default async function UploaderSettingsPage() {
           <div className="help mt-3">Как получить токен: 1) на oauth.yandex.ru создайте приложение («Для доступа к API или отладки»), в правах отметьте «Яндекс Метрика → Получение статистики, чтение параметров своих и доверенных счётчиков»; 2) откройте в браузере, где вошли в нужный аккаунт Яндекса, адрес <code>https://oauth.yandex.ru/authorize?response_type=token&amp;client_id=ИДЕНТИФИКАТОР_ПРИЛОЖЕНИЯ</code> и разрешите доступ; 3) скопируйте выданный токен сюда.</div>
         </Card>
         {me.superAdmin && (
-          <Card title="Доходы: ключ Ezoic по командам" description="Для вкладки «Доходы» в таблице команды: доход, визиты и RPM по сайтам аккаунта Ezoic. Портал забирает цифры каждые 6 часов. Карточку видит и ключ вводит только главный администратор; хранится зашифрованным. Вкладку «Доходы» увидят все, у кого открыта таблица команды.">
+          <Card title="Доходы: аккаунты Ezoic и AdSense по командам" description="Для вкладки «Доходы» в таблицах команд. У команды может быть несколько аккаунтов каждой сети — добавляйте все. Доход сайта попадает той команде, чей это сайт в портале (сайты WexOra из любого аккаунта — на вкладку «Доходы WexOra»); сайт, которого в портале нет, остаётся у команды аккаунта. Сбор каждые 6 часов. Карточку видит только главный администратор; вкладку «Доходы» увидят все, у кого открыта таблица.">
             <div className="space-y-3">{tokens.map((t) => {
-              const k = ezoic.get(t.teamId);
-              const list = (k?.sites as Array<{ days?: number }> | null) ?? [];
+              const mine = revAccounts.filter((a) => a.teamId === t.teamId);
               return (
                 <div key={t.teamId} className="rounded-xl border border-line p-3">
-                  <div className="flex flex-wrap items-center gap-2 text-[13.5px]"><b>{t.teamName}</b>{k ? <code>{k.hint}</code> : <span className="help">не подключён</span>}
-                    {k?.lastSyncAt ? <span className="help">· собрано {k.lastSyncAt.toLocaleString("ru-RU", { timeZone: "Europe/Kyiv" })} · сайтов с данными {list.filter((s) => (s.days ?? 0) > 0).length} из {list.length}</span> : k && !k.lastError ? <span className="help">· первый сбор в течение 10 минут</span> : null}
-                    {k?.lastError ? <span className="text-danger">· {k.lastError}</span> : null}</div>
-                  <ActionForm action={saveEzoicKeyAction} className="mt-2 flex flex-wrap gap-2">
+                  <div className="text-[13.5px]"><b>{t.teamName}</b>{!mine.length ? <span className="help"> · аккаунтов нет</span> : null}</div>
+                  {mine.map((a) => {
+                    const list = (a.sites as Array<{ days?: number; team?: string }> | null) ?? [];
+                    const other = [...new Set(list.filter((x) => (x.days ?? 0) > 0 && x.team && x.team !== t.teamName).map((x) => x.team))];
+                    return (
+                      <div key={a.id} className="mt-2 flex flex-wrap items-center gap-2 text-[13px]">
+                        <span className="badge">{SOURCE_LABEL[a.source] ?? a.source}</span><span>{a.label}</span>{a.source === "ezoic" ? <code>{a.hint}</code> : null}
+                        {a.lastSyncAt ? <span className="help">· собрано {a.lastSyncAt.toLocaleString("ru-RU", { timeZone: "Europe/Kyiv" })} · сайтов с данными {list.filter((x) => (x.days ?? 0) > 0).length} из {list.length}{other.length ? ` · есть сайты команд: ${other.join(", ")}` : ""}</span> : !a.lastError ? <span className="help">· первый сбор в течение 10 минут</span> : null}
+                        {a.lastError ? <span className="text-danger">· {a.lastError}</span> : null}
+                        <ActionForm action={deleteRevAccountAction} className="ml-auto">
+                          <input type="hidden" name="id" value={a.id} />
+                          <SubmitButton className="btn-ghost text-[12.5px]" pendingText="Отключаю…">Отключить</SubmitButton>
+                        </ActionForm>
+                      </div>
+                    );
+                  })}
+                  <ActionForm action={addEzoicAccountAction} className="mt-3 flex flex-wrap gap-2">
                     <input type="hidden" name="teamId" value={t.teamId} />
-                    <input name="key" type="password" className="input font-mono text-[12.5px] min-w-[240px] flex-1" placeholder={`ключ API Ezoic команды ${t.teamName}`} autoComplete="off" required />
-                    <SubmitButton className="btn-primary" pendingText="Проверяю…">{k ? "Заменить" : "Подключить"}</SubmitButton>
+                    <input name="label" className="input text-[12.5px] w-[170px]" placeholder="название, напр. Ezoic Ярослав" autoComplete="off" maxLength={120} />
+                    <input name="key" type="password" className="input font-mono text-[12.5px] min-w-[200px] flex-1" placeholder="ключ API Ezoic" autoComplete="off" required />
+                    <SubmitButton className="btn-primary" pendingText="Проверяю…">Добавить Ezoic</SubmitButton>
                   </ActionForm>
+                  <div className="mt-2">{gClient
+                    ? <a href={`/api/revenue/oauth/start?team=${t.teamId}`} className="btn">Подключить AdSense (вход через Google)</a>
+                    : <span className="help">AdSense: сначала заполните карточку «Доходы: Google AdSense — разовая настройка».</span>}</div>
                 </div>
               );
             })}</div>
-            <div className="help mt-3">Где взять ключ: в кабинете Ezoic откройте Settings → API, нажмите значок копирования рядом с «Your API key» и вставьте ключ сюда. Сервис «Big Data Analytics» на той же странице должен быть включён (ON).</div>
+            <div className="help mt-3 space-y-1.5">
+              <div><b>Где взять ключ Ezoic.</b> 1) Войдите в нужный аккаунт Ezoic и откройте <a className="underline" href="https://pubdash.ezoic.com/settings/api" target="_blank" rel="noreferrer">pubdash.ezoic.com/settings/api</a> (в меню: Settings → API). 2) В блоке «API Services» переключатель «Big Data Analytics» должен быть ON — если OFF, включите. 3) В блоке «Your API key» нажмите значок копирования справа от точек (ключ создавать не нужно, он уже есть; «Regenerate» не нажимайте — старый ключ перестанет работать). 4) Вставьте ключ в поле «ключ API Ezoic» у нужной команды и нажмите «Добавить Ezoic».</div>
+              <div><b>Несколько аккаунтов.</b> Для второго аккаунта Ezoic выйдите из первого, войдите во второй, скопируйте его ключ с той же страницы и добавьте ещё раз. Аккаунт партнёра добавляется к его команде его ключом.</div>
+              <div><b>AdSense.</b> Нажмите «Подключить AdSense» → выберите Google-аккаунт, на котором открыт AdSense → на экране «Google hasn’t verified this app» нажмите Advanced → Go to… → Разрешить. Для второго аккаунта AdSense нажмите кнопку ещё раз и выберите другой Google-аккаунт.</div>
+            </div>
+          </Card>
+        )}
+        {me.superAdmin && (
+          <Card title="Доходы: Google AdSense — разовая настройка" description="У AdSense нет ключа, который можно скопировать: Google пускает только через «Войти с Google». Для этого один раз создаётся бесплатный клиент в Google Cloud — его Client ID и Client secret вставляются сюда. После этого аккаунты AdSense подключаются кнопкой в карточке выше.">
+            <div className="text-[13.5px]">{gClient ? <>Клиент задан{gClientId ? <>: <code>{gClientId.slice(0, 18)}…</code></> : " (из .env сервера)"}</> : <span className="text-warn">клиент не задан — кнопка «Подключить AdSense» не появится</span>}</div>
+            <ActionForm action={saveGoogleClientAction} className="mt-2 flex flex-wrap gap-2">
+              <input name="clientId" className="input font-mono text-[12.5px] min-w-[240px] flex-1" placeholder="Client ID (…apps.googleusercontent.com)" autoComplete="off" required />
+              <input name="clientSecret" type="password" className="input font-mono text-[12.5px] min-w-[200px] flex-1" placeholder="Client secret" autoComplete="off" required />
+              <SubmitButton className="btn-primary" pendingText="Сохраняю…">{gClient ? "Заменить" : "Сохранить"}</SubmitButton>
+            </ActionForm>
+            <ol className="help mt-3 list-decimal space-y-1.5 pl-5">
+              <li>Откройте <a className="underline" href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noreferrer">console.cloud.google.com/projectcreate</a> (любой ваш Google-аккаунт), название проекта — «Zewex Tools», нажмите Create и выберите этот проект вверху страницы.</li>
+              <li>Откройте <a className="underline" href="https://console.cloud.google.com/apis/library/adsense.googleapis.com" target="_blank" rel="noreferrer">console.cloud.google.com/apis/library/adsense.googleapis.com</a> и нажмите Enable (это «AdSense Management API»).</li>
+              <li>Откройте <a className="underline" href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noreferrer">console.cloud.google.com/auth/overview</a> → Get started: App name «Zewex Tools», ваша почта, Audience — External, снова почта, согласие → Create.</li>
+              <li>Откройте <a className="underline" href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noreferrer">console.cloud.google.com/auth/audience</a> и нажмите Publish app → Confirm. Без этого Google отключает доступ каждые 7 дней.</li>
+              <li>Откройте <a className="underline" href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer">console.cloud.google.com/auth/clients</a> → Create client → Application type: Web application → в «Authorized redirect URIs» нажмите Add URI и вставьте <code>{adsenseRedirectUri()}</code> → Create.</li>
+              <li>В появившемся окне скопируйте Client ID и Client secret, вставьте в поля выше и нажмите «Сохранить».</li>
+            </ol>
           </Card>
         )}
         <Card title="Поведение агента («как человек»)" description="Диапазоны «от–до»: агент каждый раз берёт случайное значение. Проверка истории: через сколько минут после конца заливки и как часто повторять, если Pinterest ещё обрабатывает.">
