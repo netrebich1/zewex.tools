@@ -296,7 +296,13 @@ export async function buildRevenueTab(teamSlug: string, kinds: Map<string, strin
     if (r.day > s.last) s.last = r.day;
   }
   const list = [...by.values()];
-  const end = list.reduce((m, s) => (s.last > m ? s.last : m), "");
+  // Общий последний день — тот, до которого дошло большинство сайтов: сеть закрывает дни с задержкой, и свежий день
+  // сначала появляется у одного-двух сайтов (03.12.2026: 02.12 был у одного сайта из 41 — итог за день показывал $0 ▼100%).
+  // Такой неполный день не считаем ни у кого, пока он не появится у большинства.
+  const lastCount = new Map<string, number>();
+  for (const s of list) lastCount.set(s.last, (lastCount.get(s.last) ?? 0) + 1);
+  const end = [...lastCount].sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0]?.[0] ?? "";
+  for (const s of list) if (s.last > end) s.last = end;
   list.sort((a, b) => sum(b.rev, end, 30) - sum(a.rev, end, 30) || a.site.localeCompare(b.site));
   // Итог: доход — по всем сетям; визиты и RPM на визит — только по строкам, где сеть отдаёт визиты (иначе RPM занижался бы).
   const total: S = { site: "ИТОГО", source: "", rev: new Map(), vis: new Map(), pv: new Map(), last: end, hasVis: false, hasPv: false };
@@ -337,7 +343,7 @@ export async function buildRevenueTab(teamSlug: string, kinds: Map<string, strin
       if (!s.hasVis) notes.push("сеть не отдаёт визиты — считается только RPM страницы");
       if (e < end) notes.push(`сеть не отдала данные после ${dm(e)}`);
     }
-    row.push(dm(e), notes.join("; "));
+    row.push(`по ${dm(e)}`, notes.join("; "));
     if (isTotal) colors.push([r, 0, "y"]);
     values.push(row);
   };

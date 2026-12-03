@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { PATH_HEADER } from "@/lib/requestPath";
 
-const PUBLIC = ["/login", "/register", "/icon.svg", "/logout"];
+const PUBLIC = ["/login", "/register", "/icon.svg", "/logout", "/privacy"];
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
