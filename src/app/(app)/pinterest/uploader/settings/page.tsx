@@ -63,6 +63,7 @@ export default async function UploaderSettingsPage({ searchParams }: { searchPar
           })}</div>
           <div className="help mt-3">Как получить токен: 1) на oauth.yandex.ru создайте приложение («Для доступа к API или отладки»), в правах отметьте «Яндекс Метрика → Получение статистики, чтение параметров своих и доверенных счётчиков»; 2) откройте в браузере, где вошли в нужный аккаунт Яндекса, адрес <code>https://oauth.yandex.ru/authorize?response_type=token&amp;client_id=ИДЕНТИФИКАТОР_ПРИЛОЖЕНИЯ</code> и разрешите доступ; 3) скопируйте выданный токен сюда.</div>
         </Card>
+        {/* Поля ключей ниже — type="text", не password: на пару «текст + пароль» Chrome подставлял сохранённые почту и пароль Google (03.12.2026). */}
         {me.superAdmin && (
           <Card title="Доходы: аккаунты Ezoic и AdSense по командам" description="Для вкладки «Доходы» в таблицах команд. У команды может быть несколько аккаунтов каждой сети — добавляйте все. Доход сайта попадает той команде, чей это сайт в портале (сайты WexOra из любого аккаунта — на вкладку «Доходы WexOra»); сайт, которого в портале нет, остаётся у команды аккаунта. Сбор каждые 6 часов. Карточку видит только главный администратор; вкладку «Доходы» увидят все, у кого открыта таблица.">
             <div className="space-y-3">{tokens.map((t) => {
@@ -87,8 +88,8 @@ export default async function UploaderSettingsPage({ searchParams }: { searchPar
                   })}
                   <ActionForm action={addEzoicAccountAction} className="mt-3 flex flex-wrap gap-2">
                     <input type="hidden" name="teamId" value={t.teamId} />
-                    <input name="label" className="input text-[12.5px] w-[170px]" placeholder="название, напр. Ezoic Ярослав" autoComplete="off" maxLength={120} />
-                    <input name="key" type="password" className="input font-mono text-[12.5px] min-w-[200px] flex-1" placeholder="ключ API Ezoic" autoComplete="off" required />
+                    <input name="label" type="search" className="input text-[12.5px] w-[170px]" placeholder="название, напр. Ezoic Ярослав" autoComplete="off" data-1p-ignore data-lpignore="true" maxLength={120} />
+                    <input name="key" type="text" className="input font-mono text-[12.5px] min-w-[200px] flex-1" placeholder="ключ API Ezoic" autoComplete="off" data-1p-ignore data-lpignore="true" spellCheck={false} required />
                     <SubmitButton className="btn-primary" pendingText="Проверяю…">Добавить Ezoic</SubmitButton>
                   </ActionForm>
                   <div className="mt-2">{gClient
@@ -108,8 +109,8 @@ export default async function UploaderSettingsPage({ searchParams }: { searchPar
           <Card title="Доходы: Google AdSense — разовая настройка" description="У AdSense нет ключа, который можно скопировать: Google пускает только через «Войти с Google». Для этого один раз создаётся бесплатный клиент в Google Cloud — его Client ID и Client secret вставляются сюда. После этого аккаунты AdSense подключаются кнопкой в карточке выше.">
             <div className="text-[13.5px]">{gClient ? <>Клиент задан{gClientId ? <>: <code>{gClientId.slice(0, 18)}…</code></> : " (из .env сервера)"}</> : <span className="text-warn">клиент не задан — кнопка «Подключить AdSense» не появится</span>}</div>
             <ActionForm action={saveGoogleClientAction} className="mt-2 flex flex-wrap gap-2">
-              <input name="clientId" className="input font-mono text-[12.5px] min-w-[240px] flex-1" placeholder="Client ID (…apps.googleusercontent.com)" autoComplete="off" required />
-              <input name="clientSecret" type="password" className="input font-mono text-[12.5px] min-w-[200px] flex-1" placeholder="Client secret" autoComplete="off" required />
+              <input name="clientId" type="search" className="input font-mono text-[12.5px] min-w-[240px] flex-1" placeholder="Client ID (…apps.googleusercontent.com)" autoComplete="off" data-1p-ignore data-lpignore="true" spellCheck={false} required />
+              <input name="clientSecret" type="text" className="input font-mono text-[12.5px] min-w-[200px] flex-1" placeholder="Client secret" autoComplete="off" data-1p-ignore data-lpignore="true" spellCheck={false} required />
               <SubmitButton className="btn-primary" pendingText="Сохраняю…">{gClient ? "Заменить" : "Сохранить"}</SubmitButton>
             </ActionForm>
             <ol className="help mt-3 list-decimal space-y-1.5 pl-5">

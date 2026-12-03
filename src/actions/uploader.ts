@@ -350,6 +350,8 @@ export async function addEzoicAccountAction(_p: FormState, f: FormData): Promise
   if (!team) return { error: "Команда не найдена" };
   const key = str(f, "key");
   if (!key) return { error: "Вставьте ключ API Ezoic" };
+  // Не отправляем в Ezoic то, что на ключ не похоже: браузер подставлял в поле сохранённый пароль (03.12.2026).
+  if (key.length < 24 || !/^[A-Za-z0-9_-]+$/.test(key)) return { error: "Это не похоже на ключ API Ezoic: ключ — длинная строка из букв и цифр со страницы pubdash.ezoic.com/settings/api. Если поле заполнилось само — сотрите и вставьте ключ." };
   try {
     const domains = await ezoicDomains(key);
     const hint = secretHint(key);
