@@ -10,6 +10,7 @@
 import { prisma } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
 import type { Tab } from "./grid";
+import { revenueWeek } from "./revenue";
 
 const TZ = process.env.SHEETS_TZ || "Europe/Kyiv";
 export const TRAFFIC_TAB = "Трафик";
@@ -418,6 +419,8 @@ export async function buildTrafficTab(teamSlug: string, sites: Array<{ domain: s
   const team = await prisma.team.findUnique({ where: { slug: teamSlug }, select: { id: true } });
   if (!team) return null;
   const teamId = team.id;
+  // Доход и общий RPM за 7 дней — из рекламных сетей (src/lib/projects/revenue.ts), те же цифры, что на вкладке «Доходы».
+  const rev = await revenueWeek(teamSlug, today);
   const [rows, pinSites, token] = await Promise.all([
     prisma.prjStatDay.findMany({ where: { teamId, day: { gte: addDays(today, -75) } } }),
     prisma.pinSite.findMany({ where: { teamId }, select: { id: true, name: true, wpConnectionId: true } }),
@@ -459,8 +462,8 @@ export async function buildTrafficTab(teamSlug: string, sites: Array<{ domain: s
   const prevRank = new Map([...ranked].sort((a, b) => b.prev30 - a.prev30 || a.domain.localeCompare(b.domain)).map((x, i) => [x.domain, i + 1]));
   const ordered = [...ranked, ...list.filter((x) => x.oc30 < 0)];
 
-  const h1 = ["№", "САЙТ", "НИША", "PINTEREST · КЛИКИ НА САЙТ", "", "", "PINTEREST · ПОКАЗЫ", "", "", "PINTEREST · ЗА 30 ДНЕЙ", "", "", "", "", "", `МЕТРИКА · ВИЗИТЫ ЛЮДЕЙ${mState}`, "", "", `МЕТРИКА · С PINTEREST${mState}`, "", "", "", "ИТОГ", "", ""];
-  const h2 = ["место · за неделю", "", "", "30 дней", "7 дней", "день", "30 дней", "7 дней", "день", "вовлечения", "вовлечённость", "сохранения", "save rate", "клики по пину", "CTR на сайт", "30 дней", "7 дней", "день", "30 дней", "7 дней", "день", "роботы, 30 дн", "данные на", "что сделать", "примечание"];
+  const h1 = ["№", "САЙТ", "НИША", `ДОХОД · 7 ДНЕЙ${rev.end ? ` ПО ${dm(rev.end)}` : ""}`, "", "PINTEREST · КЛИКИ НА САЙТ", "", "", "PINTEREST · ПОКАЗЫ", "", "", "PINTEREST · ЗА 30 ДНЕЙ", "", "", "", "", "", `МЕТРИКА · ВИЗИТЫ ЛЮДЕЙ${mState}`, "", "", `МЕТРИКА · С PINTEREST${mState}`, "", "", "", "ИТОГ", "", ""];
+  const h2 = ["место · за неделю", "", "", "доход", "общий RPM", "30 дней", "7 дней", "день", "30 дней", "7 дней", "день", "вовлечения", "вовлечённость", "сохранения", "save rate", "клики по пину", "CTR на сайт", "30 дней", "7 дней", "день", "30 дней", "7 дней", "день", "роботы, 30 дн", "данные на", "что сделать", "примечание"];
   const values: (string | number)[][] = [h1, h2];
   const colors: [number, number, Color][] = [];
   ordered.forEach((site, idx) => {
@@ -475,6 +478,8 @@ export async function buildTrafficTab(teamSlug: string, sites: Array<{ domain: s
       row.push(move > 0 ? `${rank} ▲${move}` : move < 0 ? `${rank} ▼${-move}` : `${rank} =`);
     } else { colors.push([r, 0, "x"]); row.push("—"); }
     row.push(site.domain, site.kind);
+    const money = rev.sites.get(site.domain);
+    if (money) { put(money.revenue); put(money.rpm); } else none(2);
     if (s?.ready) {
       const e = s.ready; const im30 = sum(s.im, e, 30);
       trio(s.oc, e); trio(s.im, e);
@@ -495,7 +500,7 @@ export async function buildTrafficTab(teamSlug: string, sites: Array<{ domain: s
         todo.push(`РАСТЁТ (клики ${why}): ${stock}`);
       } else if (p7 >= 20 && c7 <= p7 * 0.7) {
         todo.push(`падает: клики за 7 дней ${Math.round(((c7 - p7) / p7) * 100)}% — проверить заливку и аккаунт`);
-        colors.push([r, 23, "r"]);
+        colors.push([r, 25, "r"]);
       }
     } else {
       none(12);
@@ -519,11 +524,11 @@ export async function buildTrafficTab(teamSlug: string, sites: Array<{ domain: s
     row.push(fresh.join(" · ") || "—", todo.join("; "), notes.join("; "));
     values.push(row);
   });
-  const widths: Record<number, number> = { 0: 75, 1: 200, 2: 85, 22: 150, 23: 360, 24: 300 };
-  for (let c = 3; c <= 21; c++) widths[c] = c === 5 || c === 8 || c === 17 || c === 20 ? 105 : 115;
+  const widths: Record<number, number> = { 0: 75, 1: 200, 2: 85, 3: 115, 4: 115, 24: 150, 25: 360, 26: 300 };
+  for (let c = 5; c <= 23; c++) widths[c] = c === 7 || c === 10 || c === 19 || c === 22 ? 105 : 115;
   return {
     title: TRAFFIC_TAB, values, colors,
-    merges: [[0, 1, 1, 2], [0, 1, 2, 3], [0, 1, 3, 6], [0, 1, 6, 9], [0, 1, 9, 15], [0, 1, 15, 18], [0, 1, 18, 22], [0, 1, 22, 25]],
-    widths, dates: [], groups: [3, 6, 9, 15, 18, 22], cols: h1.length, noteCol: -1, frozenCols: 2,
+    merges: [[0, 1, 1, 2], [0, 1, 2, 3], [0, 1, 3, 5], [0, 1, 5, 8], [0, 1, 8, 11], [0, 1, 11, 17], [0, 1, 17, 20], [0, 1, 20, 24], [0, 1, 24, 27]],
+    widths, dates: [], groups: [3, 5, 8, 11, 17, 20, 24], cols: h1.length, noteCol: -1, frozenCols: 2,
   };
 }

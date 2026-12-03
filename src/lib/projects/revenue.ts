@@ -271,6 +271,53 @@ function cmp(cur: number, prev: number, f: (n: number) => string): Cell {
   return { text: `${f(cur)} ≈`, color: null };
 }
 
+type S = { site: string; ez: Series; ad: Series; all: Series; vis: Series; pv: Series; lastEz: string; hasEz: boolean; hasAd: boolean };
+const blank = (site: string): S => ({ site, ez: new Map(), ad: new Map(), all: new Map(), vis: new Map(), pv: new Map(), lastEz: "", hasEz: false, hasAd: false });
+const add = (m: Series, d: string, v: number) => m.set(d, (m.get(d) ?? 0) + v);
+const rpmOf = (rev: number, n: number) => (n > 0 ? (rev / n) * 1000 : 0);
+const REV_SELECT = { accountId: true, source: true, site: true, day: true, revenue: true, visits: true, pageviews: true } as const;
+type RevRow = { source: string; site: string; day: string; revenue: number; visits: number | null; pageviews: number | null };
+
+/** Дневные ряды по сайтам и общий последний день `end` — одинаковые для вкладки «Доходы» и колонок дохода на «Трафике». */
+function revSeries(rows: RevRow[]): { by: Map<string, S>; end: string } {
+  const by = new Map<string, S>();
+  let lastAny = "";
+  for (const r of rows) {
+    const s = by.get(r.site) ?? by.set(r.site, blank(r.site)).get(r.site)!;
+    add(s.all, r.day, r.revenue);
+    if (r.source === "ezoic") { s.hasEz = true; add(s.ez, r.day, r.revenue); if (r.visits != null) add(s.vis, r.day, r.visits); if (r.day > s.lastEz) s.lastEz = r.day; }
+    else { s.hasAd = true; add(s.ad, r.day, r.revenue); if (r.pageviews != null) add(s.pv, r.day, r.pageviews); }
+    if (r.day > lastAny) lastAny = r.day;
+  }
+  // Общий последний день: до которого дошло большинство сайтов Ezoic (свежий день сначала появляется у одного-двух сайтов —
+  // 03.12.2026 итог за такой день показывал $0 ▼100%). Без Ezoic — последний день, что есть.
+  const lastCount = new Map<string, number>();
+  for (const s of by.values()) if (s.lastEz) lastCount.set(s.lastEz, (lastCount.get(s.lastEz) ?? 0) + 1);
+  const end = [...lastCount].sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0]?.[0] ?? lastAny;
+  return { by, end };
+}
+
+export type RevWeek = { end: string; sites: Map<string, { revenue: Cell; rpm: Cell }> };
+/**
+ * Для вкладки «Трафик»: общий доход сайта (все сети) за 7 дней и общий RPM за 7 дней с изменением к предыдущим 7 дням —
+ * те же цифры, что в блоках «Всего» вкладки «Доходы» (RPM — на 1000 визитов Ezoic, у сайта без Ezoic — на 1000 просмотров AdSense).
+ */
+export async function revenueWeek(teamSlug: string, today: string): Promise<RevWeek> {
+  const out: RevWeek = { end: "", sites: new Map() };
+  const team = await prisma.team.findUnique({ where: { slug: teamSlug }, select: { id: true } });
+  if (!team) return out;
+  const { by, end } = revSeries(await prisma.prjRevStat.findMany({ where: { teamId: team.id, day: { gte: addDays(today, -(KEEP_DAYS + 2)) } }, select: REV_SELECT }));
+  out.end = end;
+  for (const s of by.values()) {
+    const den = s.vis.size ? s.vis : s.pv, prev = addDays(end, -7);
+    out.sites.set(s.site, {
+      revenue: cmp(sum(s.all, end, 7), sum(s.all, prev, 7), usd),
+      rpm: den.size ? cmp(rpmOf(sum(s.all, end, 7), sum(den, end, 7)), rpmOf(sum(s.all, prev, 7), sum(den, prev, 7)), usd) : { text: "—", color: "x" },
+    });
+  }
+  return out;
+}
+
 /**
  * Вкладка «Доходы» команды (расклад владельца 03.12.2026): одна строка = один сайт, по убыванию общего дохода за 30 дней;
  * первая строка — итог. Блоки: общий доход, общий RPM, Ezoic (доход и свой RPM), AdSense (доход и свой RPM), визиты Ezoic; в каждом — день / 7 дней / 30 дней
@@ -285,28 +332,12 @@ function cmp(cur: number, prev: number, f: (n: number) => string): Cell {
 export async function buildRevenueTab(teamSlug: string, kinds: Map<string, string>, today: string): Promise<Tab | null> {
   const team = await prisma.team.findUnique({ where: { slug: teamSlug }, select: { id: true } });
   if (!team) return null;
-  const rows = await prisma.prjRevStat.findMany({ where: { teamId: team.id, day: { gte: addDays(today, -(KEEP_DAYS + 2)) } }, select: { accountId: true, source: true, site: true, day: true, revenue: true, visits: true, pageviews: true } });
+  const rows = await prisma.prjRevStat.findMany({ where: { teamId: team.id, day: { gte: addDays(today, -(KEEP_DAYS + 2)) } }, select: REV_SELECT });
   // Состояние сбора: аккаунты самой команды и чужие аккаунты, в которых нашлись её сайты.
   const accounts = await prisma.prjRevAccount.findMany({ where: { OR: [{ teamId: team.id }, { id: { in: [...new Set(rows.map((r) => r.accountId))] } }] }, orderBy: [{ source: "asc" }, { createdAt: "asc" }], select: { source: true, label: true, lastSyncAt: true, lastError: true } });
   if (!accounts.length && !rows.length) return null;
 
-  type S = { site: string; ez: Series; ad: Series; all: Series; vis: Series; pv: Series; lastEz: string; hasEz: boolean; hasAd: boolean };
-  const blank = (site: string): S => ({ site, ez: new Map(), ad: new Map(), all: new Map(), vis: new Map(), pv: new Map(), lastEz: "", hasEz: false, hasAd: false });
-  const by = new Map<string, S>();
-  const add = (m: Series, d: string, v: number) => m.set(d, (m.get(d) ?? 0) + v);
-  let lastAny = "";
-  for (const r of rows) {
-    const s = by.get(r.site) ?? by.set(r.site, blank(r.site)).get(r.site)!;
-    add(s.all, r.day, r.revenue);
-    if (r.source === "ezoic") { s.hasEz = true; add(s.ez, r.day, r.revenue); if (r.visits != null) add(s.vis, r.day, r.visits); if (r.day > s.lastEz) s.lastEz = r.day; }
-    else { s.hasAd = true; add(s.ad, r.day, r.revenue); if (r.pageviews != null) add(s.pv, r.day, r.pageviews); }
-    if (r.day > lastAny) lastAny = r.day;
-  }
-  // Общий последний день: до которого дошло большинство сайтов Ezoic (свежий день сначала появляется у одного-двух сайтов —
-  // 03.12.2026 итог за такой день показывал $0 ▼100%). Без Ezoic — последний день, что есть.
-  const lastCount = new Map<string, number>();
-  for (const s of by.values()) if (s.lastEz) lastCount.set(s.lastEz, (lastCount.get(s.lastEz) ?? 0) + 1);
-  const end = [...lastCount].sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0]?.[0] ?? lastAny;
+  const { by, end } = revSeries(rows);
   const total75 = (s: S) => { let t = 0; for (const v of s.all.values()) t += v; return t; };
   const all = [...by.values()];
   const list = all.filter((s) => kinds.has(s.site) || total75(s) >= 1);
