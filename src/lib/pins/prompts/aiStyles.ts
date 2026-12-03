@@ -109,6 +109,10 @@ export const styleTypes: AiStyleType[] = (Array.isArray(raw.types) ? (raw.types 
 export const CATEGORY_ORDER: Record<string, number> = { magazine: 0, soft: 1, ctr: 2, traffic: 3, modern2027: 4, newyear: 5, "ny-interior": 6, men: 7 };
 export const CATEGORY_ORDER_FALLBACK = 50;
 
+/** Мужские стили (вкладка «Мужские проекты»): всегда рисуют мужчин, какая бы аудитория ни стояла у сайта. */
+export const MEN_AI_CATEGORY = "men";
+export const isMenAiStyle = (id: string | null | undefined): boolean => !!id && BY_ID.get(id)?.category === MEN_AI_CATEGORY;
+
 /** Категория ИИ-стилей для блоговых / информационных статей. */
 export const BLOG_AI_CATEGORY = "blog";
 export const isBlogAiStyle = (id: string | null | undefined): boolean => !!id && BY_ID.get(id)?.category === BLOG_AI_CATEGORY;

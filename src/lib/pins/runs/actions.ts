@@ -9,6 +9,7 @@ import { nextStageAfter } from "./stages";
 import { autoModerate, pendingModeration } from "./moderation";
 import { canAccessPinSite, canAccessRun } from "@/lib/sites/access";
 import { runEstimate } from "./estimate";
+import { getAiStyle, MEN_AI_CATEGORY } from "../prompts/aiStyles";
 
 /** Командные сущности (заметки к стилям, каталог): только свои команды, админ — все. Доступ к сайтам — lib/sites/access. */
 export function canAccessTeam(me: CurrentUser, teamId: string): boolean {
@@ -77,6 +78,16 @@ export async function createRun(me: CurrentUser, input: CreateRunInput): Promise
   const enabledKinds = Object.values(recipe.mix).filter((v) => v > 0).length + (recipe.blog.mode !== "none" ? [recipe.blog.ai, recipe.blog.canvas, recipe.blog.photos].filter((v) => v > 0).length : 0);
   if (!enabledKinds) throw new Error("В рецепте сайта выключены все типы пинов");
   if (recipe.mix.ai > 0 && recipe.blog.mode !== "all" && !recipe.sets.aiSetIds.length) throw new Error("В рецепте включены ИИ-пины, но не выбраны наборы стилей");
+  // Мужские наборы на любом сайте (тестовые мужские статьи на женском сайте): все ИИ-наборы прогона только из мужских
+  // стилей — весь прогон (тексты, канвас, ИИ) идёт с аудиторией «мужчины», даже если у сайта стоит «женщины».
+  if (recipe.mix.ai > 0 && recipe.sets.aiSetIds.length && recipe.text.audience !== "men") {
+    const sets = await prisma.pinSet.findMany({ where: { id: { in: recipe.sets.aiSetIds }, siteId: site.id, setKind: "ai" }, select: { styleIds: true } });
+    const ids = sets.flatMap((s) => (Array.isArray(s.styleIds) ? (s.styleIds as unknown[]).map(String) : []));
+    if (ids.length && ids.every((id) => getAiStyle(id)?.category === MEN_AI_CATEGORY)) {
+      recipe.text.audience = "men";
+      warnings.push("Выбраны только мужские наборы — прогон идёт с аудиторией «мужчины».");
+    }
+  }
 
   const open = await prisma.pinRun.findMany({ where: { siteId: site.id, status: { notIn: ["DONE", "FAILED"] } }, select: { id: true, name: true, pages: { select: { url: true } } } });
   for (const r of open) {

@@ -12,6 +12,7 @@ import type { ModerationMode } from "@/lib/pins/types";
 import { parseBoardLine } from "@/lib/pins/boards";
 import { ARTICLE_KINDS, ARTICLE_KIND_LABELS, type ArticleInfo, type ArticleKind } from "@/lib/pins/articleKind";
 import { Prisma } from "@prisma/client";
+import { listAiStyles, MEN_AI_CATEGORY } from "@/lib/pins/prompts/aiStyles";
 
 export type FormState = { error?: string; ok?: string };
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -199,7 +200,10 @@ export async function enablePinsForSite(_p: FormState, f: FormData): Promise<For
     const taken = await prisma.pinSite.count({ where: { teamId: access.teamId, slug: base } });
     const slug = taken ? `${base}-${Date.now().toString(36)}` : base;
     const recipe = mergeRecipe({ publishing: { wpConnectionId: accessId, linkDomain: access.linkDomain ?? "", photoLinkPercent: 40 } });
-    await prisma.pinSite.create({ data: { teamId: access.teamId, name: access.name, slug, recipe, wpConnectionId: accessId, createdById: me.id } });
+    const site = await prisma.pinSite.create({ data: { teamId: access.teamId, name: access.name, slug, recipe, wpConnectionId: accessId, createdById: me.id } });
+    // шаблон «Мужские» есть у каждого сайта (в рецепт не включается — выбирается в прогоне под мужские статьи)
+    const menIds = listAiStyles(MEN_AI_CATEGORY).map((s) => s.id);
+    if (menIds.length) await prisma.pinSet.create({ data: { siteId: site.id, name: "Мужские", topic: "", setKind: "ai", styleIds: menIds, pinCount: menIds.length } });
   } catch (e) { return fail(e); }
   revalidatePath(`/sites/${accessId}`);
   revalidatePath("/sites");

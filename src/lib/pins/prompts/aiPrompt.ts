@@ -10,7 +10,7 @@
 
 import { aiChat, type AiCtx } from "@/lib/pins/ai/client";
 import { AiError } from "@/lib/pins/ai/errors";
-import { getAiStyle, type AiStyle } from "./aiStyles";
+import { getAiStyle, MEN_AI_CATEGORY, type AiStyle } from "./aiStyles";
 import type { ElementTags } from "./elements";
 
 export const AI_PROMPT_BATCH_SIZE = 3;
@@ -384,7 +384,9 @@ function extractRows(json: unknown): RawPromptRow[] {
 }
 
 async function callBatch(ctx: AiCtx, input: AiPromptInput, batch: ResolvedStyle[], timeoutMs: number): Promise<AiPromptResult[]> {
-  const system = buildSystemPrompt(input.keyword.trim(), input.language || "en", input.niche, input.audience);
+  // мужские стили (категория men) рисуют мужчин на любом сайте; батчи с ними не смешиваются (см. generateAiPrompts)
+  const audience = batch.length && batch.every((b) => b.style.category === MEN_AI_CATEGORY) ? "men" : input.audience;
+  const system = buildSystemPrompt(input.keyword.trim(), input.language || "en", input.niche, audience);
   const user = buildUserMessage(input, batch);
   const res = await aiChat(ctx, "text_main", {
     system,
@@ -441,8 +443,11 @@ export async function generateAiPrompts(ctx: AiCtx, input: AiPromptInput, opts?:
   const selected = resolveStyles(input);
   if (!selected.length) return [];
 
+  // мужские стили — отдельными батчами: у них своя аудитория в системном промте
   const batches: ResolvedStyle[][] = [];
-  for (let i = 0; i < selected.length; i += AI_PROMPT_BATCH_SIZE) batches.push(selected.slice(i, i + AI_PROMPT_BATCH_SIZE));
+  for (const group of [selected.filter((s) => s.style.category !== MEN_AI_CATEGORY), selected.filter((s) => s.style.category === MEN_AI_CATEGORY)]) {
+    for (let i = 0; i < group.length; i += AI_PROMPT_BATCH_SIZE) batches.push(group.slice(i, i + AI_PROMPT_BATCH_SIZE));
+  }
 
   const got = new Map<string, string>();
   for (let i = 0; i < batches.length; i++) {
