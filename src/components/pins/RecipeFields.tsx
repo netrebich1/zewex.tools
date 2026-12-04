@@ -65,7 +65,7 @@ export function RecipeFields({ r, data, scope }: { r: Recipe; data: RecipeFields
         <span className="help">Наборы собираются в разделе «Стили». {compact ? "Отмечено как у сайта." : ""} Canvas: ничего не отмечено — все утверждённые стили.</span>
       </div>
       <div className="grid gap-3 lg:grid-cols-3">
-        <div className="space-y-1.5"><div className="text-[12px] text-muted">ИИ-наборы (шаблоны ИИ-пинов)</div>{setChips("aiSetIds", data.aiSets, r.sets.aiSetIds, "Наборов нет: соберите их в разделе «Стили».")}</div>
+        <div className="space-y-1.5"><div className="text-[12px] text-muted">ИИ-наборы (шаблоны ИИ-пинов)</div>{setChips("aiSetIds", data.aiSets, r.sets.aiSetIds, "Наборов нет: соберите их в разделе «Стили».")}<label className="flex items-center gap-1.5 text-[12px]"><input type="checkbox" name="aiSplit" defaultChecked={!!r.sets.aiSplit} className="h-3.5 w-3.5" /> делить ИИ-пины статьи поровну между выбранными наборами</label></div>
         <div className="space-y-1.5"><div className="text-[12px] text-muted">Canvas-наборы</div>{setChips("canvasSetIds", data.canvasSets, r.sets.canvasSetIds, "Canvas-наборов нет: соберите их в разделе «Стили» → Canvas.")}</div>
         <div className="space-y-1.5"><div className="text-[12px] text-muted">Pinora: ниша и типы</div>
           <PinoraPicker key={`${r.sets.pinoraNiche}|${r.sets.pinoraTypes.join(",")}`} niche={r.sets.pinoraNiche} types={r.sets.pinoraTypes} />

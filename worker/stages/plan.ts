@@ -61,6 +61,7 @@ export const plan: StageHandler = async (ctx) => {
         perPage: perPageAi,
         seed: rc.settings.seed,
         usedCounts,
+        splitSets: !!rc.recipe.sets.aiSplit,
       })
     : [];
   // Блоговые статьи — свой набор прогона (recipe.blog.ai), а не общий mix.ai.

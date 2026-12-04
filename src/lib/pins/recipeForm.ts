@@ -69,6 +69,7 @@ export function recipeFromForm(f: FormData, base: unknown, opts: RecipeFormOptio
       canvasStyleIds: has("setsPresent") ? f.getAll("canvasStyleIds").map(String) : r.sets.canvasStyleIds,
       pinoraTypes: has("setsPresent") ? f.getAll("pinoraTypes").map(String).filter((t) => allowedPinoraTypes(has("pinoraNiche") ? str(f, "pinoraNiche") : r.sets.pinoraNiche).includes(t)) : r.sets.pinoraTypes,
       canvasPhotoCounts: has("canvasPhotoCountsPresent") ? f.getAll("canvasPhotoCounts").map(Number).filter((n) => [1, 2, 3, 4, 6].includes(n)) : r.sets.canvasPhotoCounts,
+      aiSplit: has("setsPresent") ? f.get("aiSplit") === "on" : !!r.sets.aiSplit,
       pinoraNiche: has("pinoraNiche") ? (PINORA_NICHES.some((n) => n.id === str(f, "pinoraNiche")) ? str(f, "pinoraNiche") : "auto") : r.sets.pinoraNiche,
     },
     text: {

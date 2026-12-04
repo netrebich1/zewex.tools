@@ -32,6 +32,8 @@ export interface AiPlanInput {
   usedCounts?: Map<string, number>;
   /** «Семья» шаблона (подстили одного стиля): внутри страницы стараемся не брать два шаблона одной семьи. */
   familyOf?: (styleId: string) => string;
+  /** Делить пины страницы поровну между всеми наборами (по кругу), а не брать один набор на страницу. */
+  splitSets?: boolean;
 }
 
 export interface AiPlanRow {
@@ -60,6 +62,24 @@ export function planAiPins(input: AiPlanInput): AiPlanRow[] {
   const out: AiPlanRow[] = [];
 
   for (const page of input.pages) {
+    if (input.splitSets && sets.length > 1) {
+      const existing = Math.max(0, Math.floor(page.existingAiCount || 0));
+      const need = resolveAiQuota(page, input.perPage) - existing;
+      if (need <= 0) continue;
+      const topic = (page.topic || "").trim();
+      const have = (page.existingStyleIds ?? []).filter(Boolean);
+      // сдвиг по странице — при нечётной квоте лишний пин достаётся разным наборам
+      const shift = Math.floor(rng() * sets.length);
+      for (let i = 0; i < need; i++) {
+        const set = sets[(existing + i + shift) % sets.length];
+        const allowed = set.styleIds.filter((id) => !excluded.has(`${topic}|${id}`));
+        const [styleId] = picker.pick(allowed.length ? allowed : set.styleIds, 1, have, input.familyOf);
+        if (!styleId) continue;
+        have.push(styleId);
+        out.push({ pageId: page.id, styleId, setId: set.id, sortOrder: existing + i });
+      }
+      continue;
+    }
     const set = (page.setId ? setById.get(page.setId) : undefined) ?? pickSetForPage(sets, page, rng);
     if (!set) continue;
     const existing = Math.max(0, Math.floor(page.existingAiCount || 0));
