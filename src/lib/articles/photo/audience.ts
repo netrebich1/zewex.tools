@@ -95,10 +95,15 @@ export function ageRule(keyword: string, niche?: string | null): string {
     const face = nails ? " Reject close-up portraits where a child's face is the main subject." : "";
     if (isTweenTopic(keyword)) {
       const what = nails ? "Keep short, school-appropriate nails on a young hand. Reject long extensions (stiletto, coffin, long almond), adult" : "The main subject is a tween (about 9 to 13); a young teen who could be 13 is FINE. Reject adults, adult";
-      return `AGE (hard): this topic is for TWEENS (about 9 to 13). ${what} glamour styling and anything suggestive.${face}${sex} ${KIDS_AGE_WORDS_RULE}`;
+      const motif = nails ? " Kid-themed nail art (ABC, apples, pencils, cartoons) says nothing about age: judge the hand and nail length only." : "";
+      return `AGE (hard): this topic is for TWEENS (about 9 to 13). ${what} glamour styling and anything suggestive.${motif}${face}${sex} ${KIDS_AGE_WORDS_RULE}`;
     }
     const body = nails ? "small hands, short child-size nail beds and fingers" : "a child's face, height and proportions";
-    return `AGE (hard): this topic is for CHILDREN (toddler to tween). The main subject must clearly be a child: ${body}. Reject any photo whose main subject is an adult or an older teen, adult glamour styling, or anything suggestive.${face}${sex} ${KIDS_AGE_WORDS_RULE}`;
+    // Тест 07.12 «School Nails»: взрослые руки с «детскими» рисунками (ABC, яблоко, тетрадь) оценка помечала child.
+    const motifTrap = nails
+      ? " Judge age ONLY by the hand itself: hand and finger size relative to the nails, knuckles, skin, rings and bracelets. Kid-themed art (ABC, apples, crayons, pencils, notebook paper, cartoons, smiley faces) on the nails says NOTHING about age: most such photos are adult hands. Long, almond, oval or shaped extensions, a polished salon manicure on long nail beds, rings, adult jewelry or a bottle held by an adult hand mean ADULT. If unsure, mark adult."
+      : "";
+    return `AGE (hard): this topic is for CHILDREN (toddler to tween). The main subject must clearly be a child: ${body}. Reject any photo whose main subject is an adult or an older teen, adult glamour styling, or anything suggestive.${motifTrap}${face}${sex} ${KIDS_AGE_WORDS_RULE}`;
   }
   return isChildIntent(keyword, niche) ? "" : "AGE: this topic is for ADULTS. Reject any photo showing a baby, toddler, child or teen, or children's garments.";
 }
