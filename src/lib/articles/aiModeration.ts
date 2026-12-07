@@ -47,6 +47,8 @@ import { classifyArticlePhotos, completeVisual, judgementsOf, KEYWORD_VISUAL_SYS
 
 /** Модели mix3: дешёвая lite для проверки темы, flash — «мнение редактора» и споры (оригинал :13, :485). */
 export const AI_MOD_MODELS = { lite: "openrouter:google/gemini-2.5-flash-lite", flash: "openrouter:google/gemini-3-flash-preview" } as const;
+/** Замена при отказе Gemini по правилам контента (детские фото): те же роли, другой провайдер. */
+export const AI_MOD_SAFETY_FALLBACK = { lite: "openrouter:openai/gpt-6-luna", flash: "openrouter:openai/gpt-5.6-luna" } as const;
 /** Режим «Авто»: увереннее — применяем сразу, иначе людям (оригинал :16). */
 export const AUTO_CONFIDENCE = 75;
 /** Резерв для модели: ≤25 одобренных оценкой + ≤15 отклонённых без жёстких причин (оригинал :17). */
@@ -817,16 +819,19 @@ async function callModel(ctx: AiCtx, spent: { usd: number }, prompt: ModPrompt, 
   let lastErr = "";
   // Зависящее от статьи — первым текстом user, системное сообщение общее для всех статей (кэш провайдера).
   const user: ContentPart[] = prompt.lead ? [{ type: "text", text: prompt.lead }, ...parts] : parts;
+  // Gemini отказывает пачке детских фото целиком (PROHIBITED_CONTENT, 07.12 «Back to School Outfits»): повтор — на модели OpenAI.
+  let model: string = big ? AI_MOD_MODELS.flash : AI_MOD_MODELS.lite;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const r = await aiChat(ctx, { slot: SLOTS.vision, lane: "aimod", model: big ? AI_MOD_MODELS.flash : AI_MOD_MODELS.lite, system: prompt.system, user, json: true, temperature: 0.1, maxTokens: big ? 12000 : 3000, timeoutMs: big ? 150_000 : 60_000, cacheSystem: true });
+      const r = await aiChat(ctx, { slot: SLOTS.vision, lane: "aimod", model, system: prompt.system, user, json: true, temperature: 0.1, maxTokens: big ? 12000 : 3000, timeoutMs: big ? 150_000 : 60_000, cacheSystem: true });
       spent.usd += r.costUsd ?? 0;
       const out = (r.json ?? parseJsonLenient(r.text)) as Record<string, unknown> | null;
       if (!out || typeof out !== "object") { lastErr = `${pass}: ИИ вернул непонятный ответ`; continue; }
-      return { out, cost: r.costUsd ?? 0, model: r.model ?? (big ? AI_MOD_MODELS.flash : AI_MOD_MODELS.lite) };
+      return { out, cost: r.costUsd ?? 0, model: r.model ?? model };
     } catch (e) {
       if (e instanceof AiError && e.cls.kind === "fatal_run") throw new Error(`${pass}: ${e.message}`);
       lastErr = `${pass}: ${e instanceof Error ? e.message : String(e)}`;
+      if (e instanceof AiError && e.cls.code === "safety") { model = big ? AI_MOD_SAFETY_FALLBACK.flash : AI_MOD_SAFETY_FALLBACK.lite; continue; }
       if (attempt === 0) await sleep(2_000);
     }
   }
