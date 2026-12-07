@@ -40,7 +40,7 @@ import { resolveTrendBrief, trendBriefText } from "./photo/vision";
 import { absPath, publicUrl } from "./storage";
 import { loadArtSettings } from "./automation";
 import { addFromReserve, aiActor, approvePhotos, closeArticle, excludePhoto, markInsufficient, ModerationError, reorderPhotos, requestTopup, returnToReview, type AiActor } from "./moderation";
-import { CLAIM_TTL_MIN, MIN_PHOTOS, mergeSiteSettings, SLOTS, type ArticleFacts, type ArticleRecipeSnapshot } from "./types";
+import { CLAIM_TTL_MIN, MIN_PHOTOS, mergeSiteSettings, PHOTO_LOOPS, SLOTS, type ArticleFacts, type ArticleRecipeSnapshot } from "./types";
 import { classifyArticlePhotos, completeVisual, judgementsOf, KEYWORD_VISUAL_SYSTEM, KEYWORD_VISUAL_VERSION, keywordVisualRule, knownVisual, literalVisual, mergeDetailFlags, orderFinal, parseDetailFlags, parseDispute, parseKeywordVisual, pickAdds, removalsNeedConfirm, reserveZoomTargets, resolveDisputes, scoreOf, verdictFrom, type DetailFlags, type DisputeAnswer, type Judgements, type PickResult } from "./aiModerationRules";
 
 /* ───────────────────────── Константы (оригинал: ai-photo-moderate/index.ts:13-18, 248, 270) ───────────────────────── */
@@ -507,10 +507,68 @@ export function autoOpFor(res: { confidence: number | null; decision: string | n
 export async function autoApplyProposed(run: AiRunRecord, resultId: string): Promise<boolean> {
   const cas = await prisma.artAiModerationResult.updateMany({ where: { id: resultId, runId: run.id, status: "proposed" }, data: { status: "applying" } });
   if (!cas.count) return false;
-  const res = await prisma.artAiModerationResult.findUnique({ where: { id: resultId }, select: { confidence: true, decision: true } });
+  const res = await prisma.artAiModerationResult.findUnique({ where: { id: resultId }, select: { confidence: true, decision: true, articleId: true } });
   if (!res) return false;
-  await applyResult(resultId, autoOpFor(res), run.startedById ?? run.site.createdById);
+  const userId = run.startedById ?? run.site.createdById;
+  // Владелец 07.12: «мало фото» после проверки — ИИ сам добирает фото (один раз) и проверяет снова, а не отдаёт людям.
+  // «insufficient» применяем как «human»: снятые кадры исключаются, добавленные из резерва остаются — затем добор.
+  let op = autoOpFor(res);
+  const topupOk = await aiTopupAllowed(res.articleId);
+  if (op === "insufficient" && topupOk) op = "human";
+  const out = await applyResult(resultId, op, userId);
+  if (topupOk && out.status === "sent_to_human") await aiAutoTopup(res.articleId, resultId, userId).catch((e) => console.error("ai topup", res.articleId, e));
   return true;
+}
+
+/** Сколько раз ИИ-модерация сама отправляла статью в добор фото (cursor.aiTopups). */
+const AI_TOPUP_LIMIT = 1;
+
+async function aiTopupAllowed(articleId: string): Promise<boolean> {
+  const a = await prisma.article.findUnique({ where: { id: articleId }, select: { cursor: true, format: true } });
+  if (!a || a.format !== "REAL_PHOTO") return false;
+  return Number(((a.cursor ?? {}) as { aiTopups?: number }).aiTopups ?? 0) < AI_TOPUP_LIMIT;
+}
+
+/** Запросы добора поверх исчерпанных: для детских тем — с явным детским уточнением (school nails → kids / little girl). */
+export function aiTopupQueries(keyword: string, kids: boolean): string[] {
+  const kw = keyword.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!kw) return [];
+  if (!kids) return [`${kw} real photo`, `${kw} ideas`, `${kw} inspiration`];
+  const boy = /\bboys?\b/.test(kw);
+  const girl = /\bgirls?\b/.test(kw);
+  const base = kw.replace(/\b(?:kids?|children|child|toddlers?|boys?|girls?)\b/g, " ").replace(/\s+/g, " ").trim() || kw;
+  const out = [`${base} for kids`, `${base} kids real photo`];
+  if (!girl) out.push(`little boy ${base}`);
+  if (!boy) out.push(`little girl ${base}`);
+  return out;
+}
+
+/**
+ * Автодобор после ИИ-модерации: если после правок фото меньше минимума — новые запросы в очередь, ещё до 3 кругов добора,
+ * статья уходит в поиск (requestTopup) и вернётся на модерацию; решение ИИ помечается superseded, чтобы проверка прошла заново.
+ */
+async function aiAutoTopup(articleId: string, resultId: string, userId: string | null): Promise<void> {
+  const a = await prisma.article.findUnique({ where: { id: articleId }, select: { status: true, cursor: true, keyword: true, focusKeyword: true, photoCount: true, recipe: true } });
+  if (!a || a.status !== "PHOTO_REVIEW") return;
+  const active = await prisma.artPhoto.count({ where: { articleId, excluded: false } });
+  if (active >= Math.min(MIN_PHOTOS, Math.max(1, a.photoCount))) return;
+  type Cur = { topups?: number; aiTopups?: number; searchKeyword?: string; searchQueries?: { primary: string[]; secondary: string[] }; usedQueries?: string[] };
+  const cur = ((a.cursor ?? {}) as Record<string, unknown>) as Record<string, unknown> & Cur;
+  const recipe = (a.recipe ?? {}) as Partial<ArticleRecipeSnapshot>;
+  const kids = isKidsScope(nicheScope(recipe.nicheCode ?? null, recipe.subnicheCode ?? null));
+  const sq = cur.searchQueries ?? { primary: [], secondary: [] };
+  const have = new Set([...sq.primary, ...sq.secondary, ...(cur.usedQueries ?? [])].map((q) => q.trim().toLowerCase()));
+  const extra = aiTopupQueries(String(cur.searchKeyword || a.focusKeyword || a.keyword || ""), kids).filter((q) => !have.has(q));
+  const cursor = {
+    ...cur,
+    aiTopups: Number(cur.aiTopups ?? 0) + 1,
+    topups: Math.min(Number(cur.topups ?? 0), PHOTO_LOOPS.maxTopups - 3),
+    searchQueries: { primary: sq.primary, secondary: [...sq.secondary, ...extra] },
+  };
+  await prisma.article.update({ where: { id: articleId }, data: { cursor: cursor as object } });
+  await requestTopup(aiActor(userId), articleId, `ИИ-модерация: после проверки ${active} фото — автодобор`);
+  const r = await prisma.artAiModerationResult.findUnique({ where: { id: resultId }, select: { summary: true } });
+  await prisma.artAiModerationResult.update({ where: { id: resultId }, data: { status: "superseded", summary: `${String(r?.summary || "").slice(0, 600)} → автодобор фото, повторная проверка`.slice(0, 700) } });
 }
 
 /* ───────────────────────── Применение решения (оригинал resolve :646-702) ───────────────────────── */
