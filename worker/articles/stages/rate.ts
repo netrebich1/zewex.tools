@@ -42,7 +42,7 @@ import {
   type InteriorContract,
   type TopicContract,
 } from "@/lib/articles/photo/contracts";
-import { audienceRule, isChildIntent, isKidsScope } from "@/lib/articles/photo/audience";
+import { audienceRule, isChildIntent, isKidsScope, isTweenTopic } from "@/lib/articles/photo/audience";
 import { buildTopicRelevance } from "@/lib/articles/photo/relevance";
 import { VisionImageCache, imageContent, listFromJson, mustRethrow, resolveTrendBrief, trendBriefText, visionJson } from "@/lib/articles/photo/vision";
 import {
@@ -245,7 +245,8 @@ export const rate: ArtStageHandler = async (ctx) => {
   // оригинал: :297-298
   // 2026-12-07: детская подниша (kids-nails) — тема детская по профилю, даже если в ключе нет «kids» («school nails»).
   const adultTopic = !/interior|decor|home|garden/i.test(niche) && !isChildIntent(focusTopic, profileScope(profile));
-  const kidsOnly = isKidsScope(profileScope(profile));
+  // Подростковые ключи (middle school, tween, 9-10): руки 11–13 лет модель называет adult — жёсткий отказ только для младших.
+  const kidsOnly = isKidsScope(profileScope(profile)) && !isTweenTopic(`${article.keyword || ""} ${focusTopic}`);
   const rel = buildTopicRelevance(topic, niche, profile);
   const trendBrief = resolveTrendBrief(ctx.facts, niche, article.keyword || topic);
 

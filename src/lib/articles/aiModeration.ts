@@ -34,7 +34,7 @@ import { AiError } from "@/lib/pins/ai/errors";
 import { parseJsonLenient } from "@/lib/pins/ai/json";
 import { artSiteWhere, canAccessArtSite } from "./access";
 import { aiChat, articleCost, imagePart, type AiCtx, type ContentPart } from "./ai";
-import { ageRule, audienceRule, genderRule, isKidsScope, nicheScope } from "./photo/audience";
+import { ageRule, audienceRule, genderRule, isKidsScope, isTweenTopic, nicheScope } from "./photo/audience";
 import { NO_PEOPLE_RULE, noPeopleInFrame } from "./photo/contracts";
 import { resolveTrendBrief, trendBriefText } from "./photo/vision";
 import { absPath, publicUrl } from "./storage";
@@ -627,7 +627,9 @@ export function focusRules(keyword: string, niche?: string | null, motif?: strin
   const male = g.allow === "male";
   // 2026-12-07: детская подниша ногтей — детские руки, короткие ногти, безопасные для ребёнка материалы.
   if (isKidsScope(niche) && /nail|manicure|pedicure/.test(`${k} ${String(niche || "").toLowerCase()}`)) {
-    out.push(`SUBJECT = a CHILD'S NAILS. The nails must sit on a child's small hand (or feet for a toes topic) and be short, child-size and kid-friendly: regular or peel-off polish, nail stickers, simple painted art, short press-ons. FLAG adult or teen hands, long extensions (stiletto, coffin, long almond, extra-long acrylic), adult glamour or anything suggestive, and close-ups where the child's face is the main subject. Small loose rhinestones are fine only on an older child's short nails.`);
+    out.push(isTweenTopic(keyword)
+      ? `SUBJECT = a TWEEN'S NAILS (about 9 to 13). Short, school-appropriate nails on a young hand: polish, stickers, simple art, short press-ons. A slim young hand that could be a teen's is FINE. FLAG long extensions (stiletto, coffin, long almond, extra-long acrylic), adult glamour or anything suggestive, and close-ups where the child's face is the main subject.`
+      : `SUBJECT = a CHILD'S NAILS. The nails must sit on a child's small hand (or feet for a toes topic) and be short, child-size and kid-friendly: regular or peel-off polish, nail stickers, simple painted art, short press-ons. FLAG adult or teen hands, long extensions (stiletto, coffin, long almond, extra-long acrylic), adult glamour or anything suggestive, and close-ups where the child's face is the main subject. Small loose rhinestones are fine only on an older child's short nails.`);
   }
   // 2026-12-02: мужские стрижки, бороды и усы — тоже тема «волосы» (раньше beard / fade / taper сюда не попадали).
   const isBeard = /beard|mustache|moustache|goatee|stubble|sideburn/.test(k);

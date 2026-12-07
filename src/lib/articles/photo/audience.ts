@@ -62,10 +62,26 @@ export function isKidsScope(niche?: string | null): boolean {
   return KIDS_SCOPE.test(String(niche || ""));
 }
 
+/**
+ * Тема для подростков 9–13 (тест 07.12: «middle school nails» — 74 кадра оценены как adult, статья ушла в «Мало фото»).
+ * Руки 11–13 лет на фото не отличить от взрослых, поэтому «взрослые руки» здесь не жёсткий отказ.
+ */
+const TWEEN_WORDS = /\b(tweens?|middle school|junior high|preteens?|pre-teens?|9-10|10-12|11-12|12-13|9 10|10 12|grade [5-8]|[5-8]th grade)\b/i;
+export function isTweenTopic(keyword: string): boolean {
+  return TWEEN_WORDS.test(String(keyword || ""));
+}
+
+/** «school» в детском ключе — аудитория (для школы), а не мотив: школьные предметы в кадре не требуются. */
+const KIDS_AGE_WORDS_RULE =
+  "Age and audience words in the keyword (toddler, kids, girls, 9-10, tween, middle school, school, back to school) say WHO the nails are for, not a motif: never require a school, pencil, apple or classroom element in the design.";
+
 /** Возрастное правило для промтов оценки и модерации. */
 export function ageRule(keyword: string, niche?: string | null): string {
   if (isKidsScope(niche)) {
-    return "AGE (hard): this topic is for CHILDREN (toddler to tween). The main subject must clearly be a child: small hands, short child-size nail beds and fingers. Reject any photo whose main subject is an adult or an older teen, adult glamour styling, or anything suggestive. Reject close-up portraits where a child's face is the main subject.";
+    if (isTweenTopic(keyword)) {
+      return `AGE (hard): this topic is for TWEENS (about 9 to 13). Keep short, school-appropriate nails on a young hand. Reject long extensions (stiletto, coffin, long almond), adult glamour styling, anything suggestive, and close-up portraits where a child's face is the main subject. ${KIDS_AGE_WORDS_RULE}`;
+    }
+    return `AGE (hard): this topic is for CHILDREN (toddler to tween). The main subject must clearly be a child: small hands, short child-size nail beds and fingers. Reject any photo whose main subject is an adult or an older teen, adult glamour styling, or anything suggestive. Reject close-up portraits where a child's face is the main subject. ${KIDS_AGE_WORDS_RULE}`;
   }
   return isChildIntent(keyword, niche) ? "" : "AGE: this topic is for ADULTS. Reject any photo showing a baby, toddler, child or teen, or children's garments.";
 }
