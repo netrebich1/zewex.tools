@@ -7,7 +7,8 @@ import type { AttributeDict, NicheProfile } from "./profile";
 import { ageRule, audienceRule, genderRule, isChildIntent, nicheScope } from "./audience";
 
 /** Ниша профиля для правил аудитории: мужская подниша (gender "male") даёт «mens» — тема мужская без слова men в ключе. */
-export function profileScope(profile: Pick<NicheProfile, "niche_code" | "gender">): string {
+export function profileScope(profile: Pick<NicheProfile, "niche_code" | "gender" | "audience">): string {
+  if (profile.audience === "kids") return nicheScope(profile.niche_code, "kids-only"); // детская подниша (2026-12-07)
   return profile.gender === "male" ? nicheScope(profile.niche_code, "mens") : profile.niche_code;
 }
 

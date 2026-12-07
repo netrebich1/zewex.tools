@@ -68,7 +68,9 @@ export const assemble: ArtStageHandler = async (ctx) => {
   const isCopy = !!(ctx.cursor as Record<string, unknown>).copy;
   // Мужские подниши (mens-*): штампы заменяются кодом так же, как в мешапе (аудит мужских статей 2026-12-02: «reads as», «versatile»).
   const isMens = /\bmens\b/.test(String(recipe.subnicheCode || ""));
-  const pol = { usSpelling: usesUsSpelling(recipe.photoSearch?.language, recipe.photoSearch?.country), keepHeadingCase: isCopy, copy: isCopy || isMens };
+  // Детские подниши (kids-*, 2026-12-07): те же замены штампов + взрослые слова (sexy, date night) вон.
+  const isKids = /^kids-/.test(String(recipe.subnicheCode || ""));
+  const pol = { usSpelling: usesUsSpelling(recipe.photoSearch?.language, recipe.photoSearch?.country), keepHeadingCase: isCopy, copy: isCopy || isMens || isKids, kids: isKids };
   // Мешап: салонные реплики не чаще чем в половине секций и не подряд — кодом, писатель это правило не держит.
   const htmls = isCopy ? capArticlePhrases(trimSalonLines(active.map((s) => s.html || ""))) : active.map((s) => s.html || "");
 

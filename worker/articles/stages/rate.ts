@@ -42,7 +42,7 @@ import {
   type InteriorContract,
   type TopicContract,
 } from "@/lib/articles/photo/contracts";
-import { audienceRule, isChildIntent } from "@/lib/articles/photo/audience";
+import { audienceRule, isChildIntent, isKidsScope } from "@/lib/articles/photo/audience";
 import { buildTopicRelevance } from "@/lib/articles/photo/relevance";
 import { VisionImageCache, imageContent, listFromJson, mustRethrow, resolveTrendBrief, trendBriefText, visionJson } from "@/lib/articles/photo/vision";
 import {
@@ -243,7 +243,9 @@ export const rate: ArtStageHandler = async (ctx) => {
   // Интерьер и декор — без людей (2026-10-19): жёсткий отказ по полю person_visible / subject_age.
   const noPeople = noPeopleInFrame(niche, subniche, article.focusKeyword || article.keyword || topic);
   // оригинал: :297-298
-  const adultTopic = !/interior|decor|home|garden/i.test(niche) && !isChildIntent(focusTopic, niche);
+  // 2026-12-07: детская подниша (kids-nails) — тема детская по профилю, даже если в ключе нет «kids» («school nails»).
+  const adultTopic = !/interior|decor|home|garden/i.test(niche) && !isChildIntent(focusTopic, profileScope(profile));
+  const kidsOnly = isKidsScope(profileScope(profile));
   const rel = buildTopicRelevance(topic, niche, profile);
   const trendBrief = resolveTrendBrief(ctx.facts, niche, article.keyword || topic);
 
@@ -451,6 +453,7 @@ export const rate: ArtStageHandler = async (ctx) => {
         requirementsCount: rel.requirements.length,
         audienceCode: audience?.code ?? null,
         adultTopic,
+        kidsOnly,
         factKeys: FACT_KEYS,
         rescue: rescueActive,
         noPeople,

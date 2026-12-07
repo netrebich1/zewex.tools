@@ -135,6 +135,14 @@ const KEYWORD_RULE =
  */
 export function nicheRules(nicheCode: string, keyword: string): string {
   const n = String(nicheCode || "").toLowerCase();
+  // Детская подниша ногтей (kids-nails, 2026-12-07): читатель — родитель, вместо «Ask your tech for» — «You'll need:».
+  if (/\bkids-/.test(n) && /nail|manicure|pedicure/.test(n)) {
+    return (
+      `KIDS NAILS: the reader is a parent doing a child's nails at home. EVERY section has one line that starts "You'll need:" with 2-6 kid-safe supplies or steps from the facts (water-based or peel-off kids polish, nail stickers, a dotting tool, a quick-dry top coat). ` +
+      `Keep nails short and rounded. Never recommend gel, UV lamps, acrylic extensions or nail glue for young children; for a gel or acrylic photo, give the kid-safe home version (peel-off polish, short press-ons with adhesive tabs). ` +
+      `Small rhinestones and stickers are a choking hazard for toddlers: say so when the facts show them. Never describe the child's body, face or looks; no adult words (sexy, flirty, date night).\n`
+    );
+  }
   if (/nail|manicure|pedicure/.test(n)) {
     return (
       `NAIL ACCURACY: never explain why a shade suits a skin tone or undertone unless the photo facts say so; never "flatters every skin tone". ` +
@@ -834,7 +842,7 @@ export async function fixSectionsForQuality(ctx: ArtStageCtx, items: QualityFixI
       `Open with a natural sentence about what makes this idea appealing or how to use it, never with a list or a run of photo attributes ` +
       `(colour, shape, finish, length…) separated by commas. Use only the photo facts below; no new facts, no first-person experience. ` +
       `${target}-${target + 40} words, HTML with <p>, <ul>, <li> only, American English, no em dashes or en dashes, no emphasis tags. ` +
-      `Keep required lines such as "Ask your tech for:", "Ask your colorist for:" or "To recreate it, look for" if they were there. ` +
+      `Keep required lines such as "Ask your tech for:", "Ask your colorist for:", "You'll need:" or "To recreate it, look for" if they were there. ` +
       `${BANNED_PROMPT_LINE}\nReturn ONLY JSON: {"html": "<p>...</p>"}`;
     const user = `SECTION HEADING: ${sec.heading}\nPHOTO FACTS (the only visual facts allowed): ${facts || "none"}\n${before.trim() ? `\nSECTION HTML:\n${before}` : ""}`;
     try {
@@ -889,12 +897,12 @@ async function rewriteSection(env: WriterEnv, sec: ArtSection, issues: string[],
   const words = countWordsFromHtml(before);
   await ctx.tick(`Перепись секции ${sec.position}: штампы`);
   const system =
-    `You are a copy editor for a US ${/\bmens\b/.test(String(ctx.recipe.subnicheCode || "")) ? "men's" : "women's"} lifestyle blog. Rewrite ONE article section so it keeps every useful fact ` +
+    `You are a copy editor for a US ${/\bmens\b/.test(String(ctx.recipe.subnicheCode || "")) ? "men's" : /^kids-/.test(String(ctx.recipe.subnicheCode || "")) ? "parenting and kids'" : "women's"} lifestyle blog. Rewrite ONE article section so it keeps every useful fact ` +
     `and its structure (<p>, <ul>, <li> only) but drops the listed phrases. Replace a first-person claim of wearing, testing, ` +
     `booking or compliments with a plain statement or general knowledge ("this finish typically lasts two to three weeks"). ` +
     `Replace a cliché with a concrete, specific sentence. Keep the length within 10% (${words} words now). ` +
     `American English, second person or plain statements, no em dashes or en dashes, no emphasis tags, no new facts ` +
-    `beyond the photo facts. Keep required lines such as "Ask your tech for:", "Ask your colorist for:" or "To recreate it, look for" ` +
+    `beyond the photo facts. Keep required lines such as "Ask your tech for:", "Ask your colorist for:", "You'll need:" or "To recreate it, look for" ` +
     `with their punctuation. ${BANNED_PROMPT_LINE}\nReturn ONLY JSON: {"html": "<p>...</p>"}`;
   // Обороты — в исходном виде, со знаками; потеря пунктуации — отдельной инструкцией.
   const phrases = issues.filter((x) => x !== NO_COMMAS_ISSUE).map((x) => `"${env.overusedShown.get(x) ?? surfaceForm([before], x)}"`);

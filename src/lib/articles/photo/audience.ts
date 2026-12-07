@@ -53,8 +53,20 @@ export function isChildIntent(keyword: string, niche?: string | null): boolean {
   return CHILD_WORDS.test(normalizeAmbiguous(`${keyword || ""} ${niche || ""}`));
 }
 
+/**
+ * Детская подниша (2026-12-07): в нише-скоупе стоит «kids-…» (kids-nails, маркер kids-only из profileScope).
+ * Тогда тема детская даже без детского слова в ключе («school nails»), и взрослые в кадре — отказ.
+ */
+const KIDS_SCOPE = /\bkids-[a-z]+\b/i;
+export function isKidsScope(niche?: string | null): boolean {
+  return KIDS_SCOPE.test(String(niche || ""));
+}
+
 /** Возрастное правило для промтов оценки и модерации. */
 export function ageRule(keyword: string, niche?: string | null): string {
+  if (isKidsScope(niche)) {
+    return "AGE (hard): this topic is for CHILDREN (toddler to tween). The main subject must clearly be a child: small hands, short child-size nail beds and fingers. Reject any photo whose main subject is an adult or an older teen, adult glamour styling, or anything suggestive. Reject close-up portraits where a child's face is the main subject.";
+  }
   return isChildIntent(keyword, niche) ? "" : "AGE: this topic is for ADULTS. Reject any photo showing a baby, toddler, child or teen, or children's garments.";
 }
 

@@ -287,7 +287,7 @@ export function normalizeCelebrity(v: unknown): string {
 
 export function judgeRatingItem(
   item: Record<string, unknown>,
-  opts: { scoreThreshold: number; requirementsCount: number; audienceCode: string | null; adultTopic: boolean; factKeys: string[]; rescue?: boolean; noPeople?: boolean },
+  opts: { scoreThreshold: number; requirementsCount: number; audienceCode: string | null; adultTopic: boolean; kidsOnly?: boolean; factKeys: string[]; rescue?: boolean; noPeople?: boolean },
 ): RatingJudgement {
   const score = Math.max(0, Math.min(10, Number(item.score) || 0));
   const checklistOk = opts.requirementsCount
@@ -321,11 +321,13 @@ export function judgeRatingItem(
   const subjectAge = String(item.subject_age || "").toLowerCase();
   const celebrity = normalizeCelebrity(item.celebrity);
   const childInAdultTopic = opts.adultTopic && subjectAge === "child";
+  // Детская подниша (2026-12-07): взрослые руки в детской теме — отказ (класс «audience»).
+  const adultInKidsTopic = !!opts.kidsOnly && subjectAge === "adult";
   // Интерьер и декор: человек в кадре — по полю person_visible или по subject_age (adult/child = человек есть).
   const personVisible = item.person_visible === true || String(item.person_visible).toLowerCase() === "true" || subjectAge === "adult" || subjectAge === "child";
   const peopleInFrame = !!opts.noPeople && personVisible;
 
-  const verdict: "keep" | "reject" = requestedKeep && hasVisualEvidence && !lowVirality && !dated && !catalogue && !clearlySynthetic && !childInAdultTopic && !peopleInFrame ? "keep" : "reject";
+  const verdict: "keep" | "reject" = requestedKeep && hasVisualEvidence && !lowVirality && !dated && !catalogue && !clearlySynthetic && !childInAdultTopic && !adultInKidsTopic && !peopleInFrame ? "keep" : "reject";
   const miss = String(item.topic_miss || "").trim();
   const modelReason = String(item.reason || "").trim();
 
@@ -360,6 +362,9 @@ export function judgeRatingItem(
     // В оригинале отдельной причины нет (попадало item.reason) — добавлена, чтобы класс был виден модератору.
     rejectClass = "child";
     reason = `ребёнок в кадре при взрослой теме${modelReason ? `: ${modelReason}` : ""}`;
+  } else if (adultInKidsTopic) {
+    rejectClass = "audience";
+    reason = `взрослые руки при детской теме${modelReason ? `: ${modelReason}` : ""}`;
   } else if (verdict === "reject") {
     rejectClass = modelKeep && score < opts.scoreThreshold ? "below_threshold" : "model_reject";
     reason = modelReason || (rejectClass === "below_threshold" ? `балл ${score} ниже порога ${opts.scoreThreshold}` : "отклонено моделью");

@@ -23,6 +23,18 @@ export const PHOTO_FACT_DESCRIPTIONS: Record<string, Record<string, string>> = {
     occasion: "season / event the design reads as, only if visible in the design itself",
     standout: "the single detail a reader notices first",
   },
+  // Детская подниша ногтей (2026-12-07): чем сделано (детский лак, наклейки, press-on) и можно ли повторить дома.
+  "kids-nails": {
+    colors: "main shade + accent shades + any gradient/ombre direction",
+    shape_length: "nail shape and length on a child's hand (e.g. \"short round\")",
+    finish: "glossy / matte / shimmer / glitter density",
+    decor: "placement of art — stickers, dots, stripes, hearts, characters, rhinestones, and on WHICH nails it sits",
+    medium: "what the design is made with, only if visible: regular polish, peel-off kids polish, nail stickers or wraps, press-on nails, gel",
+    difficulty: "\"easy at home\" | \"takes a steady hand\" | \"salon\" + why in a few words",
+    framing: "what the shot shows — one small hand, both hands, close macro, toes",
+    occasion: "season / event the design reads as (school, birthday, holiday), only if visible in the design itself",
+    standout: "the single detail a reader notices first",
+  },
   hair: {
     cut: "haircut family and shape (pixie, bob, lob, layers, shag…)",
     length: "where the hair ends (ear, chin, collarbone, shoulder, mid-back)",

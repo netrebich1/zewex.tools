@@ -625,13 +625,16 @@ const FALLBACK: Record<string, TrendBrief> = {
   "mens-hair": { window: "", in: ["low and mid taper fades", "textured crops and fringes", "natural curls and waves on top", "short boxed and well-lined beards"], out: ["spiky gelled tops", "frosted tips", "extreme hard-part razor lines", "chin-strap beards"], photo_style_out: ["harsh flash", "low-res selfie", "barbershop mirror clutter"] },
   "mens-beard": { window: "", in: ["short boxed beards with crisp cheek and neck lines", "full beards kept shorter on the sides", "mustaches with natural or lightly waxed ends", "gray and salt-and-pepper beards worn without dye"], out: ["pencil-thin chin straps", "razor-drawn beard designs", "unkempt neckline", "over-dyed flat black beards"], photo_style_out: ["harsh flash", "low-res selfie", "heavy beauty filters"] },
   "mens-outfits": { window: "", in: ["relaxed straight and pleated trousers", "quiet-luxury knitwear", "overshirts and chore jackets", "loafers and clean sneakers"], out: ["skinny jeans with distressing", "graphic-print tees under blazers", "pointed square-toe shoes", "tight cropped suits"], photo_style_out: ["mirror selfie with flash", "dated Instagram filters"] },
+  // детская подниша ногтей (2026-12-07)
+  "kids-nails": { window: "", in: ["short rounded nails in bright playful colours", "nail stickers and simple dot or heart art", "pastel and rainbow accent nails", "seasonal and character motifs", "glitter top coat on short nails"], out: ["long acrylic or stiletto shapes on kids", "adult glam rhinestone overload", "dark vampy shades"], photo_style_out: ["harsh flash", "blurry phone shots", "cluttered salon counter"] },
 };
 
 export function fallbackTrendBrief(niche: string | null | undefined, keyword: string): TrendBrief | null {
   const n = String(niche || "").toLowerCase();
   const beard = /\b(beards?|bearded|mustaches?|moustaches?|goatees?|stubble|facial hair)\b/i.test(keyword);
   const mens = /\bmens\b/.test(n) ? (/hair/.test(n) ? (beard ? "mens-beard" : "mens-hair") :/outfit|fashion|cloth/.test(n) ? "mens-outfits" : "") : "";
-  const key = mens ? mens : /nail/.test(n) ? "nails" : /hair/.test(n) ? "hair" : /outfit|fashion|cloth/.test(n) ? "outfits"
+  const kids = /\bkids-/.test(n) && /nail/.test(n) ? "kids-nails" : "";
+  const key = mens ? mens : kids ? kids : /nail/.test(n) ? "nails" : /hair/.test(n) ? "hair" : /outfit|fashion|cloth/.test(n) ? "outfits"
     : /interior|decor|home|outdoor/.test(n) ? "interior" : /makeup/.test(n) ? "makeup" : /tattoo/.test(n) ? "tattoo" : "";
   const b = FALLBACK[key];
   return b ? { ...b, window: trendWindow(keyword) } : null;

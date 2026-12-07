@@ -45,6 +45,11 @@ export interface NicheProfile {
    * по умолчанию женщины. "male" — тема мужская, даже если в ключе нет слова men («fade haircut», «mustache styles»).
    */
   gender?: "male";
+  /**
+   * Возраст аудитории подниши (2026-12-07, kids-nails). "kids" — тема детская даже без слова kids в ключе
+   * («school nails», «middle school nails»): в кадре только детские руки, взрослые кадры — отказ.
+   */
+  audience?: "kids";
   attributes: NicheAttribute[];
   /** словари признаков для чек-листа релевантности */
   required_visuals: AttributeDict[];
@@ -500,6 +505,29 @@ const MAKEUP: NicheProfile = {
   },
 };
 
+// ── ДЕТСКИЕ НОГТИ (подниша kids-nails, 2026-12-07): niche_code "nails", словари под детские руки ──
+const KIDS_NAILS: NicheProfile = {
+  ...NAILS,
+  label: "Детские ногти",
+  audience: "kids",
+  attributes: [
+    ...NAILS.attributes
+      .filter((a) => a.key !== "keyword_age" && a.key !== "keyword_skin_tone")
+      .map((a) =>
+        a.key === "keyword_nail_shape" ? { ...a, values: ["round", "oval", "square", "squoval", "almond", "none"] }
+        : a.key === "keyword_nail_length" ? { ...a, values: ["short", "micro", "medium", "none"] }
+        : a.key === "keyword_nail_technique" ? { ...a, values: ["regular polish", "peel-off polish", "nail stickers", "press-on", "gel", "acrylic", "none"] }
+        : a),
+    { key: "keyword_age", label: "age group", values: ["toddler", "kids", "tween", "none"] },
+  ],
+  search_templates: {
+    primary: ["{keyword}"],
+    topup: ["{keyword} little hands", "{keyword} easy design", "{keyword} close up"],
+    negative: ["stiletto", "long coffin acrylic", "salon price list"],
+  },
+  fact_block: { ...NAILS.fact_block, note: "форма и длина ногтей и чем сделан дизайн (лак, наклейки, press-on) обязательны в тексте секции", photo_facts: PHOTO_FACT_DESCRIPTIONS["kids-nails"] },
+};
+
 // ── МУЖСКИЕ ВОЛОСЫ И БОРОДА (подниша mens-hair, 2026-12-02) ──
 // niche_code остаётся "hair": вся логика ниши волос (замки семейства стрижки, факты, мета) работает как у женской.
 const MENS_FADE_DICT: AttributeDict = {
@@ -620,6 +648,7 @@ const MENS_OUTFITS: NicheProfile = {
 export const DEFAULT_NICHE_PROFILES: Record<string, NicheProfile> = {
   "mens-hair": MENS_HAIR,
   "mens-outfits": MENS_OUTFITS,
+  "kids-nails": KIDS_NAILS,
   nails: NAILS,
   manicure: { ...NAILS, niche_code: "manicure", label: "Маникюр" },
   pedicure: { ...NAILS, niche_code: "pedicure", label: "Педикюр" },
@@ -662,6 +691,7 @@ function mergeProfile(base: NicheProfile, row: { label?: string | null; profile?
   return {
     niche_code: base.niche_code,
     ...(base.gender ? { gender: base.gender } : {}),
+    ...(base.audience ? { audience: base.audience } : {}),
     label: row.label || base.label,
     attributes: pick("attributes", p.attributes),
     required_visuals: pick("required_visuals", p.required_visuals),

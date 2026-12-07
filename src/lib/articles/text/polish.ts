@@ -177,7 +177,7 @@ export function mapTextNodes(html: string, fn: (t: string) => string): string {
     .join("");
 }
 
-export type PolishOpts = { usSpelling?: boolean; /** Не дотягивать заголовок до Title Case (мешап-статьи Article Copy пишут H2 в sentence case). */ keepHeadingCase?: boolean; /** Мешап Article Copy: заменять штампы, которые писатель не убирает по промпту (аудит v2 07.11). */ copy?: boolean };
+export type PolishOpts = { usSpelling?: boolean; /** Детские подниши kids-*: заменять взрослые слова (sexy, date night). */ kids?: boolean; /** Не дотягивать заголовок до Title Case (мешап-статьи Article Copy пишут H2 в sentence case). */ keepHeadingCase?: boolean; /** Мешап Article Copy: заменять штампы, которые писатель не убирает по промпту (аудит v2 07.11). */ copy?: boolean };
 
 /**
  * Штампы мешапа, которые deepseek-v4-flash оставляет вопреки промпту (судья v1 и v2: polished, sophisticated, reads as,
@@ -214,6 +214,24 @@ const COPY_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\bseamless\b/gi, "smooth"],
   [/\bsun-kissed\b/gi, "lighter"],
 ];
+/**
+ * Детские подниши (kids-*, 2026-12-07): взрослые и двусмысленные слова в тексте про детские ногти не нужны
+ * ни при каком раскладе — заменяем кодом, если писатель их всё же вставил.
+ */
+const ADULT_WORDS: Array<[RegExp, string]> = [
+  [/\b(?:sexy|sultry|seductive|sensual|steamy|provocative)\b/gi, "fun"],
+  [/\bflirty\b/gi, "playful"],
+  [/\b(?:baddie|bombshell|vixen|siren)\b/gi, "standout"],
+  [/\b(?:date|wine)[- ]night\b/gi, "family night"],
+  [/\b(?:boardroom|office)[- ]ready\b/gi, "school-ready"],
+  [/\b(?:cocktail party|happy hour|bachelorette party|bachelorette)\b/gi, "party"],
+];
+export function replaceAdultWords(text: string): string {
+  let s = text;
+  for (const [re, to] of ADULT_WORDS) s = s.replace(re, (m) => keepCase(m, to));
+  return s;
+}
+
 /** Заменить штампы мешапа в одном текстовом фрагменте. */
 export function replaceCopyCliches(text: string): string {
   let s = text;
@@ -301,6 +319,7 @@ export function polishHtml(html: unknown, opts: PolishOpts = {}): string {
     x = x.replace(/([a-z\)])([.!?])([A-Z][a-z])/g, "$1$2 $3");
     if (opts.usSpelling) x = toUsSpellingText(x);
     if (opts.copy) x = replaceCopyCliches(x);
+    if (opts.kids) x = replaceAdultWords(x);
     return x.replace(/ +([,.!?;:])/g, "$1");
   });
   // Запятая у края абзаца (после замены тире): в начале — вон, в конце — точка.
@@ -314,6 +333,7 @@ export function polishHeading(heading: unknown, opts: PolishOpts = {}): string {
   let s = fixDashesHeading(String(heading ?? ""));
   if (opts.usSpelling) s = toUsSpellingText(s);
   if (opts.copy) s = sentenceCaseHeading(replaceCopyCliches(s));
+  if (opts.kids) s = replaceAdultWords(s);
   return opts.keepHeadingCase ? s : titleCaseHeading(s);
 }
 
