@@ -370,7 +370,7 @@ export function buildFashionContract(keyword: string, attrs?: Record<string, unk
   const matched = FASHION_PIECES.find(([, pattern]) => pattern.test(source));
   const hero = attrHero || matched?.[0] || "";
   const mode: OutfitMode = attrMode === "piece" || attrMode === "look" ? attrMode : hero ? "piece" : "look";
-  const explicitChildAudience = isChildIntent(source);
+  const explicitChildAudience = isChildIntent(source, scope); // scope: детская подниша (kids-outfits) — тема детская без слова kids
   // 2026-12-02: мужская тема («mens casual outfits» или подниша mens-outfits) — «adult men»; раньше всегда «adult women».
   const adults = genderRule(source, scope).allow === "male" ? "adult men" : "adult women";
   const audienceBase = clean(a.keyword_age) || clean(a.keyword_body_type) || (explicitChildAudience ? "children" : adults);

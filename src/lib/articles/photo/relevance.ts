@@ -73,6 +73,11 @@ function tokenize(text: string): string[] {
     .filter((t) => t.length >= 3 && !STOPWORDS.has(t));
 }
 
+const KIDS_AUDIENCE_WORDS =
+  "kid kids kiddie child children childrens toddler toddlers baby babies infant little girl girls boy boys son sons daughter " +
+  "tween tweens teen teens preteen preteens middle elementary junior high school back year years yr old olds grade " +
+  "1 2 3 4 5 6 7 8 9 10 11 12 13 first second third fourth fifth sixth seventh eighth";
+
 /**
  * Строим правила релевантности из ключевого слова статьи (оригинал: photoRelevance.ts:82-208).
  */
@@ -82,6 +87,9 @@ export function buildTopicRelevance(keyword: string, niche?: string | null, prof
   const ATTRIBUTE_DICTS = prof.required_visuals || [];
   const tokens = Array.from(new Set(tokenize(keyword)));
   const nicheTokens = new Set(tokenize(`${niche || ""} nails nail hair interior outfit outfits room tattoo makeup`));
+  // Детские подниши (2026-12-07, тест school nails: 43 отказа «нет школьного элемента»): слова возраста и аудитории
+  // говорят, ДЛЯ КОГО тема, а не что должно быть на фото.
+  if (prof.audience === "kids") for (const w of tokenize(KIDS_AUDIENCE_WORDS)) nicheTokens.add(w);
   const audience = audienceRule(keyword, niche);
   const audienceWords = new Set(audience ? audience.tokens : []);
   const hasTopicToken = (t: string) => tokens.includes(t) && !audienceWords.has(t);

@@ -233,6 +233,8 @@ export const BLOCKED_ROOTS = new Set<string>([
   "sewmamasew.com",
   // ИИ-генераторы аватаров, примерочные и сайты с ИИ-картинками стрижек (аудит мужских статей 2026-12-02)
   "aragon.ai", "haircutai.app", "tryon.my", "tapertrends.com", "hairstyleai.com", "hairstyleai.app",
+  // генераторы картинок (тест детских ногтей 2026-12-07: кадр с craiyon.com попал в статью)
+  "craiyon.com", "lexica.art", "playgroundai.com", "nightcafe.studio", "openart.ai", "civitai.com",
 ]);
 
 /** Корень домена похож на ИИ-сервис: зона .ai или «…ai.app», «tryon», «haircutai» в имени. */

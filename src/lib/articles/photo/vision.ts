@@ -627,13 +627,15 @@ const FALLBACK: Record<string, TrendBrief> = {
   "mens-outfits": { window: "", in: ["relaxed straight and pleated trousers", "quiet-luxury knitwear", "overshirts and chore jackets", "loafers and clean sneakers"], out: ["skinny jeans with distressing", "graphic-print tees under blazers", "pointed square-toe shoes", "tight cropped suits"], photo_style_out: ["mirror selfie with flash", "dated Instagram filters"] },
   // детская подниша ногтей (2026-12-07)
   "kids-nails": { window: "", in: ["short rounded nails in bright playful colours", "nail stickers and simple dot or heart art", "pastel and rainbow accent nails", "seasonal and character motifs", "glitter top coat on short nails"], out: ["long acrylic or stiletto shapes on kids", "adult glam rhinestone overload", "dark vampy shades"], photo_style_out: ["harsh flash", "blurry phone shots", "cluttered salon counter"] },
+  "kids-hair": { window: "", in: ["bubble ponytails and space buns", "two Dutch or French braids", "half-up styles with bows or claw clips", "natural curls, puffs and twists", "easy chin-length bobs"], out: ["tight slicked-back styles on toddlers", "adult salon updos and heavy curling", "dyed or bleached hair on kids"], photo_style_out: ["harsh flash", "blurry phone shots", "salon mirror clutter"] },
+  "kids-outfits": { window: "", in: ["relaxed pull-on pants and wide-leg jeans", "matching knit sets", "layered cardigans and quilted vests", "clean sneakers and mary janes", "playful prints in soft colours"], out: ["mini adult glam looks", "tight skinny jeans on toddlers", "logo-heavy sets"], photo_style_out: ["catalogue flat lay", "harsh flash", "cluttered bedroom background"] },
 };
 
 export function fallbackTrendBrief(niche: string | null | undefined, keyword: string): TrendBrief | null {
   const n = String(niche || "").toLowerCase();
   const beard = /\b(beards?|bearded|mustaches?|moustaches?|goatees?|stubble|facial hair)\b/i.test(keyword);
   const mens = /\bmens\b/.test(n) ? (/hair/.test(n) ? (beard ? "mens-beard" : "mens-hair") :/outfit|fashion|cloth/.test(n) ? "mens-outfits" : "") : "";
-  const kids = /\bkids-/.test(n) && /nail/.test(n) ? "kids-nails" : "";
+  const kids = !/\bkids-/.test(n) ? "" : /nail/.test(n) ? "kids-nails" : /hair/.test(n) ? "kids-hair" : /outfit|fashion|cloth/.test(n) ? "kids-outfits" : "";
   const key = mens ? mens : kids ? kids : /nail/.test(n) ? "nails" : /hair/.test(n) ? "hair" : /outfit|fashion|cloth/.test(n) ? "outfits"
     : /interior|decor|home|outdoor/.test(n) ? "interior" : /makeup/.test(n) ? "makeup" : /tattoo/.test(n) ? "tattoo" : "";
   const b = FALLBACK[key];

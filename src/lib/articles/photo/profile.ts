@@ -528,6 +528,61 @@ const KIDS_NAILS: NicheProfile = {
   fact_block: { ...NAILS.fact_block, note: "форма и длина ногтей и чем сделан дизайн (лак, наклейки, press-on) обязательны в тексте секции", photo_facts: PHOTO_FACT_DESCRIPTIONS["kids-nails"] },
 };
 
+const KIDS_AGE_ATTR: NicheAttribute = { key: "keyword_age", label: "age group", values: ["baby", "toddler", "kids", "tween", "none"] };
+const KIDS_SEX_ATTR: NicheAttribute = { key: "keyword_kid_gender", label: "boy or girl", values: ["boy", "girl", "none"] };
+
+// ── ДЕТСКИЕ ПРИЧЁСКИ (подниша kids-hair, 2026-12-07): niche_code "hair", без окрашивания, с плетением и аксессуарами ──
+const KIDS_HAIR: NicheProfile = {
+  ...HAIR,
+  label: "Детские причёски",
+  audience: "kids",
+  attributes: [
+    ...HAIR.attributes.filter((a) => !["keyword_age", "keyword_hair_color_technique", "keyword_face_shape"].includes(a.key)),
+    KIDS_AGE_ATTR,
+    KIDS_SEX_ATTR,
+  ],
+  required_visuals: HAIR.required_visuals.filter((v) => v.label !== "technique"),
+  diversity_axes: [
+    { key: "styling", weight: 2.6, values: {
+      braid: ["braid", "braids", "plait", "french braid", "dutch braid", "cornrow", "box braids"], ponytail: ["ponytail", "pony", "pigtails", "bubble"],
+      bun: ["bun", "space buns", "topknot", "updo"], half: ["half up", "half-up"], down: ["worn down", "loose"], cut: ["haircut", "fade", "crew cut", "bowl", "bob"],
+    } },
+    { key: "texture", weight: 2.2, values: { straight: ["straight", "sleek"], wavy: ["wavy", "waves"], curly: ["curly", "curls", "ringlets"], coily: ["coily", "afro", "kinky", "puffs"] } },
+    { key: "length", weight: 2, values: { short: ["short", "bob", "crop", "buzz"], medium: ["medium", "shoulder"], long: ["long"] } },
+    { key: "accessory", weight: 1.4, values: { bow: ["bow", "bows"], clip: ["clip", "clips", "barrette"], band: ["headband", "scrunchie", "elastic"], none: ["no accessories"] } },
+  ],
+  search_templates: {
+    primary: ["{keyword}"],
+    topup: ["{keyword} for kids", "{keyword} kids hairstyle", "{keyword} back view"],
+    negative: ["wig for sale", "hair extension bundles", "bridal", "salon price list"],
+  },
+  concept_fields: ["cut", "length", "texture", "styling", "accessories", "who_it_suits", "how_long_it_takes", "occasion"],
+  fact_block: {
+    fields: ["cut", "length", "texture", "styling", "accessories"],
+    note: "как уложены волосы (косы, хвосты, пучки, стрижка) и длина обязательны в тексте секции",
+    subject_label: "the child's hairstyle — cut, length and styling",
+    photo_facts: PHOTO_FACT_DESCRIPTIONS["kids-hair"],
+  },
+};
+
+// ── ДЕТСКАЯ ОДЕЖДА (подниша kids-outfits, 2026-12-07): niche_code "outfits", контракт образа тот же, аудитория — дети ──
+const KIDS_OUTFITS: NicheProfile = {
+  ...OUTFITS,
+  label: "Детская одежда",
+  audience: "kids",
+  attributes: [
+    ...OUTFITS.attributes.filter((a) => !["keyword_age", "keyword_body_type"].includes(a.key)),
+    KIDS_AGE_ATTR,
+    KIDS_SEX_ATTR,
+  ],
+  search_templates: {
+    primary: ["{keyword}"],
+    topup: ["{keyword} for kids", "{keyword} kids outfit", "{keyword} children"],
+    negative: ["product listing", "shop now", "flat lay", "adult"],
+  },
+  fact_block: { ...OUTFITS.fact_block, photo_facts: PHOTO_FACT_DESCRIPTIONS["kids-outfits"] },
+};
+
 // ── МУЖСКИЕ ВОЛОСЫ И БОРОДА (подниша mens-hair, 2026-12-02) ──
 // niche_code остаётся "hair": вся логика ниши волос (замки семейства стрижки, факты, мета) работает как у женской.
 const MENS_FADE_DICT: AttributeDict = {
@@ -649,6 +704,8 @@ export const DEFAULT_NICHE_PROFILES: Record<string, NicheProfile> = {
   "mens-hair": MENS_HAIR,
   "mens-outfits": MENS_OUTFITS,
   "kids-nails": KIDS_NAILS,
+  "kids-hair": KIDS_HAIR,
+  "kids-outfits": KIDS_OUTFITS,
   nails: NAILS,
   manicure: { ...NAILS, niche_code: "manicure", label: "Маникюр" },
   pedicure: { ...NAILS, niche_code: "pedicure", label: "Педикюр" },

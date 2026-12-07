@@ -143,6 +143,20 @@ export function nicheRules(nicheCode: string, keyword: string): string {
       `Small rhinestones and stickers are a choking hazard for toddlers: say so when the facts show them. Never describe the child's body, face or looks; no adult words (sexy, flirty, date night).\n`
     );
   }
+  // Детские причёски (kids-hair) и одежда (kids-outfits), 2026-12-07.
+  if (/\bkids-/.test(n) && n.includes("hair")) {
+    return (
+      `KIDS HAIR: the reader is a parent doing a child's hair. EVERY section has one line that starts "You'll need:" with 2-6 tools or steps from the facts (detangling spray, soft elastics, a rat-tail comb), or for a haircut what to ask the kids' stylist for. ` +
+      `Copy length, bangs and styling exactly as the facts state. Gentle tension only: never tight braids or slicked high ponytails on a toddler; no bleach, dye, perms, relaxers or hot tools for children; small clips and beads are a choking hazard for toddlers. ` +
+      `Never describe the child's body, face or looks; no adult words (sexy, flirty, date night).\n`
+    );
+  }
+  if (/\bkids-/.test(n) && n.includes("outfit")) {
+    return (
+      `KIDS OUTFITS: the reader is a parent dressing a child. Name shoes only when the photo facts name them. The "To recreate it, look for ..." line names the item from the keyword "${keyword}" first, as kids' garment categories, never brands. ` +
+      `Talk comfort for play, weather layering, easy on and off and washability; never describe or judge the child's body, face or looks; no adult words (sexy, flirty, date night).\n`
+    );
+  }
   if (/nail|manicure|pedicure/.test(n)) {
     return (
       `NAIL ACCURACY: never explain why a shade suits a skin tone or undertone unless the photo facts say so; never "flatters every skin tone". ` +

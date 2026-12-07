@@ -73,15 +73,32 @@ export function isTweenTopic(keyword: string): boolean {
 
 /** «school» в детском ключе — аудитория (для школы), а не мотив: школьные предметы в кадре не требуются. */
 const KIDS_AGE_WORDS_RULE =
-  "Age and audience words in the keyword (toddler, kids, girls, 9-10, tween, middle school, school, back to school) say WHO the nails are for, not a motif: never require a school, pencil, apple or classroom element in the design.";
+  "Age and audience words in the keyword (toddler, kids, girls, boys, 9-10, tween, middle school, school, back to school) say WHO the topic is for, not a motif: never require a school, pencil, apple or classroom element in the photo.";
+
+/** Пол ребёнка в детской теме (2026-12-07): «boys haircuts» — только мальчики, «girls hairstyles» — только девочки. */
+const KID_BOY = /\b(boy|boys|boy's|boys'|son|sons|toddler boys?|little boys?)\b/i;
+const KID_GIRL = /\b(girl|girls|girl's|girls'|daughter|daughters|little girls?)\b/i;
+function kidSexLine(keyword: string): string {
+  const k = normalizeAmbiguous(keyword);
+  const boy = KID_BOY.test(k), girl = KID_GIRL.test(k);
+  if (boy && !girl) return " The child must be a BOY: reject photos of girls.";
+  if (girl && !boy) return " The child must be a GIRL: reject photos of boys.";
+  return "";
+}
 
 /** Возрастное правило для промтов оценки и модерации. */
 export function ageRule(keyword: string, niche?: string | null): string {
   if (isKidsScope(niche)) {
+    const nails = /nail/i.test(String(niche || ""));
+    const sex = kidSexLine(keyword);
+    // Лицо ребёнка крупным планом — отказ только в ногтях: в причёсках и одежде лицо в кадре неизбежно.
+    const face = nails ? " Reject close-up portraits where a child's face is the main subject." : "";
     if (isTweenTopic(keyword)) {
-      return `AGE (hard): this topic is for TWEENS (about 9 to 13). Keep short, school-appropriate nails on a young hand. Reject long extensions (stiletto, coffin, long almond), adult glamour styling, anything suggestive, and close-up portraits where a child's face is the main subject. ${KIDS_AGE_WORDS_RULE}`;
+      const what = nails ? "Keep short, school-appropriate nails on a young hand. Reject long extensions (stiletto, coffin, long almond), adult" : "The main subject is a tween (about 9 to 13); a young teen who could be 13 is FINE. Reject adults, adult";
+      return `AGE (hard): this topic is for TWEENS (about 9 to 13). ${what} glamour styling and anything suggestive.${face}${sex} ${KIDS_AGE_WORDS_RULE}`;
     }
-    return `AGE (hard): this topic is for CHILDREN (toddler to tween). The main subject must clearly be a child: small hands, short child-size nail beds and fingers. Reject any photo whose main subject is an adult or an older teen, adult glamour styling, or anything suggestive. Reject close-up portraits where a child's face is the main subject. ${KIDS_AGE_WORDS_RULE}`;
+    const body = nails ? "small hands, short child-size nail beds and fingers" : "a child's face, height and proportions";
+    return `AGE (hard): this topic is for CHILDREN (toddler to tween). The main subject must clearly be a child: ${body}. Reject any photo whose main subject is an adult or an older teen, adult glamour styling, or anything suggestive.${face}${sex} ${KIDS_AGE_WORDS_RULE}`;
   }
   return isChildIntent(keyword, niche) ? "" : "AGE: this topic is for ADULTS. Reject any photo showing a baby, toddler, child or teen, or children's garments.";
 }
