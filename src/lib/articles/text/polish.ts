@@ -225,6 +225,8 @@ const ADULT_WORDS: Array<[RegExp, string]> = [
   [/\b(?:date|wine)[- ]night\b/gi, "family night"],
   [/\b(?:boardroom|office)[- ]ready\b/gi, "school-ready"],
   [/\b(?:cocktail party|happy hour|bachelorette party|bachelorette)\b/gi, "party"],
+  // «preppy schoolgirl style» (тест 07.12): у слова взрослый подтекст — в детских статьях просто «school».
+  [/\bschool[- ]?girls?\b/gi, "school"],
 ];
 export function replaceAdultWords(text: string): string {
   let s = text;
