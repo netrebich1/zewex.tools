@@ -7,6 +7,7 @@ import { ProblemsDetails } from "@/components/pins/ProblemsDetails";
 import { ENGINE_LABELS, RUN_STATUS_LABELS, STAGE_LABELS, runStatusTone } from "./labels";
 
 const LIVE = new Set(["QUEUED", "RUNNING"]);
+const usd = (x: number | undefined) => (x ? `$${x.toFixed(2)}` : "—");
 
 /** Статус прогона: таймлайн этапов, прогресс задачи, счётчики. Опрос раз в 8 с, пока прогон работает. */
 export function RunStatus({ initial }: { initial: RunStatusView }) {
@@ -70,18 +71,25 @@ export function RunStatus({ initial }: { initial: RunStatusView }) {
       <Card title="Счётчики" description={`Страниц: ${v.pages.total}, с ключом: ${v.pages.withKeyword}${v.pages.errors ? `, с ошибкой: ${v.pages.errors}` : ""}`}>
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Тип</th><th>План</th><th className="col-sm">Промт</th><th>Картинка</th><th>Одобрено</th><th>Отклонено</th><th className="col-sm">Текст</th><th className="col-sm">WP</th><th className="col-sm">Дата</th><th>Ошибки</th></tr></thead>
+            <thead><tr><th>Тип</th><th>План</th><th className="col-sm">Промт</th><th>Картинка</th><th>Одобрено</th><th>Отклонено</th><th className="col-sm">Текст</th><th className="col-sm">WP</th><th className="col-sm">Дата</th><th>Ошибки</th><th>Картинки $</th><th>Описания $</th><th>Всего $</th></tr></thead>
             <tbody>
               {[...v.counters, v.total].map((c) => (
                 <tr key={c.engine} className={c.engine === "ALL" ? "font-semibold" : ""}>
                   <td>{ENGINE_LABELS[c.engine] ?? c.engine}</td>
                   <td>{c.planned}</td><td className="col-sm">{c.withPrompt}</td><td>{c.withImage}</td><td>{c.approved}</td><td>{c.rejected}</td><td className="col-sm">{c.withText}</td><td className="col-sm">{c.uploaded}</td><td className="col-sm">{c.scheduled}</td>
                   <td className={c.errors ? (v.health === "critical" ? "text-danger" : "text-warn") : ""}>{c.errors}</td>
+                  <td>{usd(v.costs?.[c.engine]?.images)}</td>
+                  <td title={v.costs?.[c.engine] ? `промты ${usd(v.costs[c.engine].prompts)} · тексты пинов ${usd(v.costs[c.engine].texts)}` : undefined}>{usd(v.costs?.[c.engine] ? v.costs[c.engine].prompts + v.costs[c.engine].texts : undefined)}</td>
+                  <td className="whitespace-nowrap">
+                    {usd(v.costs?.[c.engine]?.total)}
+                    {c.planned > 0 && !!v.costs?.[c.engine]?.total && <div className="help">${(v.costs[c.engine].total / c.planned).toFixed(4)}/пин</div>}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        <p className="help mt-2">Картинки — генерация изображений ИИ. Описания — промты для картинок (у Canvas — крючки и отбор фото), ключи, доски, заголовки и описания пинов. Деление между типами расчётное, итог по прогону точный по журналу расходов.</p>
       </Card>
 
     </div>

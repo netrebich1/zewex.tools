@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import type { PinRunStatus } from "@prisma/client";
 import { PIN_STAGES, type PinStage, type RunSettings } from "../types";
+import { runCostsByEngine, type EngineCost } from "./costs";
 import { explainBlocked, explainItemError, explainPageErrors, explainSchedule, healthOf, type Health, type Problem, type ScheduleReport } from "./problems";
 
 /** Счётчики по типу пина, одним запросом GROUP BY (без выгрузки элементов). */
@@ -23,6 +24,8 @@ export type RunStatusView = {
   job: { stage: string; status: string; done: number; total: number; label: string; error: string | null } | null;
   counters: KindCounters[];
   total: KindCounters;
+  /** Расход по типам пинов (только на странице прогона). */
+  costs?: Record<string, EngineCost>;
   pages: { total: number; withKeyword: number; errors: number };
   /** Проблемы с объяснением: критичные (прогон стоит) первыми, затем предупреждения. */
   problems: Problem[];
@@ -66,6 +69,7 @@ export async function runStatus(runId: string): Promise<RunStatusView | null> {
     prisma.usageLog.aggregate({ _sum: { costUsd: true }, where: { refId: runId } }),
   ]);
   const view = buildView(run, rows, job, { total: pagesAgg, withKeyword: pagesKw, errors: pagesErr }, problemRows, cost._sum.costUsd);
+  view.costs = await runCostsByEngine(runId, view.counters);
   const problems = view.problems;
   // Блоговые статьи есть, а досок с пометкой [блог] у сайта нет — пины уйдут на общие доски; подсказываем завести.
   const blogPages = await prisma.pinRunPage.count({ where: { runId: run.id, articleKind: { notIn: ["", "ideas"] } } });
