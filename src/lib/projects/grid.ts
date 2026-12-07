@@ -62,6 +62,8 @@ type ClusterKey = string;
  * Новый сезон или праздник = строка здесь. Порядок строк — порядок столбцов внутри года.
  */
 const SEASONS: [string, string, RegExp][] = [
+  // Детские и мужские (2026-12-08) — не по слову в ключе, а по сценарию прогона (kids-*/mens-*), см. runGroup ниже.
+  ["kids", "ДЕТСКИЕ", /(?!)/], ["men", "МУЖСКИЕ", /(?!)/],
   ["winter", "WINTER", /\bwinter\b/i], ["valentine", "VALENTINE", /valentine/i], ["patrick", "ST PATRICK", /patrick/i], ["spring", "SPRING", /\bspring\b/i],
   ["easter", "EASTER", /\beaster\b/i], ["mother", "MOTHER'S DAY", /mother'?s day/i], ["summer", "SUMMER", /\bsummer\b/i], ["july4", "4TH OF JULY", /4th of july|fourth of july|independence day/i],
   ["school", "BACK TO SCHOOL", /back to school/i], ["fall", "FALL", /\b(fall|autumn)\b/i], ["halloween", "HALLOWEEN", /\bhalloween\b/i], ["thanksgiving", "THANKSGIVING", /thanksgiving/i],
@@ -116,7 +118,7 @@ export async function collectGrid(teamSlug: string, today = todayStr(), weeks: M
     prisma.artSite.findMany({ where: { teamId }, select: { id: true, name: true, accessId: true } }),
     prisma.blogSite.findMany({ where: { teamId }, select: { id: true, name: true, accessId: true } }),
     prisma.pinSite.findMany({ where: { teamId }, select: { id: true, name: true, wpConnectionId: true } }),
-    prisma.artRecipe.findMany({ select: { id: true, nicheCode: true } }),
+    prisma.artRecipe.findMany({ select: { id: true, nicheCode: true, subnicheCode: true } }),
     prisma.copyArticle.findMany({ select: { articleId: true } }),
   ]);
   const [arts, posts, pinRuns, pages, itemAgg, uploads, hist] = await Promise.all([
@@ -130,6 +132,7 @@ export async function collectGrid(teamSlug: string, today = todayStr(), weeks: M
   ]);
   const copySet = new Set(copyArts.map((c) => c.articleId));
   const recNiche = new Map(recipes.map((r) => [r.id, r.nicheCode]));
+  const recGroup = new Map(recipes.map((r) => [r.id, r.subnicheCode?.startsWith("kids-") ? "kids" : r.subnicheCode?.startsWith("mens-") ? "men" : null]));
   const accDom = new Map(access.map((a) => [a.id, dom(a.baseUrl) || dom(a.name)]));
   const artDom = new Map(artSites.map((s) => [s.id, (s.accessId && accDom.get(s.accessId)) || dom(s.name)]));
   const blogDom = new Map(blogSites.map((s) => [s.id, (s.accessId && accDom.get(s.accessId)) || dom(s.name)]));
@@ -171,6 +174,10 @@ export async function collectGrid(teamSlug: string, today = todayStr(), weeks: M
   };
   const runSize = new Map<string, number>();
   for (const a of arts) if (a.runId) runSize.set(a.runId, (runSize.get(a.runId) ?? 0) + 1);
+  // Прогон с детским (мужским) сценарием целиком — кластер ДЕТСКИЕ (МУЖСКИЕ) года из ключа: туда же попадают его статьи
+  // на общих сценариях (prom на женских причёсках/ногтях в детском прогоне).
+  const runGroup = new Map<string, string>();
+  for (const a of arts) { const g = a.recipeId ? recGroup.get(a.recipeId) : null; if (g && a.runId && !runGroup.has(a.runId)) runGroup.set(a.runId, g); }
   const picked: { s: Site; key: ClusterKey; season: ClusterKey | null; status: string; wpUrl: string | null; at: Date | null }[] = [];
   const seasonCount = new Map<string, number>();
   for (const a of arts) {
@@ -180,6 +187,8 @@ export async function collectGrid(teamSlug: string, today = todayStr(), weeks: M
     const s = get(d);
     const n = a.recipeId ? recNiche.get(a.recipeId) : null; if (n) bump(s, "art:" + n);
     const year = Math.max(0, ...(a.keyword.match(/20\d\d/g) ?? []).map(Number));
+    const grp = !isCopy && a.runId ? runGroup.get(a.runId) : undefined;
+    if (grp) { add(s, `${grp}:${year || ""}`, a.status, a.wpUrl, a.publishedAt ?? a.finishedAt ?? a.createdAt); continue; }
     // Christmas и всё с годом 2026 — постоянный кластер CHRISTMAS 2026; Christmas 2027 и дальше — уже отдельные кластеры по году.
     const key = isCopy ? "copy" : (XMAS.test(a.keyword) && year < 2027) || year === 2026 ? "xmas" : "y2027";
     const name = key === "y2027" ? SEASONS.find(([, , re]) => re.test(a.keyword))?.[0] ?? (year >= 2028 ? "year" : null) : null;
