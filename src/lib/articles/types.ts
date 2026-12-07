@@ -20,6 +20,14 @@ export type SlotKey = (typeof SLOTS)[keyof typeof SLOTS];
 
 /** Минимум одобренных фото, при котором статья с реальными фото идёт дальше и публикуется (mem/constraints/min-publishable-photos). */
 export const MIN_PHOTOS = 15;
+/** Детские подниши (kids-*): владелец 07.12 — публикуем от 10 чистых фото (детских кадров в сети мало, «school nails»). */
+export const KIDS_MIN_PHOTOS = 10;
+
+/** Минимум фото для публикации по рецепту статьи (снимок recipe с subnicheCode). */
+export function minPhotosFor(recipe: unknown): number {
+  const sub = recipe && typeof recipe === "object" ? String((recipe as { subnicheCode?: unknown }).subnicheCode ?? "") : "";
+  return /^kids-/.test(sub) ? KIDS_MIN_PHOTOS : MIN_PHOTOS;
+}
 
 /** Пределы кругов добора в фото-цепочке (оригинал: photo_filter_cycles ≤ 6, topup после оценки ≤ 7, select_cycles ≤ 7, topups < 6). */
 export const PHOTO_LOOPS = { filterCycles: 6, rateTopups: 7, selectCycles: 7, maxTopups: 6 } as const;

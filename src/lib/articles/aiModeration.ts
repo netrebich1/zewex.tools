@@ -40,7 +40,7 @@ import { resolveTrendBrief, trendBriefText } from "./photo/vision";
 import { absPath, publicUrl } from "./storage";
 import { loadArtSettings } from "./automation";
 import { addFromReserve, aiActor, approvePhotos, closeArticle, excludePhoto, markInsufficient, ModerationError, reorderPhotos, requestTopup, returnToReview, type AiActor } from "./moderation";
-import { CLAIM_TTL_MIN, MIN_PHOTOS, mergeSiteSettings, PHOTO_LOOPS, SLOTS, type ArticleFacts, type ArticleRecipeSnapshot } from "./types";
+import { CLAIM_TTL_MIN, MIN_PHOTOS, mergeSiteSettings, minPhotosFor, PHOTO_LOOPS, SLOTS, type ArticleFacts, type ArticleRecipeSnapshot } from "./types";
 import { classifyArticlePhotos, completeVisual, judgementsOf, KEYWORD_VISUAL_SYSTEM, KEYWORD_VISUAL_VERSION, keywordVisualRule, knownVisual, literalVisual, mergeDetailFlags, orderFinal, parseDetailFlags, parseDispute, parseKeywordVisual, pickAdds, removalsNeedConfirm, reserveZoomTargets, resolveDisputes, scoreOf, verdictFrom, type DetailFlags, type DisputeAnswer, type Judgements, type PickResult } from "./aiModerationRules";
 
 /* ───────────────────────── Константы (оригинал: ai-photo-moderate/index.ts:13-18, 248, 270) ───────────────────────── */
@@ -551,7 +551,7 @@ async function aiAutoTopup(articleId: string, resultId: string, userId: string |
   const a = await prisma.article.findUnique({ where: { id: articleId }, select: { status: true, cursor: true, keyword: true, focusKeyword: true, photoCount: true, recipe: true } });
   if (!a || a.status !== "PHOTO_REVIEW") return;
   const active = await prisma.artPhoto.count({ where: { articleId, excluded: false } });
-  if (active >= Math.min(MIN_PHOTOS, Math.max(1, a.photoCount))) return;
+  if (active >= Math.min(minPhotosFor(a.recipe), Math.max(1, a.photoCount))) return;
   type Cur = { topups?: number; aiTopups?: number; searchKeyword?: string; searchQueries?: { primary: string[]; secondary: string[] }; usedQueries?: string[] };
   const cur = ((a.cursor ?? {}) as Record<string, unknown>) as Record<string, unknown> & Cur;
   const recipe = (a.recipe ?? {}) as Partial<ArticleRecipeSnapshot>;
@@ -595,7 +595,7 @@ export async function runPool<T>(items: T[], n: number, fn: (x: T) => Promise<un
  * Все изменения фото — через ./moderation.ts с актором ИИ (события byAi=true, userId — кто запустил).
  */
 export async function applyResult(resultId: string, op: AiResolveOp, userId: string | null): Promise<{ status: AiResultStatus; error: string | null }> {
-  const res = await prisma.artAiModerationResult.findUnique({ where: { id: resultId }, include: { article: { select: { id: true, status: true, teamId: true, siteId: true, photoCount: true } } } });
+  const res = await prisma.artAiModerationResult.findUnique({ where: { id: resultId }, include: { article: { select: { id: true, status: true, teamId: true, siteId: true, photoCount: true, recipe: true } } } });
   if (!res) return { status: "failed", error: "решение не найдено" };
   const actor: AiActor = aiActor(userId);
   const a = res.article;
@@ -648,7 +648,7 @@ export async function applyResult(resultId: string, op: AiResolveOp, userId: str
     }
     if (op === "approve") {
       const active = await prisma.artPhoto.count({ where: { articleId: a.id, excluded: false } });
-      const minOk = Math.min(MIN_PHOTOS, Math.max(1, a.photoCount));
+      const minOk = Math.min(minPhotosFor(a.recipe), Math.max(1, a.photoCount));
       if (active < minOk) {
         await release();
         return finish("sent_to_human", `после правок ${active} фото — отдано людям`, summary);
@@ -958,7 +958,7 @@ export async function reviewArticle(run: AiRunRecord, articleId: string): Promis
   }
 
   const needed = a.photoCount || MIN_PHOTOS;
-  const minOk = Math.min(needed, MIN_PHOTOS); // статью публикуем, если осталось 15+ хороших фото (оригинал :402-403)
+  const minOk = Math.min(needed, minPhotosFor(a.recipe)); // публикуем от 15 хороших фото (детские — от 10; оригинал :402-403)
   const recipe = (a.recipe ?? {}) as Partial<ArticleRecipeSnapshot>;
   const niche = recipe.nicheCode ?? run.site.nicheCode ?? null;
   const facts = (a.facts ?? null) as ArticleFacts | null;

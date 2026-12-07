@@ -460,8 +460,10 @@ export function verdictFrom(v: VerdictInput, autoConfidence: number): Verdict {
   else if (decision === "approve" && confidence < autoConfidence && !reasons.length) reasons.push(`модели часто не согласны (согласие ${Math.round(agreeShare * 100)}%)`);
   // Правило владельца 2026-10-16 (zorvianix: 96 статей с ~22 хорошими фото из 30 стояли у людей): если после модерации
   // в статье не меньше AUTO_APPROVE_MIN_PHOTOS фото — одобряем сами; причины остаются пометками в решении.
-  if (v.final >= AUTO_APPROVE_MIN_PHOTOS && decision !== "insufficient") {
-    if (decision === "human" || confidence < autoConfidence) reasons.push(`одобрено автоматически: ${v.final} фото (≥ ${AUTO_APPROVE_MIN_PHOTOS})`);
+  // Детские подниши: minOk = 10 (владелец 07.12) — порог автоодобрения не выше минимума статьи.
+  const autoMin = Math.min(AUTO_APPROVE_MIN_PHOTOS, Math.max(1, v.minOk));
+  if (v.final >= autoMin && decision !== "insufficient") {
+    if (decision === "human" || confidence < autoConfidence) reasons.push(`одобрено автоматически: ${v.final} фото (≥ ${autoMin})`);
     decision = "approve";
     confidence = Math.max(confidence, autoConfidence);
   }

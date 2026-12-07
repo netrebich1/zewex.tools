@@ -23,7 +23,7 @@ import { noPeopleInFrame } from "./photo/contracts";
 import { statusLabel } from "./labels";
 import { absPath, exists, makeThumb, photoRel, photoThumbRel, publicUrl, purgeArticleFiles, removePath, toWpJpeg, writeFileAtomic } from "./storage";
 import { markArticleStatus } from "./sheets";
-import { CLAIM_TTL_MIN, MIN_PHOTOS, type ArticleCursor, type ArticleFacts } from "./types";
+import { CLAIM_TTL_MIN, minPhotosFor, type ArticleCursor, type ArticleFacts } from "./types";
 
 /** Ошибка модерации с HTTP-кодом; `stale` — статья уже не в ожидаемом статусе (ожидаемая гонка, не поломка). */
 export class ModerationError extends Error {
@@ -581,7 +581,7 @@ export async function photoState(me: Actor, articleId: string): Promise<PhotoMod
   const reserve = free.filter((c) => c.status !== "rejected").map(view);
   const rejected = free.filter((c) => c.status === "rejected").map(view);
   const active = photos.filter((p) => !p.excluded).length;
-  const needMin = Math.min(MIN_PHOTOS, Math.max(1, a.photoCount));
+  const needMin = Math.min(minPhotosFor(a.recipe), Math.max(1, a.photoCount));
   return {
     article: {
       id: a.id,
@@ -854,9 +854,10 @@ export async function approvePhotos(me: Actor, articleId: string): Promise<{ pho
   const photos = await prisma.artPhoto.findMany({ where: { articleId }, orderBy: { position: "asc" } });
   const active = photos.filter((p) => !p.excluded);
   const excluded = photos.filter((p) => p.excluded);
-  const needMin = Math.min(MIN_PHOTOS, Math.max(1, a.photoCount));
+  const minFor = minPhotosFor(a.recipe);
+  const needMin = Math.min(minFor, Math.max(1, a.photoCount));
   if (active.length < needMin) {
-    throw new ModerationError(`Нужно ещё ${needMin - active.length} фото: в статье ${active.length}, нужно не меньше ${needMin} (минимум ${MIN_PHOTOS} или план статьи ${a.photoCount}). Добавьте из резерва или нажмите «Добрать фото».`, 400);
+    throw new ModerationError(`Нужно ещё ${needMin - active.length} фото: в статье ${active.length}, нужно не меньше ${needMin} (минимум ${minFor} или план статьи ${a.photoCount}). Добавьте из резерва или нажмите «Добрать фото».`, 400);
   }
   if (excluded.length) {
     await prisma.artPhoto.deleteMany({ where: { id: { in: excluded.map((p) => p.id) } } });
