@@ -141,6 +141,16 @@ const KEYWORD_RULE =
  */
 export function nicheRules(nicheCode: string, keyword: string): string {
   const n = String(nicheCode || "").toLowerCase();
+  // Свадебные подниши (wedding-nails / wedding-dresses / wedding-hair, 2026-12-09): правила ниши те же + свадебный блок.
+  if (/\bwedding-/.test(n)) {
+    return (
+      `WEDDING: the reader is a bride planning her own wedding. EVERY section has one concrete wedding-specific practical sentence (from the brief's bridal_note when it is given): ` +
+      `${n.includes("nail") ? "the shade next to a white or ivory dress, close-up ring photos, how the shape handles veil, lace and buttons, how long it lasts, when to book" : n.includes("hair") ? "where the veil or comb sits, which neckline it shows off, how it holds through the day, what length it needs, what to settle at the trial" : "venue and season fit, how the dress moves, veil and accessory pairing, what to check at a fitting, general alteration timing"}. ` +
+      `Never the same point in two neighbouring sections. No prices, brands, designer, salon or stylist names, no superstitions as facts, no first-person wedding stories, no groom or guests unless the keyword names them. ` +
+      `Never describe or judge the body, face or skin tone of the person in the photo.\n` +
+      nicheRules(n.replace(/\bwedding-[a-z]+/g, "").trim(), keyword)
+    );
+  }
   // Детская подниша ногтей (kids-nails, 2026-12-07): читатель — родитель, вместо «Ask your tech for» — «You'll need:».
   if (/\bkids-/.test(n) && /nail|manicure|pedicure/.test(n)) {
     return (

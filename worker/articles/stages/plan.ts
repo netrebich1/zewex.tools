@@ -5,7 +5,7 @@
  * Мосты оригинала (outfits, generated_images, workflow_stages 64/55) не нужны: план секции и ссылка на фото
  * лежат прямо в ArtSection (аудит 03, §8 «15 + 65»).
  */
-import { cleanTattooHeading, isTattooNiche, tattooAskWords, tattooHeadingFromFacts } from "@/lib/articles/text/tattoo";
+import { cleanTattooHeading, headingFromDescription, isTattooNiche, tattooAskWords, tattooHeadingFromFacts } from "@/lib/articles/text/tattoo";
 import { prisma } from "@/lib/db";
 import type { ArtPhoto, ArtSection } from "@prisma/client";
 import { AiError, backoffMs } from "@/lib/pins/ai/errors";
@@ -185,7 +185,10 @@ export const plan: ArtStageHandler = async (ctx) => {
   // Тату (2026-12-09): каждое итоговое фото описывается заново отдельным вызовом — описание оценки (пачка из 8 кадров)
   // в тесте v1 дважды из 63 оказалось от соседнего кадра, и текст секции был не про то фото.
   const isTattoo = isTattooNiche(recipe.nicheCode);
-  const late = await describeLatePhotos({ ai: ctx.ai, recipe, signal: ctx.signal, tick: ctx.tick, log: ctx.log, single: isCopy || isTattoo, force: isTattoo, ...(isTattoo ? { extraRules: TATTOO_DESCRIBE_RULES } : {}) }, photos, profile, focusKeywordOf(ctx) || article.keyword);
+  // С 09.12.2026 (решение владельца «включи везде») — во всех сценариях с реальными фото, не только в тату.
+  // Мешап описывает кадры сам (ветка single выше по флагу isCopy) со своими правилами.
+  const realPhoto = !isCopy && recipe.format === "REAL_PHOTO";
+  const late = await describeLatePhotos({ ai: ctx.ai, recipe, signal: ctx.signal, tick: ctx.tick, log: ctx.log, single: isCopy || realPhoto, force: realPhoto, ...(isTattoo ? { extraRules: TATTOO_DESCRIBE_RULES } : {}) }, photos, profile, focusKeywordOf(ctx) || article.keyword);
   if (late.described) {
     photos = await loadActivePhotos(article.id);
     ctx.log(`позднее описание: ${late.described} из ${late.needed} фото, ${late.calls} вызовов, $${late.costUsd.toFixed(4)}`);
@@ -266,8 +269,8 @@ export const plan: ArtStageHandler = async (ctx) => {
   if (swapped) ctx.log(`план: ${swapped} секц. перепривязаны к своим фото по описанию (модель перепутала photo_n)`);
 
   // Тату: секция, чей план явно про другое фото (модель продублировала чужую секцию), сбрасывается на факты своего фото.
-  if (isTattoo) {
-    const reset = resetForeignPlans(mapped);
+  if (realPhoto) {
+    const reset = resetForeignPlans(mapped, isTattoo);
     if (reset.length) ctx.log(`план: секции ${reset.join(", ")} были про чужое фото — план сброшен на факты своего фото`);
   }
 
@@ -481,7 +484,7 @@ const TATTOO_DESCRIBE_RULES = `STRICTNESS RULES:
  * секции (тест тату v1: секция 8 повторила секцию 3). Её план сбрасывается: заголовок, описание и слова для мастера
  * строятся из фактов собственного фото, остальные поля плана убираются, чтобы писатель опирался только на описание.
  */
-export function resetForeignPlans(mapped: Array<{ plan: Record<string, unknown>; photo: { id: string; description: string | null; facts: unknown }; order?: number }>): number[] {
+export function resetForeignPlans(mapped: Array<{ plan: Record<string, unknown>; photo: { id: string; description: string | null; facts: unknown }; order?: number }>, tattoo = true): number[] {
   const sec = mapped.map((m) => words([m.plan.h2, m.plan.description, m.plan.visual_anchor, m.plan.ask_for].filter(Boolean).join(" ")));
   const pho = mapped.map((m) => words(`${m.photo.description ?? ""} ${Object.values((m.photo.facts as Record<string, unknown> | null) ?? {}).filter((x) => typeof x === "string").join(" ")}`));
   const out: number[] = [];
@@ -493,11 +496,9 @@ export function resetForeignPlans(mapped: Array<{ plan: Record<string, unknown>;
     if (!(own < 0.12 && other - own > 0.12)) return;
     const keep = { photo_n: m.plan.photo_n, position: m.plan.position, role: m.plan.role };
     for (const k of Object.keys(m.plan)) delete m.plan[k];
-    Object.assign(m.plan, keep, {
-      h2: tattooHeadingFromFacts(m.photo.facts, m.photo.description),
-      description: String(m.photo.description ?? ""),
-      ask_for: tattooAskWords({}, m.photo.facts),
-    });
+    Object.assign(m.plan, keep, tattoo
+      ? { h2: tattooHeadingFromFacts(m.photo.facts, m.photo.description), description: String(m.photo.description ?? ""), ask_for: tattooAskWords({}, m.photo.facts) }
+      : { h2: headingFromDescription(m.photo.description), description: String(m.photo.description ?? "") });
     out.push(m.order ?? i + 1);
   });
   return out;

@@ -98,3 +98,12 @@ export function cleanTattooH1(h1: string): string {
   h = h.replace(/\s+(?:for|as)\s+Body\s+Art\b/gi, "").replace(/\s+That\s+Make\s+a\s+Statement\b/gi, "");
   return h.replace(/\s{2,}/g, " ").trim();
 }
+
+/** Заголовок секции из описания её фото (любая ниша): первая часть первого предложения, до 7 слов, без артикля. */
+export function headingFromDescription(description?: string | null): string {
+  const first = text(description).split(/[.;]/)[0] || "";
+  const clause = first.split(/,| with | featuring | that | which /i)[0] || first;
+  const words = clause.replace(/^(?:a|an|the|this|these)\s+/i, "").split(/\s+/).filter(Boolean).slice(0, 7);
+  while (words.length > 2 && SMALL.has(words[words.length - 1].toLowerCase())) words.pop();
+  return words.length >= 2 ? titleCase(words.join(" ")) : "";
+}

@@ -127,6 +127,30 @@
    "sortOrder": 12,
    "isActive": true,
    "parentCode": "outfits"
+  },
+  {
+   "code": "wedding-nails",
+   "name": "Свадебные ногти",
+   "emoji": "💍",
+   "sortOrder": 26,
+   "isActive": true,
+   "parentCode": "nails"
+  },
+  {
+   "code": "wedding-dresses",
+   "name": "Свадебные платья",
+   "emoji": "👰",
+   "sortOrder": 16,
+   "isActive": true,
+   "parentCode": "outfits"
+  },
+  {
+   "code": "wedding-hair",
+   "name": "Свадебные причёски",
+   "emoji": "💐",
+   "sortOrder": 46,
+   "isActive": true,
+   "parentCode": "hair"
   }
  ],
  "profiles": [
@@ -4820,6 +4844,280 @@
      "inkbox.com",
      "tattly.com",
      "momentaryink.com"
+    ],
+    "uniqueMode": "soft",
+    "writerMode": "description",
+    "captionMode": "domain_link",
+    "captionTemplate": "{credit} {domain}",
+    "querySuffix": ""
+   },
+   "publish": {
+    "mode": "publish_then_edit",
+    "seoYearUrlPercent": 100
+   }
+  },
+  {
+   "id": "c1a99000-0000-4000-8000-000000000002",
+   "number": 19,
+   "name": "Свадебные ногти · реальные фото",
+   "description": "Свадебный маникюр для невесты (wedding nails, bridal nails, french, pearl, chrome): только свадебные по виду ногти, заметка о платье, кольце, сроках и стойкости, строка «Ask your tech for:».",
+   "nicheCode": "nails",
+   "subnicheCode": "wedding-nails",
+   "format": "REAL_PHOTO",
+   "promptSetId": "c1a90000-0000-4000-8000-000000000002",
+   "isActive": true,
+   "isDefault": false,
+   "stagePromptIds": {
+    "rp_photo_rate": "c1a91002-0000-4000-8000-000000000002",
+    "rp_photo_plan": "c1a91003-0000-4000-8000-000000000002",
+    "rp_section_plan": "c1a91004-0000-4000-8000-000000000002",
+    "stage_7_writer_system": "c1a91005-0000-4000-8000-000000000002",
+    "stage_7_writer_user": "c1a91006-0000-4000-8000-000000000002",
+    "stage_7_intro_outro": "c1a91007-0000-4000-8000-000000000002"
+   },
+   "stageModels": {
+    "rp_photo_plan": "openrouter:google/gemini-2.5-flash-lite",
+    "rp_photo_rate": "openrouter:google/gemini-2.5-flash-lite",
+    "rp_photo_search": "openrouter:google/gemini-2.5-flash-lite",
+    "rp_section_plan": "openrouter:google/gemini-2.5-flash-lite",
+    "stage_6_image_seo": "openrouter:google/gemini-2.5-flash-lite",
+    "stage_7_intro_outro": "openrouter:deepseek/deepseek-v4-flash",
+    "stage_7_writer_user": "openrouter:deepseek/deepseek-v4-flash",
+    "stage_7_writer_system": "openrouter:deepseek/deepseek-v4-flash",
+    "stage_8_meta": "openrouter:google/gemini-2.5-flash-lite"
+   },
+   "text": {
+    "batchSize": 5,
+    "personality": null,
+    "wordCount": "compact3",
+    "schemaEnabled": true
+   },
+   "images": {
+    "provider": "openai_image",
+    "model": "gpt-image-2",
+    "quality": "low",
+    "size": "1024x1536",
+    "mode": "group",
+    "groupId": null,
+    "promptId": null,
+    "promptWriterModel": "google/gemini-2.5-flash-lite"
+   },
+   "photoSearch": {
+    "source": "dataforseo",
+    "country": "US",
+    "language": "en",
+    "freshness": "any",
+    "license": "any",
+    "imageType": "photo",
+    "orientation": [
+     "tall",
+     "square"
+    ],
+    "minWidth": 550,
+    "minHeight": 550,
+    "minScore": 8,
+    "candidatesTotal": 120,
+    "ratingBatchSize": 8,
+    "includeDomains": [],
+    "excludeDomains": [
+     "alibaba.com",
+     "aliexpress.com",
+     "amazon.com",
+     "ebay.com",
+     "etsy.com",
+     "shein.com",
+     "temu.com",
+     "sewmamasew.com",
+     "craiyon.com",
+     "lexica.art",
+     "playgroundai.com",
+     "nightcafe.studio",
+     "dce.umd.edu",
+     "dv8.osu.edu"
+    ],
+    "uniqueMode": "soft",
+    "writerMode": "description",
+    "captionMode": "domain_link",
+    "captionTemplate": "{credit} {domain}",
+    "querySuffix": ""
+   },
+   "publish": {
+    "mode": "publish_then_edit",
+    "seoYearUrlPercent": 100
+   }
+  },
+  {
+   "id": "c1aa9000-0000-4000-8000-000000000002",
+   "number": 20,
+   "name": "Свадебные платья · реальные фото",
+   "description": "Свадебные платья на невесте или модели (wedding dresses, lace, mermaid, A-line, beach, winter): силуэт, вырез, рукава, шлейф, заметка о площадке, примерках и движении; без брендов и цен.",
+   "nicheCode": "outfits",
+   "subnicheCode": "wedding-dresses",
+   "format": "REAL_PHOTO",
+   "promptSetId": "c1aa0000-0000-4000-8000-000000000002",
+   "isActive": true,
+   "isDefault": false,
+   "stagePromptIds": {
+    "rp_photo_search": "c1aa1001-0000-4000-8000-000000000002",
+    "rp_photo_rate": "c1aa1002-0000-4000-8000-000000000002",
+    "rp_photo_plan": "c1aa1003-0000-4000-8000-000000000002",
+    "rp_section_plan": "c1aa1004-0000-4000-8000-000000000002",
+    "stage_7_writer_system": "c1aa1005-0000-4000-8000-000000000002",
+    "stage_7_writer_user": "c1aa1006-0000-4000-8000-000000000002",
+    "stage_7_intro_outro": "c1aa1007-0000-4000-8000-000000000002",
+    "stage_6_image_seo": "c1aa1008-0000-4000-8000-000000000002"
+   },
+   "stageModels": {
+    "rp_photo_plan": "openrouter:google/gemini-2.5-flash-lite",
+    "rp_photo_rate": "openrouter:google/gemini-2.5-flash-lite",
+    "rp_photo_search": "openrouter:google/gemini-2.5-flash-lite",
+    "rp_section_plan": "openrouter:google/gemini-2.5-flash-lite",
+    "stage_6_image_seo": "openrouter:google/gemini-2.5-flash-lite",
+    "stage_7_intro_outro": "openrouter:deepseek/deepseek-v4-flash",
+    "stage_7_writer_user": "openrouter:deepseek/deepseek-v4-flash",
+    "stage_7_writer_system": "openrouter:deepseek/deepseek-v4-flash",
+    "stage_8_meta": "openrouter:google/gemini-2.5-flash-lite"
+   },
+   "text": {
+    "batchSize": 5,
+    "personality": null,
+    "wordCount": "compact3",
+    "schemaEnabled": true
+   },
+   "images": {
+    "provider": "openai_image",
+    "model": "gpt-image-2",
+    "quality": "low",
+    "size": "1024x1536",
+    "mode": "group",
+    "groupId": null,
+    "promptId": null,
+    "promptWriterModel": "google/gemini-2.5-flash-lite"
+   },
+   "photoSearch": {
+    "source": "dataforseo",
+    "country": "US",
+    "language": "en",
+    "freshness": "any",
+    "license": "any",
+    "imageType": "photo",
+    "orientation": [
+     "tall",
+     "square"
+    ],
+    "minWidth": 550,
+    "minHeight": 550,
+    "minScore": 8,
+    "candidatesTotal": 150,
+    "ratingBatchSize": 8,
+    "includeDomains": [],
+    "excludeDomains": [
+     "alibaba.com",
+     "aliexpress.com",
+     "amazon.com",
+     "ebay.com",
+     "etsy.com",
+     "shein.com",
+     "temu.com",
+     "sewmamasew.com",
+     "craiyon.com",
+     "lexica.art",
+     "playgroundai.com",
+     "nightcafe.studio",
+     "dce.umd.edu",
+     "dv8.osu.edu"
+    ],
+    "uniqueMode": "soft",
+    "writerMode": "description",
+    "captionMode": "domain_link",
+    "captionTemplate": "{credit} {domain}",
+    "querySuffix": ""
+   },
+   "publish": {
+    "mode": "publish_then_edit",
+    "seoYearUrlPercent": 100
+   }
+  },
+  {
+   "id": "c1ab9000-0000-4000-8000-000000000002",
+   "number": 21,
+   "name": "Свадебные причёски · реальные фото",
+   "description": "Свадебные причёски (wedding hairstyles, bridal updo, half up, with veil): готовая укладка, заметка о фате, вырезе платья, стойкости и репетиции, строка «Ask your stylist for:».",
+   "nicheCode": "hair",
+   "subnicheCode": "wedding-hair",
+   "format": "REAL_PHOTO",
+   "promptSetId": "c1ab0000-0000-4000-8000-000000000002",
+   "isActive": true,
+   "isDefault": false,
+   "stagePromptIds": {
+    "rp_photo_search": "c1ab1001-0000-4000-8000-000000000002",
+    "rp_photo_rate": "c1ab1002-0000-4000-8000-000000000002",
+    "rp_photo_plan": "c1ab1003-0000-4000-8000-000000000002",
+    "rp_section_plan": "c1ab1004-0000-4000-8000-000000000002",
+    "stage_7_writer_system": "c1ab1005-0000-4000-8000-000000000002",
+    "stage_7_writer_user": "c1ab1006-0000-4000-8000-000000000002",
+    "stage_7_intro_outro": "c1ab1007-0000-4000-8000-000000000002",
+    "stage_6_image_seo": "c1ab1008-0000-4000-8000-000000000002"
+   },
+   "stageModels": {
+    "rp_photo_plan": "openrouter:google/gemini-2.5-flash-lite",
+    "rp_photo_rate": "openrouter:google/gemini-2.5-flash-lite",
+    "rp_photo_search": "openrouter:google/gemini-2.5-flash-lite",
+    "rp_section_plan": "openrouter:google/gemini-2.5-flash-lite",
+    "stage_6_image_seo": "openrouter:google/gemini-2.5-flash-lite",
+    "stage_7_intro_outro": "openrouter:deepseek/deepseek-v4-flash",
+    "stage_7_writer_user": "openrouter:deepseek/deepseek-v4-flash",
+    "stage_7_writer_system": "openrouter:deepseek/deepseek-v4-flash",
+    "stage_8_meta": "openrouter:google/gemini-2.5-flash-lite"
+   },
+   "text": {
+    "batchSize": 5,
+    "personality": null,
+    "wordCount": "compact3",
+    "schemaEnabled": true
+   },
+   "images": {
+    "provider": "openai_image",
+    "model": "gpt-image-2",
+    "quality": "low",
+    "size": "1024x1536",
+    "mode": "group",
+    "groupId": null,
+    "promptId": null,
+    "promptWriterModel": "google/gemini-2.5-flash-lite"
+   },
+   "photoSearch": {
+    "source": "dataforseo",
+    "country": "US",
+    "language": "en",
+    "freshness": "any",
+    "license": "any",
+    "imageType": "photo",
+    "orientation": [
+     "tall",
+     "square"
+    ],
+    "minWidth": 550,
+    "minHeight": 550,
+    "minScore": 8,
+    "candidatesTotal": 120,
+    "ratingBatchSize": 8,
+    "includeDomains": [],
+    "excludeDomains": [
+     "alibaba.com",
+     "aliexpress.com",
+     "amazon.com",
+     "ebay.com",
+     "etsy.com",
+     "shein.com",
+     "temu.com",
+     "sewmamasew.com",
+     "craiyon.com",
+     "lexica.art",
+     "playgroundai.com",
+     "nightcafe.studio",
+     "dce.umd.edu",
+     "dv8.osu.edu"
     ],
     "uniqueMode": "soft",
     "writerMode": "description",

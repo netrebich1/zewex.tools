@@ -85,7 +85,7 @@ export function photosNeedingDescription(photos: ArtPhoto[], recipe: ArticleReci
  */
 export async function describeLatePhotos(ctx: LateDescribeCtx, photos: ArtPhoto[], profile: NicheProfile, keyword: string): Promise<LateDescribeResult> {
   const todo = ctx.force ? photos.filter((p) => !p.excluded) : photosNeedingDescription(photos, ctx.recipe);
-  const rules = ctx.extraRules ?? COPY_RULES;
+  const rules = ctx.extraRules ?? (ctx.force ? "" : COPY_RULES);
   const res: LateDescribeResult = { needed: todo.length, described: 0, failed: 0, costUsd: 0, calls: 0 };
   if (!todo.length) return res;
   const model = stageModel(ctx.recipe, "rp_photo_rate");
@@ -102,7 +102,7 @@ export async function describeLatePhotos(ctx: LateDescribeCtx, photos: ArtPhoto[
     const prev = (ctx.force ? {} : sanitizeFacts(p.facts) ?? {}) as Record<string, string>;
     const facts: Record<string, unknown> = { ...prev, ...d.facts };
     let description = d.description;
-    if (ctx.single && profile.niche_code === "hair") {
+    if (ctx.single && !ctx.force && profile.niche_code === "hair") {
       // Мешап волос: длину не пишем вообще — ни в описании, ни в фактах.
       description = stripHairLength(description);
       for (const k of Object.keys(facts)) if (LENGTH_FACT_RE.test(k)) delete facts[k];
@@ -119,9 +119,9 @@ export async function describeLatePhotos(ctx: LateDescribeCtx, photos: ArtPhoto[
     const p = byId.get(id);
     if (!p) continue;
     await ctx.tick?.(`Описание фото ${p.position}`);
-    let d = await describePhoto(ctx.ai, profile, keyword, p, model, ctx.single ? { extraRules: rules } : {});
+    let d = await describePhoto(ctx.ai, profile, keyword, p, model, ctx.single && rules ? { extraRules: rules } : {});
     res.calls++;
-    if (!d && ctx.single) { d = await describePhoto(ctx.ai, profile, keyword, p, RETRY_MODEL, { extraRules: rules }); res.calls++; }
+    if (!d && ctx.single) { d = await describePhoto(ctx.ai, profile, keyword, p, RETRY_MODEL, rules ? { extraRules: rules } : {}); res.calls++; }
     if (d) await save(p, d);
     else {
       res.failed++;

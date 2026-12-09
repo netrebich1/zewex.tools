@@ -237,6 +237,8 @@ export const BLOCKED_ROOTS = new Set<string>([
   "craiyon.com", "lexica.art", "playgroundai.com", "nightcafe.studio", "openart.ai", "civitai.com",
   // тату (2026-12-09): генераторы тату-эскизов и магазины временных татуировок — не настоящие татуировки на коже
   "tattoosai.com", "tattoojenny.com", "inkbox.com", "tattly.com", "momentaryink.com",
+  // взломанные разделы университетских сайтов с чужими подборками картинок (тест тату 2026-12-09)
+  "dce.umd.edu", "dv8.osu.edu",
 ]);
 
 /** Корень домена похож на ИИ-сервис: зона .ai или «…ai.app», «tryon», «haircutai» в имени. */
