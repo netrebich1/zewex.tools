@@ -42,7 +42,8 @@ function applyTemplates(templates: string[] | undefined, keyword: string): strin
 function legacyFallbackQueries(keyword: string, niche?: string | null): string[] {
   const clean = keyword.replace(/\b20\d{2}\b/g, " ").replace(/\s+/g, " ").trim();
   const ctx = `${keyword} ${niche || ""}`;
-  const hint = /nail|manicure/i.test(ctx) ? "manicure close up"
+  const hint = /tattoo/i.test(ctx) ? "healed on skin"
+    : /nail|manicure/i.test(ctx) ? "manicure close up"
     : /hair|hairstyle|haircut/i.test(ctx) ? "hairstyle close up"
       : /interior|room|kitchen|bedroom|bathroom/i.test(ctx) ? "interior photo"
         : /outfit|dress|fashion|style/i.test(ctx) ? "street style photo"

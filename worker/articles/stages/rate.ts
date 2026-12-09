@@ -656,6 +656,12 @@ export function factGuards(niche: string, keyword: string): string {
     out.push("- A fade blends the sides down to skin or a very short guard; a taper only shortens the sideburns and the neckline. Name the fade height by where the blend starts (low = just above the ear, mid = temple, high = near the top of the head). Never invent clipper guard numbers.");
     out.push("- Facial hair: stubble is a few days of growth with skin showing through; a short beard covers the skin evenly; a full beard has visible length below the jaw; a goatee is on the chin only; a mustache alone means no beard. If the keyword names a beard or fade type and the photo shows a different one, topic_ok false.");
   }
+  // Тату (2026-12-09): стиль и состояние — только по видимому; эскиз и временная татуировка — не тату.
+  if (/tattoo/.test(niche)) {
+    out.push("- Name the tattoo style only by what you see: fine line = thin single-weight lines with little or no fill; blackwork = solid black areas; traditional = bold outlines with flat colour; realism = smooth photographic shading without outlines; dotwork = shading built from dots. If unsure, describe the linework and leave the style empty.");
+    out.push("- A design on paper, a screen or a purple stencil transfer is NOT a tattoo; a sticker, henna or marker drawing is NOT a tattoo. Jewelry, watches, freckles and scars are not part of the design.");
+    out.push("- \"healed\": write \"fresh\" only when you see shine, redness or raised lines, \"healed\" only when the ink is matte and settled; otherwise leave it empty. Name the body placement exactly (inner or outer forearm, upper arm, ribs, spine, ankle); if the crop hides where it is, leave placement empty.");
+  }
   if (/hair/.test(niche) || /hair|bob|cut|braid|lowlight|highlight|balayage/.test(k)) {
     out.push("- Lowlights are strands DARKER than the base; highlights, balayage and babylights are LIGHTER. Describe what you see; never call lighter pieces lowlights.");
     if (/\b(?:bob|lob|pixie|haircut|cut|bangs|layers|length|shag|mullet)\b/.test(k)) out.push("- For a haircut topic the cut must be readable: hair tied up (bun, ponytail, half-up, braided back) hides the cut — topic_ok false.");

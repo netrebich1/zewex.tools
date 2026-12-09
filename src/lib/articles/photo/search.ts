@@ -235,6 +235,8 @@ export const BLOCKED_ROOTS = new Set<string>([
   "aragon.ai", "haircutai.app", "tryon.my", "tapertrends.com", "hairstyleai.com", "hairstyleai.app",
   // генераторы картинок (тест детских ногтей 2026-12-07: кадр с craiyon.com попал в статью)
   "craiyon.com", "lexica.art", "playgroundai.com", "nightcafe.studio", "openart.ai", "civitai.com",
+  // тату (2026-12-09): генераторы тату-эскизов и магазины временных татуировок — не настоящие татуировки на коже
+  "tattoosai.com", "tattoojenny.com", "inkbox.com", "tattly.com", "momentaryink.com",
 ]);
 
 /** Корень домена похож на ИИ-сервис: зона .ai или «…ai.app», «tryon», «haircutai» в имени. */

@@ -55,6 +55,12 @@ const ANGLE_HINTS: Record<string, string> = {
   diy_howto: "how to get close to it at home",
   honest_take: "a fair look at the trade-off and who should skip it",
   skeptic: "a fair look at the trade-off and who should skip it",
+  // тату (2026-12-09)
+  placement_read: "why this spot works for this design: how visible it is day to day and how the design follows the body part",
+  pain_and_time: "how this placement is commonly reported to feel and how long a piece of this size takes, in hedged ranges, never a promise",
+  healing_reality: "what healing and long-term aging look like for this style and spot (general knowledge, never a personal story, never medical advice)",
+  meaning: "the widely known symbolism of the motif, hedged, plus how the design choices support it; never why the wearer got it",
+  size_and_scale: "how big it needs to be to stay readable and what happens if it is done smaller",
 };
 const OPENER_HINTS: Record<string, string> = {
   observation: "open with a precise observation about the design",
@@ -155,6 +161,15 @@ export function nicheRules(nicheCode: string, keyword: string): string {
     return (
       `KIDS OUTFITS: the reader is a parent dressing a child. Name shoes only when the photo facts name them. The "To recreate it, look for ..." line names the item from the keyword "${keyword}" first, as kids' garment categories, never brands. ` +
       `Talk comfort for play, weather layering, easy on and off and washability; never describe or judge the child's body, face or looks; no adult words (sexy, flirty, date night).\n`
+    );
+  }
+  // Тату (2026-12-09): строка «Ask your artist for:», боль и заживление — общими словами, без медицины, цен и имён.
+  if (n.includes("tattoo")) {
+    return (
+      `TATTOO: EVERY section has one line that starts "Ask your artist for:" with 2-8 exact words from the facts (motif, style, size, placement). ` +
+      `Copy the motif, style, colour and placement exactly as the facts state; never invent a meaning, never state why the wearer got it, never transcribe names or dates. ` +
+      `Pain, healing and aging are general knowledge in hedged ranges ("commonly", "tends to", "two to four weeks"): never a promise, never medical advice, never ointment, numbing or brand names, never prices, artist or studio names, never home tattooing. ` +
+      `Never describe or judge the person's body, face, skin tone or clothing. A saved tattoo is a reference for an artist to redraw, not a design to copy exactly.\n`
     );
   }
   if (/nail|manicure|pedicure/.test(n)) {
@@ -856,7 +871,7 @@ export async function fixSectionsForQuality(ctx: ArtStageCtx, items: QualityFixI
       `Open with a natural sentence about what makes this idea appealing or how to use it, never with a list or a run of photo attributes ` +
       `(colour, shape, finish, length…) separated by commas. Use only the photo facts below; no new facts, no first-person experience. ` +
       `${target}-${target + 40} words, HTML with <p>, <ul>, <li> only, American English, no em dashes or en dashes, no emphasis tags. ` +
-      `Keep required lines such as "Ask your tech for:", "Ask your colorist for:", "You'll need:" or "To recreate it, look for" if they were there. ` +
+      `Keep required lines such as "Ask your tech for:", "Ask your colorist for:", "Ask your artist for:", "You'll need:" or "To recreate it, look for" if they were there. ` +
       `${BANNED_PROMPT_LINE}\nReturn ONLY JSON: {"html": "<p>...</p>"}`;
     const user = `SECTION HEADING: ${sec.heading}\nPHOTO FACTS (the only visual facts allowed): ${facts || "none"}\n${before.trim() ? `\nSECTION HTML:\n${before}` : ""}`;
     try {
@@ -916,7 +931,7 @@ async function rewriteSection(env: WriterEnv, sec: ArtSection, issues: string[],
     `booking or compliments with a plain statement or general knowledge ("this finish typically lasts two to three weeks"). ` +
     `Replace a cliché with a concrete, specific sentence. Keep the length within 10% (${words} words now). ` +
     `American English, second person or plain statements, no em dashes or en dashes, no emphasis tags, no new facts ` +
-    `beyond the photo facts. Keep required lines such as "Ask your tech for:", "Ask your colorist for:", "You'll need:" or "To recreate it, look for" ` +
+    `beyond the photo facts. Keep required lines such as "Ask your tech for:", "Ask your colorist for:", "Ask your artist for:", "You'll need:" or "To recreate it, look for" ` +
     `with their punctuation. ${BANNED_PROMPT_LINE}\nReturn ONLY JSON: {"html": "<p>...</p>"}`;
   // Обороты — в исходном виде, со знаками; потеря пунктуации — отдельной инструкцией.
   const phrases = issues.filter((x) => x !== NO_COMMAS_ISSUE).map((x) => `"${env.overusedShown.get(x) ?? surfaceForm([before], x)}"`);

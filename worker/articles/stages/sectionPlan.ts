@@ -223,7 +223,7 @@ export const sectionPlan: ArtStageHandler = async (ctx) => {
   await ctx.save({ plan: nextPlan });
 
   return {
-    summary: `Сценарии для ${recipes.length} секций (углы: ${angles === ANGLES ? "универсальные" : angles === FASHION_ANGLES ? "одежда" : "интерьер"})`,
+    summary: `Сценарии для ${recipes.length} секций (углы: ${angles === ANGLES ? "универсальные" : angles === FASHION_ANGLES ? "одежда" : angles === INTERIOR_ANGLES ? "интерьер" : "тату"})`,
     details: { sections: recipes.length, distribution: enforced.summary, model },
   };
 };

@@ -78,6 +78,12 @@ const KIDS_AUDIENCE_WORDS =
   "tween tweens teen teens preteen preteens middle elementary junior high school back year years yr old olds grade " +
   "1 2 3 4 5 6 7 8 9 10 11 12 13 first second third fourth fifth sixth seventh eighth";
 
+const TATTOO_SOFT_WORDS =
+  "tattoo tattoos tattooed tatt tats ink inked design designs idea ideas inspiration meaningful meaning meanings symbolic unique cool cute " +
+  "simple pretty beautiful best first classy elegant feminine girly masculine dainty delicate fine line single needle " +
+  "women woman womens female females ladies girls men mens man male males guys couple couples matching mother daughter son father " +
+  "mom dad sister sisters brother brothers siblings friend friends family black grey gray color colour colorful colored";
+
 /**
  * Строим правила релевантности из ключевого слова статьи (оригинал: photoRelevance.ts:82-208).
  */
@@ -90,6 +96,9 @@ export function buildTopicRelevance(keyword: string, niche?: string | null, prof
   // Детские подниши (2026-12-07, тест school nails: 43 отказа «нет школьного элемента»): слова возраста и аудитории
   // говорят, ДЛЯ КОГО тема, а не что должно быть на фото.
   if (prof.audience === "kids") for (const w of tokenize(KIDS_AUDIENCE_WORDS)) nicheTokens.add(w);
+  // Тату (2026-12-09): слова «для кого» и оценочные слова не являются мотивом на фото («meaningful», «matching», «women»).
+  const tattoo = prof.niche_code === "tattoo";
+  if (tattoo) for (const w of tokenize(TATTOO_SOFT_WORDS)) nicheTokens.add(w);
   const audience = audienceRule(keyword, niche);
   const audienceWords = new Set(audience ? audience.tokens : []);
   const hasTopicToken = (t: string) => tokens.includes(t) && !audienceWords.has(t);
@@ -179,6 +188,13 @@ export function buildTopicRelevance(keyword: string, niche?: string | null, prof
       continue;
     }
     requirements.push(`the "${m}" element is clearly visible in the subject itself`);
+  }
+  if (tattoo) {
+    const k = keyword.toLowerCase();
+    if (/fine[\s-]?line|single[\s-]?needle|\bdainty\b|\bdelicate\b/.test(k)) requirements.push("the tattoo is fine line: thin, delicate linework (reject bold traditional outlines and heavy solid blackwork)");
+    if (/black (?:and|&) gr[ae]y|\bblack ink\b|\bblackwork\b/.test(k)) requirements.push("the tattoo is black or black and grey only (reject colour tattoos)");
+    else if (/\bcolou?r(?:ful|ed)?\b|\bwatercolou?r\b/.test(k)) requirements.push("the tattoo visibly uses colour ink (reject black-only tattoos)");
+    if (/\b(matching|couples?|mother daughter|sisters?|best friends?|siblings?)\b/.test(k)) requirements.push("the frame shows matching or paired tattoos on two or more people, or one tattoo clearly designed as half of a pair");
   }
   // Аудитория — жёсткое требование к человеку в кадре, первым пунктом чек-листа.
   if (audience) {

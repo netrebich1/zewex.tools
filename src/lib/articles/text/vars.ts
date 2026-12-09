@@ -45,6 +45,12 @@ export const OPENERS = ["observation", "verdict", "question", "fact", "rule", "c
 export const FASHION_ANGLES = ["proportion", "layering", "wearability", "seasonality", "formality", "comfort_tradeoff", "closet_vs_buy", "styling_variation"];
 export const INTERIOR_ANGLES = ["layout", "palette", "materials", "lighting", "storage", "budget_swap", "renter_friendly", "styling_variation", "durability", "scale_and_proportion"];
 
+/** Тату (2026-12-09): без «сделай дома» и «сезона»; вместо них место на теле, боль и время, заживление, смысл, масштаб. */
+export const TATTOO_ANGLES = [
+  "photo_read", "how_to_ask", "placement_read", "who_suits", "pain_and_time", "healing_reality",
+  "meaning", "technique", "size_and_scale", "comparison", "honest_take",
+];
+
 export function isOutfitsNiche(nicheCode: string): boolean {
   return nicheCode === "outfits";
 }
@@ -72,6 +78,7 @@ export function anglesFor(ctx: VarsCtx): readonly string[] {
   const { fashion, interior } = contractsFor(ctx);
   if (fashion) return FASHION_ANGLES;
   if (interior) return INTERIOR_ANGLES;
+  if (String(ctx.recipe.nicheCode || "").includes("tattoo")) return TATTOO_ANGLES;
   return ANGLES;
 }
 

@@ -105,7 +105,14 @@ export function ageRule(keyword: string, niche?: string | null): string {
       : "";
     return `AGE (hard): this topic is for CHILDREN (toddler to tween). The main subject must clearly be a child: ${body}. Reject any photo whose main subject is an adult or an older teen, adult glamour styling, or anything suggestive.${motifTrap}${face}${sex} ${KIDS_AGE_WORDS_RULE}`;
   }
+  // Тату (2026-12-09): тема всегда взрослая, даже со словами «mother daughter», «baby name», «kids names» в ключе.
+  if (isTattooScope(niche)) return "AGE: tattoos are for ADULTS. Reject any photo where the tattooed person is a baby, child or teen.";
   return isChildIntent(keyword, niche) ? "" : "AGE: this topic is for ADULTS. Reject any photo showing a baby, toddler, child or teen, or children's garments.";
+}
+
+/** Ниша тату (2026-12-09): пол по умолчанию любой, возраст всегда взрослый. */
+export function isTattooScope(niche?: string | null): boolean {
+  return /\btattoo\b/i.test(String(niche || ""));
 }
 
 // ── photoGender.ts ──
@@ -158,6 +165,11 @@ export function genderRule(keyword: string, niche?: string | null): GenderRule {
       rule: "GENDER: this topic is about MEN. Reject any photo where the subject is a woman or a girl, and reject photos where a woman is clearly visible next to the man.",
       rejectReason: "женщина в кадре, тема про мужчин",
     };
+  }
+  // Тату (2026-12-09): по крупному плану руки или спины пол часто не определить, а ключи без слова пола
+  // («butterfly tattoo ideas») читают все — правило «только женщины» включается только словом women/female в ключе.
+  if (!female && isTattooScope(niche)) {
+    return { allow: "any", rule: "People of any gender are allowed in the frame.", rejectReason: "" };
   }
   return {
     allow: "female",

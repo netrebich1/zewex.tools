@@ -411,23 +411,25 @@ const TATTOO: NicheProfile = {
     { key: "keyword_age", label: "age group", values: ["teen", "20s", "30s", "40s", "50s", "mature", "none"] },
     { key: "keyword_setting", label: "setting" },
   ],
+  // 2026-12-09: словари сверяются со словами ключа по одному слову, поэтому только однословные значения и крупные
+  // группы мест («leg tattoos» раньше давало «placement is calf»); шея раньше спины — «back of neck».
   required_visuals: [
     { label: "placement", values: {
-      forearm: ["forearm"], arm: ["upper arm", "bicep", "sleeve"], shoulder: ["shoulder"], back: ["back", "spine"],
-      chest: ["chest", "sternum"], ribs: ["ribs", "side"], thigh: ["thigh"], calf: ["calf", "leg"],
-      ankle: ["ankle"], wrist: ["wrist"], hand: ["hand", "finger"], neck: ["neck", "collarbone"],
+      neck: ["neck", "nape", "ear", "throat"], arm: ["arm", "arms", "forearm", "bicep", "sleeve", "elbow"],
+      hand: ["hand", "hands", "finger", "fingers", "wrist", "knuckle"], shoulder: ["shoulder", "collarbone", "clavicle"],
+      back: ["back", "spine"], chest: ["chest", "sternum"], "ribs or hip": ["ribs", "rib", "side", "hip", "stomach", "waist"],
+      leg: ["leg", "legs", "thigh", "calf", "shin", "knee"], "ankle or foot": ["ankle", "foot", "feet"],
     } },
     { label: "style", values: {
-      "fine line": ["fine line", "single needle"], blackwork: ["blackwork", "solid black"],
-      realism: ["realism", "realistic", "portrait"], watercolour: ["watercolour", "watercolor"],
-      geometric: ["geometric"], minimalist: ["minimalist", "minimal"], traditional: ["traditional", "americana"],
-      lettering: ["lettering", "script", "quote"], dotwork: ["dotwork", "stippling"],
+      blackwork: ["blackwork"], realism: ["realism", "realistic", "portrait"], watercolour: ["watercolour", "watercolor"],
+      geometric: ["geometric"], minimalist: ["minimalist", "minimal"], traditional: ["traditional", "americana", "oldschool"],
+      lettering: ["lettering", "script", "quote", "quotes", "word", "words", "name", "names"], dotwork: ["dotwork", "stippling"],
+      tribal: ["tribal", "polynesian", "maori"], japanese: ["japanese", "irezumi"], ornamental: ["ornamental", "mandala"],
     } },
-    { label: "colour mode", values: { "black and grey": ["black and grey", "black and gray", "blackwork"], colour: ["colour", "color", "vibrant"] } },
+    { label: "size", values: { small: ["small", "tiny", "micro", "mini", "little"], large: ["large", "big", "full", "sleeve"] } },
   ],
   exclusive_terms: [
-    { scope: "tattoo|ink|tatt", variants: [["sketch", "drawing", "flash sheet", "stencil", "paper", "design sheet"], ["tattoo", "tattooed", "inked", "skin", "healed"]] },
-    { scope: "tattoo|ink", variants: [["forearm", "wrist", "hand", "arm", "sleeve"], ["thigh", "calf", "ankle", "leg"], ["back", "spine"], ["chest", "sternum", "ribs"]] },
+    { scope: "tattoo|ink|tatt", variants: [["sketch", "drawing", "stencil", "paper"], ["tattoo", "tattoos", "tattooed", "inked", "skin", "healed"]] },
   ],
   diversity_axes: [
     { key: "placement", weight: 2.8, values: {
@@ -450,12 +452,12 @@ const TATTOO: NicheProfile = {
     } },
     { key: "color", weight: 1.4, values: { black: ["black and grey", "black and gray", "black ink"], colour: ["colour", "color", "vibrant"] } },
   ],
-  search_templates: { primary: ["{keyword}"], topup: ["{keyword} tattoo", "{keyword} tattoo ideas", "{keyword} healed tattoo"], negative: ["tattoo stencil", "flash sheet", "temporary tattoo"] },
+  search_templates: { primary: ["{keyword}"], topup: ["{keyword} healed", "{keyword} on skin", "{keyword} real photo"], negative: ["stencil", "flash sheet", "drawing", "sketch", "temporary tattoo", "sticker", "henna", "AI generated"] },
   constraint_specs: {},
-  concept_fields: ["subject", "style", "placement", "size", "colour_mode", "mood", "meaning"],
+  concept_fields: ["subject", "style", "placement", "size", "colour_mode", "who_it_suits", "meaning"],
   fact_block: {
     fields: ["subject", "style", "placement", "size", "colour_mode"],
-    note: "стиль и место на теле обязательны в тексте секции",
+    note: "что изображено, стиль и место на теле обязательны в тексте секции",
     subject_label: "the tattoo itself",
     photo_facts: PHOTO_FACT_DESCRIPTIONS.tattoo,
   },

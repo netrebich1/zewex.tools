@@ -77,7 +77,7 @@
    "name": "Тату",
    "emoji": "🖋️",
    "sortOrder": 71,
-   "isActive": false,
+   "isActive": true,
    "parentCode": null
   },
   {
@@ -2905,456 +2905,7 @@
    "nicheCode": "tattoo",
    "label": "Татуировки",
    "isActive": true,
-   "profile": {
-    "attributes": [
-     {
-      "key": "keyword_placement",
-      "label": "body placement",
-      "values": [
-       "forearm",
-       "upper arm",
-       "sleeve",
-       "shoulder",
-       "back",
-       "spine",
-       "chest",
-       "ribs",
-       "thigh",
-       "calf",
-       "ankle",
-       "wrist",
-       "hand",
-       "finger",
-       "neck",
-       "collarbone",
-       "none"
-      ]
-     },
-     {
-      "key": "keyword_tattoo_style",
-      "label": "tattoo style",
-      "values": [
-       "fine line",
-       "blackwork",
-       "realism",
-       "watercolour",
-       "geometric",
-       "tribal",
-       "minimalist",
-       "traditional",
-       "neo-traditional",
-       "illustrative",
-       "lettering",
-       "dotwork",
-       "none"
-      ]
-     },
-     {
-      "key": "keyword_tattoo_size",
-      "label": "size",
-      "values": [
-       "micro",
-       "small",
-       "medium",
-       "large",
-       "full sleeve",
-       "none"
-      ]
-     },
-     {
-      "key": "keyword_tattoo_subject",
-      "label": "subject / motif"
-     },
-     {
-      "key": "keyword_color_mode",
-      "label": "colour mode",
-      "values": [
-       "black and grey",
-       "colour",
-       "single needle black",
-       "none"
-      ]
-     },
-     {
-      "key": "keyword_aesthetic",
-      "label": "aesthetic"
-     },
-     {
-      "key": "keyword_age",
-      "label": "age group",
-      "values": [
-       "teen",
-       "20s",
-       "30s",
-       "40s",
-       "50s",
-       "mature",
-       "none"
-      ]
-     },
-     {
-      "key": "keyword_setting",
-      "label": "setting"
-     }
-    ],
-    "required_visuals": [
-     {
-      "label": "placement",
-      "values": {
-       "arm": [
-        "upper arm",
-        "bicep",
-        "sleeve"
-       ],
-       "back": [
-        "back",
-        "spine"
-       ],
-       "calf": [
-        "calf",
-        "leg"
-       ],
-       "hand": [
-        "hand",
-        "finger"
-       ],
-       "neck": [
-        "neck",
-        "collarbone"
-       ],
-       "ribs": [
-        "ribs",
-        "side"
-       ],
-       "ankle": [
-        "ankle"
-       ],
-       "chest": [
-        "chest",
-        "sternum"
-       ],
-       "thigh": [
-        "thigh"
-       ],
-       "wrist": [
-        "wrist"
-       ],
-       "forearm": [
-        "forearm"
-       ],
-       "shoulder": [
-        "shoulder"
-       ]
-      }
-     },
-     {
-      "label": "style",
-      "values": {
-       "dotwork": [
-        "dotwork",
-        "stippling"
-       ],
-       "realism": [
-        "realism",
-        "realistic",
-        "portrait"
-       ],
-       "blackwork": [
-        "blackwork",
-        "solid black"
-       ],
-       "fine line": [
-        "fine line",
-        "single needle"
-       ],
-       "geometric": [
-        "geometric"
-       ],
-       "lettering": [
-        "lettering",
-        "script",
-        "quote"
-       ],
-       "minimalist": [
-        "minimalist",
-        "minimal"
-       ],
-       "traditional": [
-        "traditional",
-        "americana"
-       ],
-       "watercolour": [
-        "watercolour",
-        "watercolor"
-       ]
-      }
-     },
-     {
-      "label": "colour mode",
-      "values": {
-       "colour": [
-        "colour",
-        "color",
-        "vibrant"
-       ],
-       "black and grey": [
-        "black and grey",
-        "black and gray",
-        "blackwork"
-       ]
-      }
-     }
-    ],
-    "exclusive_terms": [
-     {
-      "scope": "tattoo|ink|tatt",
-      "variants": [
-       [
-        "sketch",
-        "drawing",
-        "flash sheet",
-        "stencil",
-        "paper",
-        "design sheet"
-       ],
-       [
-        "tattoo",
-        "tattooed",
-        "inked",
-        "skin",
-        "healed"
-       ]
-      ]
-     },
-     {
-      "scope": "tattoo|ink",
-      "variants": [
-       [
-        "forearm",
-        "wrist",
-        "hand",
-        "arm",
-        "sleeve"
-       ],
-       [
-        "thigh",
-        "calf",
-        "ankle",
-        "leg"
-       ],
-       [
-        "back",
-        "spine"
-       ],
-       [
-        "chest",
-        "sternum",
-        "ribs"
-       ]
-      ]
-     }
-    ],
-    "diversity_axes": [
-     {
-      "key": "placement",
-      "values": {
-       "arm": [
-        "upper arm",
-        "bicep",
-        "sleeve"
-       ],
-       "leg": [
-        "thigh",
-        "calf",
-        "ankle"
-       ],
-       "back": [
-        "back",
-        "spine"
-       ],
-       "hand": [
-        "hand",
-        "wrist",
-        "finger"
-       ],
-       "neck": [
-        "neck",
-        "collarbone"
-       ],
-       "ribs": [
-        "ribs"
-       ],
-       "chest": [
-        "chest",
-        "sternum"
-       ],
-       "forearm": [
-        "forearm"
-       ],
-       "shoulder": [
-        "shoulder"
-       ]
-      },
-      "weight": 2.8
-     },
-     {
-      "key": "style",
-      "values": {
-       "dotwork": [
-        "dotwork"
-       ],
-       "realism": [
-        "realism",
-        "realistic"
-       ],
-       "blackwork": [
-        "blackwork"
-       ],
-       "fine line": [
-        "fine line",
-        "single needle"
-       ],
-       "geometric": [
-        "geometric"
-       ],
-       "lettering": [
-        "lettering",
-        "script"
-       ],
-       "traditional": [
-        "traditional"
-       ],
-       "watercolour": [
-        "watercolour",
-        "watercolor"
-       ]
-      },
-      "weight": 2.4
-     },
-     {
-      "key": "size",
-      "values": {
-       "large": [
-        "large",
-        "full sleeve",
-        "big"
-       ],
-       "micro": [
-        "micro",
-        "tiny"
-       ],
-       "small": [
-        "small"
-       ],
-       "medium": [
-        "medium"
-       ]
-      },
-      "weight": 1.8
-     },
-     {
-      "key": "subject",
-      "values": {
-       "animal": [
-        "snake",
-        "butterfly",
-        "bird",
-        "wolf",
-        "lion",
-        "moth"
-       ],
-       "floral": [
-        "flower",
-        "floral",
-        "rose",
-        "peony",
-        "botanical"
-       ],
-       "symbol": [
-        "symbol",
-        "rune",
-        "cross",
-        "heart"
-       ],
-       "abstract": [
-        "abstract",
-        "line art",
-        "shapes"
-       ],
-       "celestial": [
-        "moon",
-        "star",
-        "sun",
-        "celestial"
-       ]
-      },
-      "weight": 2
-     },
-     {
-      "key": "color",
-      "values": {
-       "black": [
-        "black and grey",
-        "black and gray",
-        "black ink"
-       ],
-       "colour": [
-        "colour",
-        "color",
-        "vibrant"
-       ]
-      },
-      "weight": 1.4
-     }
-    ],
-    "search_templates": {
-     "topup": [
-      "{keyword} tattoo",
-      "{keyword} tattoo ideas",
-      "{keyword} healed tattoo"
-     ],
-     "primary": [
-      "{keyword}"
-     ],
-     "negative": [
-      "tattoo stencil",
-      "flash sheet",
-      "temporary tattoo"
-     ]
-    },
-    "constraint_specs": {},
-    "concept_fields": [
-     "subject",
-     "style",
-     "placement",
-     "size",
-     "colour_mode",
-     "mood",
-     "meaning"
-    ],
-    "fact_block": {
-     "note": "стиль и место на теле обязательны в тексте секции",
-     "fields": [
-      "subject",
-      "style",
-      "placement",
-      "size",
-      "colour_mode"
-     ],
-     "photo_facts": {
-      "size": "micro / small / medium / large relative to the body part",
-      "style": "tattoo style (fine line, blackwork, realism, geometric…)",
-      "healed": "fresh or healed, if visible",
-      "framing": "close crop, full placement, body in frame",
-      "subject": "what the tattoo depicts",
-      "linework": "line weight, shading, dotwork, saturation",
-      "standout": "the single detail a reader notices first",
-      "placement": "exact body placement and orientation",
-      "colour_mode": "black and grey / colour, and which colours"
-     },
-     "subject_label": "the tattoo itself"
-    }
-   }
+   "profile": {}
   },
   {
    "nicheCode": "makeup",
@@ -5174,6 +4725,101 @@
      "lexica.art",
      "playgroundai.com",
      "nightcafe.studio"
+    ],
+    "uniqueMode": "soft",
+    "writerMode": "description",
+    "captionMode": "domain_link",
+    "captionTemplate": "{credit} {domain}",
+    "querySuffix": ""
+   },
+   "publish": {
+    "mode": "publish_then_edit",
+    "seoYearUrlPercent": 100
+   }
+  },
+  {
+   "id": "c1a89000-0000-4000-8000-000000000002",
+   "number": 18,
+   "name": "Тату · реальные фото",
+   "description": "Цепочка реальных фото для татуировок (tattoo ideas, small / fine line / forearm / spine tattoos, for women, for men, matching): поиск настоящих тату на коже, строгая оценка (без эскизов, временных тату, процесса, наготы и ИИ), план с местом на теле и смыслом мотива, текст секций со строкой «Ask your artist for:», вступление и заключение, публикация.",
+   "nicheCode": "tattoo",
+   "subnicheCode": null,
+   "format": "REAL_PHOTO",
+   "promptSetId": "c1a80000-0000-4000-8000-000000000002",
+   "isActive": true,
+   "isDefault": false,
+   "stagePromptIds": {
+    "rp_photo_search": "c1a81001-0000-4000-8000-000000000002",
+    "rp_photo_rate": "c1a81002-0000-4000-8000-000000000002",
+    "rp_photo_plan": "c1a81003-0000-4000-8000-000000000002",
+    "rp_section_plan": "c1a81004-0000-4000-8000-000000000002",
+    "stage_7_writer_system": "c1a81005-0000-4000-8000-000000000002",
+    "stage_7_writer_user": "c1a81006-0000-4000-8000-000000000002",
+    "stage_7_intro_outro": "c1a81007-0000-4000-8000-000000000002",
+    "stage_6_image_seo": "c1a81008-0000-4000-8000-000000000002"
+   },
+   "stageModels": {
+    "rp_photo_plan": "openrouter:google/gemini-2.5-flash-lite",
+    "rp_photo_rate": "openrouter:google/gemini-2.5-flash-lite",
+    "rp_photo_search": "openrouter:google/gemini-2.5-flash-lite",
+    "rp_section_plan": "openrouter:google/gemini-2.5-flash-lite",
+    "stage_6_image_seo": "openrouter:google/gemini-2.5-flash-lite",
+    "stage_7_intro_outro": "openrouter:deepseek/deepseek-v4-flash",
+    "stage_7_writer_user": "openrouter:deepseek/deepseek-v4-flash",
+    "stage_7_writer_system": "openrouter:deepseek/deepseek-v4-flash",
+    "stage_8_meta": "openrouter:google/gemini-2.5-flash-lite"
+   },
+   "text": {
+    "batchSize": 5,
+    "personality": null,
+    "wordCount": "compact3",
+    "schemaEnabled": true
+   },
+   "images": {
+    "provider": "openai_image",
+    "model": "gpt-image-2",
+    "quality": "low",
+    "size": "1024x1536",
+    "mode": "group",
+    "groupId": null,
+    "promptId": null,
+    "promptWriterModel": "google/gemini-2.5-flash-lite"
+   },
+   "photoSearch": {
+    "source": "dataforseo",
+    "country": "US",
+    "language": "en",
+    "freshness": "any",
+    "license": "any",
+    "imageType": "photo",
+    "orientation": [
+     "tall",
+     "square"
+    ],
+    "minWidth": 550,
+    "minHeight": 550,
+    "minScore": 8,
+    "candidatesTotal": 120,
+    "ratingBatchSize": 8,
+    "includeDomains": [],
+    "excludeDomains": [
+     "alibaba.com",
+     "aliexpress.com",
+     "amazon.com",
+     "ebay.com",
+     "etsy.com",
+     "shein.com",
+     "temu.com",
+     "sewmamasew.com",
+     "craiyon.com",
+     "lexica.art",
+     "playgroundai.com",
+     "nightcafe.studio",
+     "tattoosai.com",
+     "tattoojenny.com",
+     "inkbox.com",
+     "tattly.com",
+     "momentaryink.com"
     ],
     "uniqueMode": "soft",
     "writerMode": "description",
