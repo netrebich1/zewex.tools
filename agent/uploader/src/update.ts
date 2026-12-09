@@ -8,8 +8,8 @@
  * Работает только в собранной версии на Windows (dist/*.js); в режиме разработки (tsx) и на других системах — пропуск.
  */
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { log } from "./log";
 import { dataDir } from "./paths";
 import { AGENT_VERSION } from "./protocol";
@@ -77,14 +77,11 @@ export async function maybeUpdate(latest: string | undefined, latestUrl: string 
     // записаться, и он с утра качал 35 МБ каждые 20 секунд по кругу. Теперь падение при копировании = одна попытка раз в 6 часов.
     writeFileSync(mark, String(Date.now()), "utf8");
     writeFileSync(join(dir, "pending.txt"), root, "utf8");
-    log.info(`обновление до ${latest}: копирую файлы`);
-    // Копируем сами: dist и node_modules заменяются на ходу; node.exe занят этим процессом — его только если другой размер.
-    const self = join(__dirname, "..");
-    cpSync(root, self, {
-      recursive: true, force: true,
-      filter: (src) => basename(src) !== "node.exe" || !existsSync(join(self, "node.exe")) || statSync(src).size !== statSync(join(self, "node.exe")).size,
-    });
-    log.info(`обновление до ${latest} готово — перезапускаюсь`);
+    // 09.12.2026: сами больше не копируем. cpSync поверх своей же папки на ПК владельца молча убивал процесс до первого файла
+    // (16.11, 26.11, 28.11, 30.11, 09.12 — каждый раз ручная установка; в пустую папку тот же вызов проходит). Копирует запускатель
+    // ZewexUploader.cmd (xcopy по pending.txt после кода 75) — уже после выхода node.exe, когда файлы никем не заняты.
+    // Запускатели до 0.1.6 копировать не умели, но таких установок не осталось (все агенты ≥ 0.1.14).
+    log.info(`обновление до ${latest} готово — выхожу, файлы скопирует запускатель`);
     process.exit(UPDATE_EXIT_CODE);
   } catch (e) {
     log.warn(`автообновление до ${latest} не удалось — продолжаю на ${AGENT_VERSION}`, e);
