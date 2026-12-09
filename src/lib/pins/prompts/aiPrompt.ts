@@ -10,7 +10,7 @@
 
 import { aiChat, type AiCtx } from "@/lib/pins/ai/client";
 import { AiError } from "@/lib/pins/ai/errors";
-import { getAiStyle, KIDS_AI_CATEGORY, MEN_AI_CATEGORY, type AiStyle } from "./aiStyles";
+import { getAiStyle, KIDS_AI_CATEGORY, MEN_AI_CATEGORY, TATTOO_AI_CATEGORY, WEDDING_AI_CATEGORY, type AiStyle } from "./aiStyles";
 import type { ElementTags } from "./elements";
 
 export const AI_PROMPT_BATCH_SIZE = 3;
@@ -24,6 +24,25 @@ export type Audience = "women" | "men" | "mix" | "kids";
 
 /** Категории стилей со своей аудиторией: их батчи не смешиваются с остальными, аудитория берётся отсюда. */
 const CATEGORY_AUDIENCE: Record<string, Audience> = { [MEN_AI_CATEGORY]: "men", [KIDS_AI_CATEGORY]: "kids" };
+
+/**
+ * Категории стилей со своим предметом съёмки (2026-12-09): аудитория остаётся от сайта (у тату — ещё и по словам
+ * ключа), а в системный промт добавляется блок темы. Их батчи тоже не смешиваются с остальными.
+ */
+export type StyleTheme = "tattoo" | "wedding";
+const CATEGORY_THEME: Record<string, StyleTheme> = { [TATTOO_AI_CATEGORY]: "tattoo", [WEDDING_AI_CATEGORY]: "wedding" };
+
+/** Пол людей на тату-пине: слова ключа («for men», «for women», «matching», «couple») важнее аудитории сайта. */
+export function tattooAudience(keyword: string, fallback: Audience): Audience {
+  const k = keyword.toLowerCase();
+  if (/\b(couples?|matching|his and hers|husband and wife|siblings?|brother and sister|family|unisex)\b/.test(k)) return "mix";
+  const men = /\b(men|mens|men's|man|male|guys?|dads?|fathers?|brothers?|masculine)\b/.test(k);
+  const women = /\b(women|womens|women's|woman|female|girls?|ladies|feminine|moms?|mothers?|daughters?|sisters?)\b/.test(k);
+  if (men && women) return "mix";
+  if (men) return "men";
+  if (women) return "women";
+  return fallback === "kids" ? "women" : fallback;
+}
 
 export type AiPromptStyleInput = {
   id: string;
@@ -100,7 +119,52 @@ hair clips. Kids' hair: real children's hair texture — fine, curly, coily, str
 === end KIDS LOCK ===
 `;
 
-function buildGenderBlock(genderTarget: string): string {
+const TATTOO_SUBJECT_BLOCK = `
+=== TATTOO SUBJECT (HARD RULE — overrides Step 0 niche detection and any niche vocabulary below) ===
+This pin is for a TATTOO IDEAS article. The hero of EVERY photo is a real, HEALED tattoo on real human skin.
+Read the topic for three things and show exactly them: PLACEMENT (forearm, wrist, spine, collarbone, hand, finger, ankle,
+thigh, chest, back, sleeve...), STYLE (fine line, minimalist, traditional, blackwork, black and grey realism, watercolor,
+ornamental, script...) and MOTIF (rose, butterfly, snake, dragon, lettering...). What the topic does not name, choose as
+the most typical for it and VARY it across frames.
+- The tattoo is in sharp focus and large enough to read; frame the body part close-up or the person from the waist up.
+  A face is optional. In collages every frame is a DIFFERENT person with a DIFFERENT design on the same theme.
+- The ink sits IN the skin: slightly soft line edges, the design follows the curve of the body, pores, fine hairs and
+  natural skin tone are visible through and around it, matte finish. Never a flat sticker or a drawing pasted on a photo.
+- Healed only: no redness, blood, cling film, ointment shine or needles in skin.
+- People are ADULTS only. Placements such as ribs, sternum, hip or thigh are shown clothed (top, shorts, a
+  modest crop) — never nudity, never lingerie focus.
+- Lettering inside a tattoo: at most 1-3 short, correctly spelled words, and only when the topic is about script,
+  quotes, names or words. Otherwise the tattoo contains no text.
+- Never: hate, gang or prison symbols, celebrity faces, film or cartoon characters, brand or studio logos.
+- Props, labels and micro-icons come from the tattoo world only: sketch paper, ink, stencil, tattoo machine, studio chair.
+  Do NOT turn the subject into nails, hair, outfits or decor even if the site niche says so.
+=== end TATTOO SUBJECT ===
+`;
+
+const WEDDING_SUBJECT_BLOCK = `
+=== WEDDING SUBJECT (HARD RULE) ===
+This pin is for a WEDDING ideas article. Read the topic to decide WHO and WHAT is shown:
+- wedding dress / bridal look -> a BRIDE (adult woman), full length or knee-up, the silhouette, fabric and details of the dress fully visible;
+- wedding guest / bridesmaid / mother of the bride or groom / rehearsal dinner / bridal shower / engagement outfit ->
+  an adult woman of the fitting age in that outfit, full length, in a wedding or event setting. A guest, bridesmaid or
+  mother is NEVER in a white bridal gown unless the topic says so;
+- wedding hair -> head and shoulders, mostly back or three-quarter view, the styling and hair accessories clearly visible;
+- wedding nails -> close-up of hands, optionally with a ring or a bouquet; wedding makeup -> close-up of the face;
+- veil, shoes, jewelry, bouquet, cake, decor, invitations -> the object itself is the hero.
+Settings are real wedding places: bridal suite by a window, garden, church steps, beach, vineyard, reception hall.
+Fabrics look real: lace, tulle, satin, chiffon with natural folds and creases. Elegant and calm, never costume-like.
+A groom or other men may appear ONLY when the topic is about the couple, the groom or the wedding party as a whole;
+this is the single exception to the gender rule above. Brides are always adults.
+In collages every frame is a different woman and a different variation of the topic.
+=== end WEDDING SUBJECT ===
+`;
+
+function buildGenderBlock(genderTarget: string, theme?: StyleTheme): string {
+  if (theme) {
+    const base = buildGenderBlock(genderTarget);
+    const subject = theme === "tattoo" ? TATTOO_SUBJECT_BLOCK : WEDDING_SUBJECT_BLOCK;
+    return base + (base.includes("PHOTO REALISM OF PEOPLE") ? "" : PEOPLE_REALISM_BLOCK) + subject;
+  }
   const g = (genderTarget || "women").toLowerCase();
   if (g === "kids") return KIDS_LOCK_BLOCK + PEOPLE_REALISM_BLOCK;
   if (g === "men") {
@@ -112,12 +176,12 @@ function buildGenderBlock(genderTarget: string): string {
   return `\n=== GENDER LOCK (HARD RULE) ===\nWhenever a HUMAN model, portrait, hands, body, silhouette, face or lifestyle figure appears in the pin, it MUST be FEMALE. Only women, only feminine hands, only female hair models, only female fashion looks. Never show men or masculine figures. If the style would normally show a man, replace with a woman of the appropriate aesthetic. For niches with no people (product, interior, macro), this rule is inert.\n=== end GENDER LOCK ===\n`;
 }
 
-export function buildSystemPrompt(topic: string, headlineLanguage: string, nicheLock: string, genderTarget: string): string {
+export function buildSystemPrompt(topic: string, headlineLanguage: string, nicheLock: string, genderTarget: string, theme?: StyleTheme): string {
   const lock = (nicheLock || "").trim();
   const nicheLockBlock = lock && lock.toLowerCase() !== "all"
     ? `\n=== NICHE LOCK (HARDEST RULE — overrides Step 0 niche detection) ===\nThe user has EXPLICITLY locked the niche to: ${lock.toUpperCase()}.\nThe subject of every prompt MUST be ${lock.toUpperCase()} regardless of how the topic reads.\nExample: if the topic is "ombre" and the lock is HAIR, the subject is HAIR ombre — NOT nail ombre, NOT outfit ombre. If the topic is "chrome" and the lock is NAILS, the subject is chrome NAILS — not chrome hair.\nAll labels, micro-icons, decorative objects and props MUST come from the ${lock.toUpperCase()} vocabulary defined below. The locked niche wins over any keyword in the topic that could suggest another niche.\n=== end NICHE LOCK ===\n`
     : "";
-  const genderBlock = buildGenderBlock(genderTarget);
+  const genderBlock = buildGenderBlock(genderTarget, theme);
   return `You are an expert Pinterest FASHION & BEAUTY pin art director and image-prompt engineer.
 You THINK FOR YOURSELF. The style block you receive is creative DIRECTION, not a template
 to fill in. Your job is to make real art-director decisions for the SPECIFIC topic and write
@@ -425,9 +489,14 @@ function extractRows(json: unknown): RawPromptRow[] {
 async function callBatch(ctx: AiCtx, input: AiPromptInput, batch: ResolvedStyle[], timeoutMs: number): Promise<AiPromptResult[]> {
   // мужские и детские стили рисуют своих героев на любом сайте; батчи с ними не смешиваются (см. generateAiPrompts)
   const own = batch.length ? CATEGORY_AUDIENCE[batch[0].style.category] : undefined;
-  const audience = own && batch.every((b) => CATEGORY_AUDIENCE[b.style.category] === own) ? own : input.audience;
-  const system = buildSystemPrompt(input.keyword.trim(), input.language || "en", input.niche, audience);
-  const user = buildUserMessage(input, batch);
+  let audience = own && batch.every((b) => CATEGORY_AUDIENCE[b.style.category] === own) ? own : input.audience;
+  // тату и свадьба: свой блок темы в системном промте; у тату пол людей — по словам ключа
+  const t = batch.length ? CATEGORY_THEME[batch[0].style.category] : undefined;
+  const theme = t && batch.every((b) => CATEGORY_THEME[b.style.category] === t) ? t : undefined;
+  if (theme === "tattoo") audience = tattooAudience(`${input.keyword} ${input.topic}`, audience);
+  // тема тату сильнее ниши сайта (ногти / причёски / одежда): замок ниши ставится на «tattoo»
+  const system = buildSystemPrompt(input.keyword.trim(), input.language || "en", theme === "tattoo" ? "tattoo" : input.niche, audience, theme);
+  const user = buildUserMessage(theme === "tattoo" ? { ...input, niche: "tattoo" } : input, batch);
   const res = await aiChat(ctx, "text_main", {
     system,
     user,
@@ -485,7 +554,7 @@ export async function generateAiPrompts(ctx: AiCtx, input: AiPromptInput, opts?:
 
   // мужские и детские стили — отдельными батчами: у них своя аудитория в системном промте
   const batches: ResolvedStyle[][] = [];
-  const groupOf = (s: ResolvedStyle) => CATEGORY_AUDIENCE[s.style.category] ?? "";
+  const groupOf = (s: ResolvedStyle) => CATEGORY_AUDIENCE[s.style.category] ?? CATEGORY_THEME[s.style.category] ?? "";
   for (const g of [...new Set(selected.map(groupOf))]) {
     const group = selected.filter((s) => groupOf(s) === g);
     for (let i = 0; i < group.length; i += AI_PROMPT_BATCH_SIZE) batches.push(group.slice(i, i + AI_PROMPT_BATCH_SIZE));

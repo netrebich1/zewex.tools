@@ -96,11 +96,29 @@ const TOPIC_SAMPLES: Record<string, string[]> = {
     "kids easter outfits", "boys fade haircut", "toddler boy outfits", "hair bow hairstyles", "girls birthday party outfits",
     "back to school hairstyles", "family photo outfits kids", "little girl ponytail hairstyles", "baby girl summer outfits", "curly haircuts for boys",
   ],
+  // Тату: место на теле, стиль и мотив; женские, мужские и парные темы чередуются.
+  tattoo: [
+    "small tattoos for women", "forearm tattoos for men", "fine line flower tattoo", "spine tattoos for women", "sleeve tattoos for men",
+    "butterfly tattoo", "minimalist tattoo ideas", "hand tattoos for women", "traditional tattoo ideas", "collarbone tattoo",
+    "snake tattoo", "matching tattoos for best friends", "chest tattoos for men", "rose tattoo", "ankle tattoos for women",
+    "dragon tattoo", "script tattoo ideas", "back tattoos for men", "wrist tattoos for women", "red ink tattoo",
+    "finger tattoos", "lion tattoo for men", "moon tattoo", "thigh tattoos for women", "patchwork tattoo",
+  ],
+  // Свадьба: разделы свадебного пула (платье невесты, гости, причёски, ногти, подружки и мамы, образы до и после, макияж, аксессуары).
+  wedding: [
+    "lace wedding dress", "wedding guest outfit", "wedding hairstyles for long hair", "wedding nails for bride", "sage green bridesmaid dresses",
+    "bridal shower outfit", "natural bridal makeup", "wedding veil ideas", "satin wedding dress", "fall wedding guest dress",
+    "wedding updo", "mother of the bride dresses", "rehearsal dinner outfit", "bridal shoes", "boho wedding dress",
+    "summer wedding guest dress", "bridesmaid hairstyles", "french tip wedding nails", "engagement photo outfits", "long sleeve wedding dress",
+    "beach wedding guest dress", "short hair wedding styles", "black bridesmaid dresses", "courthouse wedding outfit", "pearl wedding accessories",
+  ],
 };
 
 /** Ниша темы примера: у мужских — по слову в ключе (борода / волосы / образ). */
 function topicNiche(category: string, topic: string, def: string): string {
   if (category === "kids") return /hair|braid|bun|ponytail|cut|bow|curl/.test(topic) ? "hair" : "outfit";
+  if (category === "tattoo") return "tattoo";
+  if (category === "wedding") return /nail/.test(topic) ? "nails" : /hair|updo/.test(topic) ? "hair" : /makeup/.test(topic) ? "makeup" : "outfit";
   if (category !== "men") return def;
   if (/beard|mustache|goatee/.test(topic)) return "beard";
   if (/hair|cut|perm|fade|taper|buzz|mullet/.test(topic)) return "hair";
@@ -187,7 +205,7 @@ async function main() {
       byTopic.set(t, [...(byTopic.get(t) ?? []), s]);
     }
     prompts = [];
-    const men = category === "men" || category === "kids";
+    const men = category === "men" || category === "kids" || category === "tattoo" || category === "wedding";
     for (const [t, list] of byTopic) {
       const tn = topicNiche(category, t, niche);
       for (const s of list) sampleOf.set(s.id, { keyword: t, niche: tn });
