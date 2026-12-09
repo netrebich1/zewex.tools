@@ -159,3 +159,22 @@ export function cleanWeddingH1(h1: string, kind: "nails" | "hair" | "dresses", s
   }
   return h.replace(/\s{2,}/g, " ").trim();
 }
+
+const WEDDING_WORD = /\b(wedding|weddings|bridal|bride|brides|bridesmaids?)\b/i;
+const WEDDING_HEAD = /\b(nails?|manicures?|pedicures?|dress(?:es)?|gowns?|outfits?|hairstyles?|hairdos?|updos?|hair)\b/i;
+
+/** В ключе или запросе уже есть свадебное слово. */
+export function hasWeddingWord(s: string): boolean {
+  return WEDDING_WORD.test(String(s || ""));
+}
+
+/**
+ * Свадебный сценарий, а слова wedding в ключе нет («Updo Hairstyles for Long Hair») — ставим его перед главным словом
+ * («Updo Wedding Hairstyles for Long Hair»), иначе в начало. Просьба владельца 2026-12-09: без слова wedding фото и текст «мимо».
+ */
+export function weddingize(s: string, lower = false): string {
+  const src = String(s || "").trim();
+  if (!src || hasWeddingWord(src)) return src;
+  const w = lower ? "wedding" : "Wedding";
+  return WEDDING_HEAD.test(src) ? src.replace(WEDDING_HEAD, (m) => `${w} ${m}`) : `${w} ${src}`;
+}

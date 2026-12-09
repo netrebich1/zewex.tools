@@ -6,7 +6,7 @@
  * настройка запуска → сценарий (`run.yearInUrlPercent` → `publish.seoYearUrlPercent`).
  * Если план уже дал валидные значения (или мета уже есть) — ИИ не вызывается, только проверка и правки.
  */
-import { cleanTattooH1, cleanWeddingH1, isTattooNiche, polishWeddingText, weddingKind } from "@/lib/articles/text/tattoo";
+import { weddingize, cleanTattooH1, cleanWeddingH1, isTattooNiche, polishWeddingText, weddingKind } from "@/lib/articles/text/tattoo";
 import { prisma } from "@/lib/db";
 import { AiError, backoffMs } from "@/lib/pins/ai/errors";
 import { aiChat } from "@/lib/articles/ai";
@@ -705,7 +705,8 @@ No filler words in the title ("Ideas / Looks / Best / Stunning / Must-Try / Top"
   if (isTattooNiche(recipe.nicheCode)) seoMeta.h1 = cleanTattooH1(seoMeta.h1);
   const weddingK = weddingKind(recipe.subnicheCode);
   if (weddingK) {
-    seoMeta.h1 = cleanWeddingH1(seoMeta.h1, weddingK, article.id);
+    seoMeta.h1 = weddingize(cleanWeddingH1(seoMeta.h1, weddingK, article.id));
+    seoMeta.seo_title = weddingize(seoMeta.seo_title);
     seoMeta.meta_description = polishWeddingText(seoMeta.meta_description);
     seoMeta.seo_title = polishWeddingText(seoMeta.seo_title);
   }

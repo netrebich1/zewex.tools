@@ -4,6 +4,7 @@
  * переопределения поиска). Правка сценария после запуска на уже созданные статьи не влияет — их исполняет воркер по снимку.
  * Готовность сценария (все промты этапов есть, у пользователя есть правила слотов) считается здесь же для шага «Сценарий».
  */
+import { hasWeddingWord, weddingize, weddingKind } from "@/lib/articles/text/tattoo";
 import { prisma } from "@/lib/db";
 import type { CurrentUser } from "@/lib/auth";
 import type { ArtFormat, ArtRecipe, Prisma } from "@prisma/client";
@@ -182,7 +183,9 @@ export async function launchArticles(me: CurrentUser, input: LaunchInput): Promi
     const photoReview = reviewFor(k, recipe);
     return {
       teamId: site.teamId, siteId: site.id, runId: run.id, recipeId: recipe.id, createdById: me.id,
-      keyword: k.keyword, seoKeyword: k.seoKeyword ?? "", focusKeyword: k.focusKeyword ?? "",
+      keyword: k.keyword, seoKeyword: k.seoKeyword ?? "",
+      // Свадебный сценарий (2026-12-09): ключ без слова wedding получает его в фокус-ключе — поиск, оценка фото и текст идут по свадебной теме.
+      focusKeyword: k.focusKeyword || (weddingKind(recipe.subnicheCode) && !hasWeddingWord(k.keyword) ? weddingize(k.keyword) : ""),
       format: recipe.format, photoCount: k.photoCount ?? pickPhotoCount(input.settings.photoCount), photoReview, publishMode: input.settings.publishMode,
       recipe: snapshotOf(k, recipe) as unknown as Prisma.InputJsonValue, status: "PENDING", stage: firstStage(recipe.format), attempts: 0, priority: 0,
       ...(sheet && k.sheetRow ? { sheetRow: k.sheetRow, sheetTab: sheet.tab } : {}),

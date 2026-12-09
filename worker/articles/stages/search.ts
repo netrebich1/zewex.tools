@@ -12,6 +12,7 @@ import type { Article, Prisma } from "@prisma/client";
 import { PHOTO_LOOPS, type ArticleCursor, type ArticleFacts } from "@/lib/articles/types";
 import { getNicheProfile, specializeProfile } from "@/lib/articles/photo/profile";
 import { buildSearchQuery, hostOf, isBlockedDomain, nextGeo, normalizeSearchConfig, searchImagesWithFallback, searchSerpApi, type PhotoCandidateInput, type SearchCfg, type SearchResult } from "@/lib/articles/photo/search";
+import { hasWeddingWord, weddingize, weddingKind } from "@/lib/articles/text/tattoo";
 import { fallbackTrendBrief, generateTopupQueries, languageName, translateSearchQueries } from "@/lib/articles/photo/queries";
 import { buildFashionContract, buildInteriorContract, buildTopicContract, isInteriorNiche, profileScope } from "@/lib/articles/photo/contracts";
 import { audienceFacts } from "@/lib/articles/photo/audience";
@@ -144,6 +145,8 @@ export const search: ArtStageHandler = async (ctx) => {
 
   /** Выполнить один запрос: перевод (не-en гео), кэш по тексту запроса, провайдеры, фильтры доменов/размеров, запись кандидатов. */
   const runQuery = async (englishQuery: string, limit: number, queryIndex: number, runCfg: SearchCfg, label: string): Promise<RunOutcome> => {
+    // Свадебный сценарий: каждый поисковый запрос обязан содержать wedding/bridal — без него выдача уходит в обычные причёски и ногти.
+    if (weddingKind(recipe.subnicheCode) && !hasWeddingWord(englishQuery)) englishQuery = weddingize(englishQuery, true);
     let searchText = englishQuery;
     let translated = false;
     if (runCfg.language.slice(0, 2) !== "en") {
