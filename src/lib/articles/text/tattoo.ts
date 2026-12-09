@@ -135,6 +135,7 @@ export function polishWeddingText(html: string): string {
   s = s.replace(/\b(your|the|her)\s+(?:big|special)\s+day\b/gi, "$1 wedding day").replace(/\b(?:big|special)\s+day\b/gi, "wedding day");
   s = s.replace(/\bstunning\b/gi, "striking").replace(/\bbreathtaking\b/gi, "striking").replace(/\btimeless elegance\b/gi, "a classic look");
   s = s.replace(/\bdream (dress|wedding|gown|ceremony)\b/gi, "$1").replace(/\bfairytale\b/gi, "romantic");
+  s = s.replace(/[;,]\s*(?:and\s+)?consider [^.;<]{0,40}\bfor an? (?:petite|tall|curvy|short|plus-size) (?:frame|figure|bride)s?/gi, "");
   s = s.replace(/\bis perfect for\b/gi, "suits").replace(/\bperfect for\b/gi, "a good fit for");
   return s.replace(/ {2,}/g, " ");
 }
@@ -144,12 +145,12 @@ const WEDDING_TAILS: Record<string, string[]> = {
   hair: ["With and Without a Veil", "That Hold Through the Last Dance", "From Sleek and Low to Soft and Loose", "to Bring to Your Hair Trial"],
   dresses: ["by Silhouette, Neckline and Train", "From Clean and Simple to Full and Detailed", "to Save Before Your First Fitting", "With Sleeves, Trains and Open Backs"],
 };
-const FILLER_TAIL = /\s*[:,]?\s*(?:(?:for|on)\s+(?:your|the|a|every)\s+(?:big|special|dream|perfect|wedding)?\s*(?:day|ceremony|wedding|moment|celebration)|that\s+wow|to\s+inspire\s+you|you(?:'ll| will)\s+love|for\s+(?:every|the)\s+bride|for\s+brides?)\s*$/i;
+const FILLER_TAIL = /\s*[:,]?\s*(?:(?:for|on)\s+(?:your|the|a|every)\s+(?:big|special|dream|perfect|wedding)?\s*(?:day|ceremony|wedding|moment|celebration)|that\s+wow|for\s+your\s+i\s+do'?s?|to\s+inspire\s+you|you(?:'ll| will)\s+love)\s*$/i;
 
 /** H1 свадебной статьи: хвост-пустышка («for Your Big Day», «that Wow») заменяется предметным, свой у каждой статьи. */
 export function cleanWeddingH1(h1: string, kind: "nails" | "hair" | "dresses", seed: string): string {
   let h = String(h1 || "").replace(/\s*&\s*/g, " and ").replace(/:\s+(for|with|in|on|from|that|to)\b/gi, " $1");
-  h = h.replace(/\b(?:Elegant|Stunning|Gorgeous|Beautiful|Dreamy|Chic|Timeless)\s+/g, "");
+  h = h.replace(/\b(?:Elegant|Stunning|Gorgeous|Beautiful|Dreamy|Chic|Timeless|Intricate)\s+/g, "");
   if (FILLER_TAIL.test(h)) {
     const tails = WEDDING_TAILS[kind];
     let n = 0;
