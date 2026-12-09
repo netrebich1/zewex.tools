@@ -1,12 +1,13 @@
 /**
  * Визиты агента только за аналитикой Pinterest (фаза `stats`): для сайтов с сопоставленным профилем, по которым статистика
- * не снималась дольше 20 часов. Сайты, которые заливаются в этот день, отдают аналитику в том же визите — заливки или проверки
+ * не снималась дольше 20 часов. С 09.12.2026 агент с расписанием заливки ходит за аналитикой только ночью (см. statsRunsTick). Сайты, которые заливаются в этот день, отдают аналитику в том же визите — заливки или проверки
  * (AgentTask.stats), отдельный визит им не нужен. Когда: сразу после закрытия запуска заливки (с 26.11), ночь 03:00–07:00
  * по Киеву (если ПК с агентом включён) и «догоняющее» после 15:00.
  * В одном окне — один запуск на агента, даже если часть визитов упала. Сохранение — `savePinStats` (src/lib/projects/stats.ts).
  */
 import { prisma } from "@/lib/db";
 import { agentTeamId } from "./teams";
+import { parseSchedule } from "./types";
 
 export const STATS_AGENT_VERSION = "0.1.8";
 /** Аналитику в визите заливки снимаем, если её не снимали дольше этого. */
@@ -23,15 +24,22 @@ export function versionGte(v: string | null | undefined, min: string): boolean {
 export async function statsRunsTick(now = new Date()): Promise<number> {
   const k = now.toLocaleString("sv-SE", { timeZone: "Europe/Kyiv" });
   const hour = Number(k.slice(11, 13)), minute = Number(k.slice(14, 16));
-  const from = hour >= 3 && hour < 7 ? 3 : hour >= 15 ? 15 : null;
-  const windowSince = from == null ? null : new Date(now.getTime() - ((hour - from) * 60 + minute) * 60_000);
+  const night = hour >= 3 && hour < 7;
+  // Начало окна — ровно HH:00:00 (без секунд текущего тика, иначе запуск, созданный в 03:00:10, не считался «уже был в этом окне»).
+  const startOf = (from: number) => new Date(Math.floor(now.getTime() / 60_000) * 60_000 - ((hour - from) * 60 + minute) * 60_000);
   let created = 0;
   const agents = await prisma.uplAgent.findMany({ where: { revokedAt: null, status: { not: "offline" } } });
   for (const a of agents) {
     if (!versionGte(a.version, STATS_AGENT_VERSION)) continue;
+    // 09.12.2026, владелец: днём профили Dolphin открываются поверх окон и мешают работать. Агент с ночным расписанием заливки
+    // (ПК включён ночью) ходит за аналитикой только ночью: 03:00–07:00 по Киеву, без дневного «догона» и без обхода после заливки.
+    // Агент без расписания (заливают руками днём, ночью ПК выключен) — как раньше: ещё после 15:00 и сразу после заливки.
+    const nightOnly = parseSchedule(a.schedule).enabled;
+    const from = night ? 3 : !nightOnly && hour >= 15 ? 15 : null;
+    const windowSince = from == null ? null : startOf(from);
     // Сразу после заливки (запуск закрыт за последние 3 часа): агент в работе и ПК включён — обходим остальные сайты команды,
     // по которым сегодня не заливали (владелец 26.11: «заходим проверять заливку — тогда же собираем статистику, и по всем сайтам»).
-    const afterUpload = await prisma.uplRun.findFirst({ where: { agentId: a.id, source: { not: "stats" }, status: "DONE", finishedAt: { gte: new Date(now.getTime() - 3 * 3600_000) } }, orderBy: { finishedAt: "desc" }, select: { finishedAt: true } });
+    const afterUpload = nightOnly ? null : await prisma.uplRun.findFirst({ where: { agentId: a.id, source: { not: "stats" }, status: "DONE", finishedAt: { gte: new Date(now.getTime() - 3 * 3600_000) } }, orderBy: { finishedAt: "desc" }, select: { finishedAt: true } });
     const since = afterUpload?.finishedAt && (!windowSince || afterUpload.finishedAt > windowSince) ? afterUpload.finishedAt : windowSince;
     if (!since) continue;
     const blocked = await prisma.uplRun.count({ where: { agentId: a.id, OR: [{ status: { in: ["QUEUED", "RUNNING", "VERIFYING"] } }, { source: "stats", createdAt: { gte: since } }] } });
