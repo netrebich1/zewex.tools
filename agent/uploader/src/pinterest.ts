@@ -147,7 +147,11 @@ export async function bulkUpload(page: Page, filePath: string, bulkUrl: string |
           again = true;
           break;
         }
-        throw new AgentError("pinterest_rejected", `Pinterest: ${said}${attempt > 1 ? " (дважды подряд)" : ""}`, await screenshot(page), await pageHtml(page));
+        // 09.12.2026: общий текст «something went wrong» причину не называет — открываем «See errors» и читаем подробности.
+        const details = await readUploadErrors(page, text);
+        if (details) log.warn(`Pinterest, подробности отказа: ${details}`);
+        const why = details ? `${details.slice(0, 170)} · ${said.slice(0, 60)}` : said;
+        throw new AgentError("pinterest_rejected", `Pinterest${attempt > 1 ? " (дважды подряд)" : ""}: ${why}`.slice(0, 250), await screenshot(page), await pageHtml(page));
       }
       if (S.success.test(fresh)) {
         const m = /(\d+)\s*pins?/i.exec(fresh);
@@ -158,6 +162,24 @@ export async function bulkUpload(page: Page, filePath: string, bulkUrl: string |
     if (!again) throw new AgentError("upload_form_changed", "после выбора файла Pinterest не показал ни подтверждения, ни ошибки за 90 с", await screenshot(page), await pageHtml(page));
     await onStep("Pinterest ответил «попробуйте позже» — жду минуту и повторяю");
     await sleep(rand(60_000, 90_000));
+  }
+}
+
+/** Нажать «See errors» у отклонённого файла и вернуть появившийся текст (до 1500 знаков); нет кнопки или текста — null. */
+async function readUploadErrors(page: Page, before: string): Promise<string | null> {
+  try {
+    // Всплывающее «Hmm…that didn't work» перекрывает страницу — закрываем его.
+    await page.keyboard.press("Escape").catch(() => {});
+    await sleep(800);
+    const btn = await firstVisible(page, S.seeErrors, 3000);
+    if (!btn) return null;
+    await page.locator(btn).first().click({ timeout: 5000 });
+    await sleep(3000);
+    const after = (await page.locator("body").innerText().catch(() => "")).slice(0, 40000);
+    const fresh = diff(before, after).replace(/\s+/g, " ").trim();
+    return fresh ? fresh.slice(0, 1500) : null;
+  } catch {
+    return null;
   }
 }
 

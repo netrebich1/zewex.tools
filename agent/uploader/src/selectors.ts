@@ -34,7 +34,9 @@ export const PINTEREST = {
   failure: /error|invalid|failed|wrong format|couldn.t|could not|unable|not supported|too many|limit|try again/i,
   /** Разовый сбой Pinterest («Sorry, something went wrong. Please try again later») — агент повторяет один раз; лимиты не повторяем */
   tryLater: /something went wrong|try again later/i,
-  hardLimit: /too many|limit|invalid|wrong format|not supported/i,
+  /** Кнопка у отклонённого файла на странице массовой загрузки — открывает список ошибок */
+  seeErrors: ['button:has-text("See errors")', 'a:has-text("See errors")', '[role="button"]:has-text("See errors")'],
+  hardLimit:/too many|limit|invalid|wrong format|not supported/i,
   /** Текст, по которому видно, что страница массовой загрузки вообще нарисовалась */
   bulkPageText: /bulk create pins|upload \.csv file/i,
   /** Профиль → вкладка Created (проверено 2026-11-02): блок «Scheduled Pins», под ним «4 Pins · Only visible to you». */
