@@ -145,7 +145,7 @@ const WEDDING_TAILS: Record<string, string[]> = {
   hair: ["With and Without a Veil", "That Hold Through the Last Dance", "From Sleek and Low to Soft and Loose", "to Bring to Your Hair Trial"],
   dresses: ["by Silhouette, Neckline and Train", "From Clean and Simple to Full and Detailed", "to Save Before Your First Fitting", "With Sleeves, Trains and Open Backs"],
 };
-const FILLER_TAIL = /\s*[:,]?\s*(?:(?:for|on)\s+(?:your|the|a|every)\s+(?:big|special|dream|perfect|wedding)?\s*(?:day|ceremony|wedding|moment|celebration)|that\s+wow|for\s+your\s+i\s+do'?s?|to\s+inspire\s+you|you(?:'ll| will)\s+love)\s*$/i;
+const FILLER_TAIL = /\s*[:,]?\s*(?:(?:for|on)\s+(?:your|the|a|every)\s+(?:(?:big|special|dream|perfect|wedding)\s+){0,2}(?:day|ceremony|wedding|moment|celebration)|for\s+(?:any|every|all|special)?\s*occasions?|that\s+wow|for\s+your\s+i\s+do'?s?|to\s+inspire\s+you|you(?:'ll| will)\s+love)\s*$/i;
 
 /** H1 свадебной статьи: хвост-пустышка («for Your Big Day», «that Wow») заменяется предметным, свой у каждой статьи. */
 export function cleanWeddingH1(h1: string, kind: "nails" | "hair" | "dresses", seed: string): string {
