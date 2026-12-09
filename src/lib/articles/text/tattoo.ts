@@ -63,3 +63,38 @@ export function tattooHeadingFromFacts(facts: unknown, description?: string | nu
   const first = text(description).split(/[.,;]/)[0] || "";
   return first ? titleCase(short(first.replace(/^(?:a|an|the)\s+/i, ""), 7)) : "Tattoo Idea";
 }
+
+const up = (c: string) => c.toUpperCase();
+
+/**
+ * Штампы, которые писатель оставляет вопреки промпту (тест v2: «Whether you are…» ×5, «canvas» ×5): убираются кодом
+ * на сборке. Заменяются только слова, смысл предложений не меняется.
+ */
+export function polishTattooText(html: string): string {
+  let s = String(html || "");
+  // «…, so whether this is your first or your fifteenth, there is…» → «…. There is…»
+  s = s.replace(/,\s*(?:so|and|but)\s+whether\s[^,.<]{5,140},\s*([a-z])/gi, (_m, c: string) => `. ${up(c)}`);
+  // «Whether you are A or B, each design…» → «Each design…»
+  s = s.replace(/(^|[.!?]\s+|<p>\s*)Whether\s[^,.<]{5,140},\s*([a-z])/g, (_m, a: string, c: string) => `${a}${up(c)}`);
+  s = s.replace(/\b(a|an|the)?\s*([a-z-]+\s+)?canvas\b/gi, (m, art: string | undefined, adj: string | undefined) => {
+    const a = (art || "").toLowerCase();
+    const fix = a === "an" ? "a" : a;
+    const lead = /^\s/.test(m) ? " " : "";
+    const cap = art && /^[A-Z]/.test(art) ? up(fix.charAt(0)) + fix.slice(1) : fix;
+    return `${lead}${[cap, (adj || "").trim(), "surface"].filter(Boolean).join(" ")}`;
+  });
+  s = s.replace(/\bis perfect for\b/gi, "suits").replace(/\bperfect for\b/gi, "a good fit for");
+  s = s.replace(/\b(a|an)\s+(\w+\s+)?statement\b(?!\s+piece)/gi, (_m, _a: string, adj: string | undefined) => `${/^[aeiou]/i.test(adj || "accent") ? "an" : "a"} ${adj || ""}accent`);
+  s = s.replace(/\bstunning\b/gi, "striking").replace(/\bgirly\b/gi, "playful");
+  return s.replace(/ {2,}/g, " ");
+}
+
+/** H1 тату-статьи после общей мета-обработки: без двоеточия перед предлогом, без «&», без «Women's … Designs». */
+export function cleanTattooH1(h1: string): string {
+  let h = String(h1 || "");
+  h = h.replace(/:\s+(for|with|in|on|from|that|to)\b/gi, " $1");
+  h = h.replace(/\s*&\s*/g, " and ");
+  h = h.replace(/\b(Women|Men)'s\s+(.+?)\s+Designs?\b/g, "$1 in $2");
+  h = h.replace(/\s+(?:for|as)\s+Body\s+Art\b/gi, "").replace(/\s+That\s+Make\s+a\s+Statement\b/gi, "");
+  return h.replace(/\s{2,}/g, " ").trim();
+}

@@ -6,6 +6,7 @@
  * настройка запуска → сценарий (`run.yearInUrlPercent` → `publish.seoYearUrlPercent`).
  * Если план уже дал валидные значения (или мета уже есть) — ИИ не вызывается, только проверка и правки.
  */
+import { cleanTattooH1, isTattooNiche } from "@/lib/articles/text/tattoo";
 import { prisma } from "@/lib/db";
 import { AiError, backoffMs } from "@/lib/pins/ai/errors";
 import { aiChat } from "@/lib/articles/ai";
@@ -700,6 +701,8 @@ No filler words in the title ("Ideas / Looks / Best / Stunning / Must-Try / Top"
   const us = usesUsSpelling(recipe.photoSearch?.language, recipe.photoSearch?.country);
   seoMeta.seo_title = countToFront(keepToken(titleCase(polishHeading(seoMeta.seo_title, { usSpelling: us }))));
   seoMeta.h1 = countToFront(keepToken(titleCase(polishHeading(seoMeta.h1, { usSpelling: us }))));
+  // Тату (2026-12-09): «…Ideas: for Minimalist Style», «…for Women's Fine Line Designs», «&» — правятся кодом.
+  if (isTattooNiche(recipe.nicheCode)) seoMeta.h1 = cleanTattooH1(seoMeta.h1);
   if (!hasCountToken(seoMeta.h1)) seoMeta.h1 = `${COUNT_TOKEN} ${seoMeta.h1}`.trim();
   const descClean = fixDashesText(seoMeta.meta_description);
   seoMeta.meta_description = keepToken(padDescription(us ? toUsSpellingText(descClean) : descClean, outfitCount || 10));
