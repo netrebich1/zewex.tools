@@ -26,6 +26,7 @@ import { prjGridTick } from "@/lib/projects/grid";
 import { metrikaTick } from "@/lib/projects/stats";
 import { revenueTick } from "@/lib/projects/revenue";
 import { oldUrlsTick } from "@/lib/projects/oldurls";
+import { teamUrlSheetTick } from "@/lib/projects/urlsheet";
 import { recurringTick } from "@/lib/finance/recurring";
 
 /** Периодические задачи воркера: сторож зависших задач, уборка (позже). */
@@ -117,6 +118,9 @@ ${r.note}`); }).catch((e) => log.warn("copy auto failed", e)), 60_000));
   // Проекты: таблица «Старые URL» (ниши, кандидаты, пачки старых страниц под новые пины) — через 6 мин после старта и раз в 30 минут, только при изменениях.
   const oldUrls = () => oldUrlsTick().then((r) => { if (r.written) log.info(`old urls sheet rewritten, ${r.tabs} tabs`); if (r.error) log.warn(`old urls sheet failed: ${r.error}`); }).catch((e) => log.warn("old urls failed", e));
   timers.push(setTimeout(oldUrls, 6 * 60_000), setInterval(oldUrls, 30 * 60_000));
+  // Проекты: учёт всех URL статей команды в её таблице CRM (PinOraReport: вкладка = домен сайта, строка = опубликованная статья с типом) — раз в 5 минут, только дописывает.
+  const urlSheet = () => teamUrlSheetTick().then((r) => { if (r.written || r.tabs) log.info(`team url sheet: +${r.written} rows, ${r.tabs} new tabs`); if (r.errors.length) log.warn(`team url sheet errors: ${r.errors.join("; ")}`); }).catch((e) => log.warn("team url sheet failed", e));
+  timers.push(setTimeout(urlSheet, 7 * 60_000), setInterval(urlSheet, 5 * 60_000));
   // Проекты, вкладка «Трафик»: Яндекс Метрика по токенам команд — новый токен сразу, дальше раз в сутки после 03:00 по Киеву.
   const metrika = () => metrikaTick().then((r) => { if (r.synced.length) log.info(`metrika synced: ${r.synced.join("; ")}`); if (r.errors.length) log.warn(`metrika errors: ${r.errors.join("; ")}`); }).catch((e) => log.warn("metrika tick failed", e));
   timers.push(setTimeout(metrika, 5 * 60_000), setInterval(metrika, 10 * 60_000));
