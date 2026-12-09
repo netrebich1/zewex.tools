@@ -926,7 +926,7 @@ async function rewriteSection(env: WriterEnv, sec: ArtSection, issues: string[],
   const words = countWordsFromHtml(before);
   await ctx.tick(`Перепись секции ${sec.position}: штампы`);
   const system =
-    `You are a copy editor for a US ${/\bmens\b/.test(String(ctx.recipe.subnicheCode || "")) ? "men's" : /^kids-/.test(String(ctx.recipe.subnicheCode || "")) ? "parenting and kids'" : "women's"} lifestyle blog. Rewrite ONE article section so it keeps every useful fact ` +
+    `You are a copy editor for a US ${/\bmens\b/.test(String(ctx.recipe.subnicheCode || "")) ? "men's" : /^kids-/.test(String(ctx.recipe.subnicheCode || "")) ? "parenting and kids'" : /tattoo/.test(String(ctx.recipe.nicheCode || "")) ? "tattoo and" : "women's"} lifestyle blog. Rewrite ONE article section so it keeps every useful fact ` +
     `and its structure (<p>, <ul>, <li> only) but drops the listed phrases. Replace a first-person claim of wearing, testing, ` +
     `booking or compliments with a plain statement or general knowledge ("this finish typically lasts two to three weeks"). ` +
     `Replace a cliché with a concrete, specific sentence. Keep the length within 10% (${words} words now). ` +

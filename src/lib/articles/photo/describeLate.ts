@@ -29,6 +29,14 @@ export type LateDescribeCtx = {
   log?: (msg: string) => void;
   /** Описывать по одному фото за вызов (мешап-статьи Article Copy): пачка из 8 кадров иногда путает описания между кадрами. */
   single?: boolean;
+  /**
+   * Описать заново ВСЕ фото статьи, даже уже описанные оценкой (тату, 2026-12-09: оценка пачкой перепутала описания
+   * между кадрами — под бабочкой оказался текст про сердечко). Вместе с `single` каждое описание делается отдельным
+   * вызовом с одной картинкой, поэтому чужим оно быть не может. Прежние факты не подмешиваются.
+   */
+  force?: boolean;
+  /** Правила точности для одиночного описания вместо правил мешапа. */
+  extraRules?: string;
 };
 
 /** Модель второй попытки одиночного описания, когда основная не дала разбираемого ответа. */
@@ -76,7 +84,8 @@ export function photosNeedingDescription(photos: ArtPhoto[], recipe: ArticleReci
  * иначе модель правила слота vision. Возвращает счётчики для сводки этапа («описаны N фото»).
  */
 export async function describeLatePhotos(ctx: LateDescribeCtx, photos: ArtPhoto[], profile: NicheProfile, keyword: string): Promise<LateDescribeResult> {
-  const todo = photosNeedingDescription(photos, ctx.recipe);
+  const todo = ctx.force ? photos.filter((p) => !p.excluded) : photosNeedingDescription(photos, ctx.recipe);
+  const rules = ctx.extraRules ?? COPY_RULES;
   const res: LateDescribeResult = { needed: todo.length, described: 0, failed: 0, costUsd: 0, calls: 0 };
   if (!todo.length) return res;
   const model = stageModel(ctx.recipe, "rp_photo_rate");
@@ -90,7 +99,7 @@ export async function describeLatePhotos(ctx: LateDescribeCtx, photos: ArtPhoto[
   const byId = new Map(todo.map((p) => [p.id, p]));
   const save = async (p: ArtPhoto, d: { facts: Record<string, unknown>; description: string }) => {
     // Тонкие факты оценки дополняют полные там, где модель описания оставила поле пустым.
-    const prev = (sanitizeFacts(p.facts) ?? {}) as Record<string, string>;
+    const prev = (ctx.force ? {} : sanitizeFacts(p.facts) ?? {}) as Record<string, string>;
     const facts: Record<string, unknown> = { ...prev, ...d.facts };
     let description = d.description;
     if (ctx.single && profile.niche_code === "hair") {
@@ -110,9 +119,9 @@ export async function describeLatePhotos(ctx: LateDescribeCtx, photos: ArtPhoto[
     const p = byId.get(id);
     if (!p) continue;
     await ctx.tick?.(`Описание фото ${p.position}`);
-    let d = await describePhoto(ctx.ai, profile, keyword, p, model, ctx.single ? { extraRules: COPY_RULES } : {});
+    let d = await describePhoto(ctx.ai, profile, keyword, p, model, ctx.single ? { extraRules: rules } : {});
     res.calls++;
-    if (!d && ctx.single) { d = await describePhoto(ctx.ai, profile, keyword, p, RETRY_MODEL, { extraRules: COPY_RULES }); res.calls++; }
+    if (!d && ctx.single) { d = await describePhoto(ctx.ai, profile, keyword, p, RETRY_MODEL, { extraRules: rules }); res.calls++; }
     if (d) await save(p, d);
     else {
       res.failed++;

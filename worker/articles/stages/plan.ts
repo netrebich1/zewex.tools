@@ -5,6 +5,7 @@
  * Мосты оригинала (outfits, generated_images, workflow_stages 64/55) не нужны: план секции и ссылка на фото
  * лежат прямо в ArtSection (аудит 03, §8 «15 + 65»).
  */
+import { cleanTattooHeading, isTattooNiche, tattooAskWords, tattooHeadingFromFacts } from "@/lib/articles/text/tattoo";
 import { prisma } from "@/lib/db";
 import type { ArtPhoto, ArtSection } from "@prisma/client";
 import { AiError, backoffMs } from "@/lib/pins/ai/errors";
@@ -181,7 +182,10 @@ export const plan: ArtStageHandler = async (ctx) => {
   // пачками до планирования; при полной оценке с фактами ничего не делает. Расход — в окне этапа plan.
   // Мешап-статьи (Article Copy) приходят без описаний: каждый кадр описывается заново и по одному — так описание точно про этот файл.
   const isCopy = !!(ctx.cursor as Record<string, unknown>).copy;
-  const late = await describeLatePhotos({ ai: ctx.ai, recipe, signal: ctx.signal, tick: ctx.tick, log: ctx.log, single: isCopy }, photos, profile, focusKeywordOf(ctx) || article.keyword);
+  // Тату (2026-12-09): каждое итоговое фото описывается заново отдельным вызовом — описание оценки (пачка из 8 кадров)
+  // в тесте v1 дважды из 63 оказалось от соседнего кадра, и текст секции был не про то фото.
+  const isTattoo = isTattooNiche(recipe.nicheCode);
+  const late = await describeLatePhotos({ ai: ctx.ai, recipe, signal: ctx.signal, tick: ctx.tick, log: ctx.log, single: isCopy || isTattoo, force: isTattoo, ...(isTattoo ? { extraRules: TATTOO_DESCRIBE_RULES } : {}) }, photos, profile, focusKeywordOf(ctx) || article.keyword);
   if (late.described) {
     photos = await loadActivePhotos(article.id);
     ctx.log(`позднее описание: ${late.described} из ${late.needed} фото, ${late.calls} вызовов, $${late.costUsd.toFixed(4)}`);
@@ -261,6 +265,12 @@ export const plan: ArtStageHandler = async (ctx) => {
   const swapped = repairPhotoMapping(mapped);
   if (swapped) ctx.log(`план: ${swapped} секц. перепривязаны к своим фото по описанию (модель перепутала photo_n)`);
 
+  // Тату: секция, чей план явно про другое фото (модель продублировала чужую секцию), сбрасывается на факты своего фото.
+  if (isTattoo) {
+    const reset = resetForeignPlans(mapped);
+    if (reset.length) ctx.log(`план: секции ${reset.join(", ")} были про чужое фото — план сброшен на факты своего фото`);
+  }
+
   // Мешап: план отвечает за разнообразие заголовков. Код проверяет квоты (первое слово, «with», слово темы) и одним
   // дешёвым вызовом переписывает только нарушившие заголовки (владелец 07.11: «план мы делаем, чтобы таких моментов не было»).
   if (isCopy) {
@@ -274,7 +284,8 @@ export const plan: ArtStageHandler = async (ctx) => {
   const headingKw = [article.keyword, article.focusKeyword, article.seoKeyword].filter(Boolean).join(" ");
   const fallbackHeading = isOutfitsNiche(recipe.nicheCode) ? "Outfit Idea" : isInteriorNiche(recipe.nicheCode, recipe.subnicheCode) ? "Room Idea" : "Visual Idea";
   for (const m of mapped) {
-    const raw = sanitizeTopic(String(m.plan.h2 || m.plan.name || "").trim());
+    const raw0 = sanitizeTopic(String(m.plan.h2 || m.plan.name || "").trim());
+    const raw = isTattoo ? cleanTattooHeading(raw0 || tattooHeadingFromFacts(m.photo.facts, m.photo.description)) : raw0;
     const unique = uniqueHeading(raw || fallbackHeading, usedHeadings, { facts: m.photo.facts, description: m.photo.description, keyword: headingKw });
     if (unique !== raw) ctx.log(`секция ${m.order}: заголовок уникализирован «${raw}» → «${unique}»`);
     m.plan.h2 = unique;
@@ -454,6 +465,42 @@ export async function enforceHeadingVariety(ctx: ArtStageCtx, items: Array<{ pla
     ctx.log(`разнообразие заголовков: вызов не удался (${e instanceof Error ? e.message : String(e)}), оставляем заголовки плана`);
     return 0;
   }
+}
+
+/** Правила точности одиночного описания татуировки (сценарий 18). */
+const TATTOO_DESCRIBE_RULES = `STRICTNESS RULES:
+- Describe ONLY the tattoo in this one image: what it depicts, line weight, shading, colours, exact body placement, size relative to the body part.
+- "healed": "fresh" only with visible shine, redness or raised lines; "healed" only when the ink is matte and settled; otherwise "".
+- Name a style only when it is unambiguous (fine line, blackwork, traditional, realism, dotwork, watercolour, script); otherwise describe the linework.
+- size: "small" = fits under a palm; "medium" = about a palm to a hand; "large" = covers most of a body part or more.
+- Never describe the person's face, body shape, skin tone or clothing. Never transcribe personal names or dates; write "a name in script" or "a date in numerals".
+- If several separate tattoos are visible, describe the one the frame is about and say that others are visible.`;
+
+/**
+ * Секция, план которой совпадает по словам с ЧУЖИМ фото заметно лучше, чем со своим (после перестановок), — дубль чужой
+ * секции (тест тату v1: секция 8 повторила секцию 3). Её план сбрасывается: заголовок, описание и слова для мастера
+ * строятся из фактов собственного фото, остальные поля плана убираются, чтобы писатель опирался только на описание.
+ */
+export function resetForeignPlans(mapped: Array<{ plan: Record<string, unknown>; photo: { id: string; description: string | null; facts: unknown }; order?: number }>): number[] {
+  const sec = mapped.map((m) => words([m.plan.h2, m.plan.description, m.plan.visual_anchor, m.plan.ask_for].filter(Boolean).join(" ")));
+  const pho = mapped.map((m) => words(`${m.photo.description ?? ""} ${Object.values((m.photo.facts as Record<string, unknown> | null) ?? {}).filter((x) => typeof x === "string").join(" ")}`));
+  const out: number[] = [];
+  mapped.forEach((m, i) => {
+    if (!sec[i].size || !pho[i].size) return;
+    const own = jaccard(sec[i], pho[i]);
+    let other = 0;
+    for (let j = 0; j < mapped.length; j++) if (j !== i) other = Math.max(other, jaccard(sec[i], pho[j]));
+    if (!(own < 0.12 && other - own > 0.12)) return;
+    const keep = { photo_n: m.plan.photo_n, position: m.plan.position, role: m.plan.role };
+    for (const k of Object.keys(m.plan)) delete m.plan[k];
+    Object.assign(m.plan, keep, {
+      h2: tattooHeadingFromFacts(m.photo.facts, m.photo.description),
+      description: String(m.photo.description ?? ""),
+      ask_for: tattooAskWords({}, m.photo.facts),
+    });
+    out.push(m.order ?? i + 1);
+  });
+  return out;
 }
 
 export function repairPhotoMapping(mapped: Array<{ plan: Record<string, unknown>; photo: { id: string; description: string | null; facts: unknown } }>): number {

@@ -20,6 +20,7 @@ import { stripEmphasis } from "@/lib/articles/text/textGuards";
 import { capArticlePhrases, polishHeading, polishHtml, trimSalonLines, usesUsSpelling } from "@/lib/articles/text/polish";
 import { assembleArticleHtml, captionCfgFrom, type AssembleSection } from "@/lib/articles/text/html";
 import { focusKeywordOf } from "@/lib/articles/text/vars";
+import { cleanTattooHeading, ensureArtistLine, isTattooNiche } from "@/lib/articles/text/tattoo";
 import { applyQualityPatch, checkArticleQuality, isIntroOutroProblem } from "@/lib/articles/wp/qualityCheck";
 import { introOutro } from "./introOutro";
 import { fixSectionsForQuality } from "./sections";
@@ -72,13 +73,25 @@ export const assemble: ArtStageHandler = async (ctx) => {
   const isKids = /^kids-/.test(String(recipe.subnicheCode || ""));
   const pol = { usSpelling: usesUsSpelling(recipe.photoSearch?.language, recipe.photoSearch?.country), keepHeadingCase: isCopy, copy: isCopy || isMens || isKids, kids: isKids };
   // Мешап: салонные реплики не чаще чем в половине секций и не подряд — кодом, писатель это правило не держит.
-  const htmls = isCopy ? capArticlePhrases(trimSalonLines(active.map((s) => s.html || ""))) : active.map((s) => s.html || "");
+  let htmls = isCopy ? capArticlePhrases(trimSalonLines(active.map((s) => s.html || ""))) : active.map((s) => s.html || "");
+  // Тату (2026-12-09): строка «Ask your artist for:» обязана быть в каждой секции — нет у писателя, дописывает код
+  // из плана секции или фактов фото; из заголовков убираются слова состояния (Fresh / Healed).
+  const isTattoo = isTattooNiche(recipe.nicheCode);
+  if (isTattoo) {
+    let added = 0;
+    htmls = htmls.map((h, i) => {
+      const r = ensureArtistLine(h, active[i].brief, photoById.get(active[i].photoId!)?.facts);
+      if (r.added) added++;
+      return r.html;
+    });
+    if (added) ctx.log(`тату: строка «Ask your artist for:» дописана кодом в ${added} секц.`);
+  }
 
   const sections: AssembleSection[] = active.map((s, i) => {
     const p = photoById.get(s.photoId!)!;
     return {
       position: s.position,
-      heading: polishHeading(stripEmphasis(s.heading), pol),
+      heading: polishHeading(stripEmphasis(isTattoo ? cleanTattooHeading(s.heading || "") : s.heading), pol),
       html: polishHtml(stripEmphasis(htmls[i]), pol),
       photo: {
         url: p.wpUrl || p.publicUrl,

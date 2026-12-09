@@ -159,6 +159,27 @@ export function genderRule(keyword: string, niche?: string | null): GenderRule {
   if (unisex || (male && female)) {
     return { allow: "any", rule: "People of any gender are allowed in the frame.", rejectReason: "" };
   }
+  // Тату для мужчин / для женщин (2026-12-09): на крупном плане руки, спины или щиколотки пол часто не виден — такой
+  // кадр подходит; снимается только кадр, где человек с татуировкой явно другого пола. Пары — только если ключ про пары.
+  if (isTattooScope(niche) && male !== female) {
+    return male
+      ? {
+          allow: "male",
+          rule:
+            "GENDER: this tattoo topic is for MEN. Keep photos where the tattooed person reads as a man, and close crops of a body part (arm, hand, chest, back, leg) where gender cannot be told." +
+            " Reject the photo when the tattooed person is clearly a woman or a girl: a female face, a bra, bikini or dress on the tattooed person, long manicured nails on the tattooed hand, a clearly female build." +
+            " Reject couple shots and photos where a woman is the main subject next to the man.",
+          rejectReason: "женщина с татуировкой, тема про мужчин",
+        }
+      : {
+          allow: "female",
+          rule:
+            "GENDER: this tattoo topic is for WOMEN. Keep photos where the tattooed person reads as a woman, and close crops of a body part (wrist, arm, ankle, ribs, back) where gender cannot be told." +
+            " Reject the photo when the tattooed person is clearly a man or a boy: a beard or stubble, a bare male chest, dense body hair on the tattooed area, a clearly male face or build." +
+            " Reject couple shots and photos where a man is the main subject. A tattoo artist's gloved hand in the frame means the tattoo is in progress: reject it for that reason.",
+          rejectReason: "мужчина с татуировкой, тема про женщин",
+        };
+  }
   if (male && !female) {
     return {
       allow: "male",
