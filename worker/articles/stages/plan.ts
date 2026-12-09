@@ -188,7 +188,7 @@ export const plan: ArtStageHandler = async (ctx) => {
   // С 09.12.2026 (решение владельца «включи везде») — во всех сценариях с реальными фото, не только в тату.
   // Мешап описывает кадры сам (ветка single выше по флагу isCopy) со своими правилами.
   const realPhoto = !isCopy && recipe.format === "REAL_PHOTO";
-  const late = await describeLatePhotos({ ai: ctx.ai, recipe, signal: ctx.signal, tick: ctx.tick, log: ctx.log, single: isCopy || realPhoto, force: realPhoto, ...(isTattoo ? { extraRules: TATTOO_DESCRIBE_RULES } : {}) }, photos, profile, focusKeywordOf(ctx) || article.keyword);
+  const late = await describeLatePhotos({ ai: ctx.ai, recipe, signal: ctx.signal, tick: ctx.tick, log: ctx.log, single: isCopy || realPhoto, force: realPhoto, ...(isTattoo ? { extraRules: TATTOO_DESCRIBE_RULES } : realPhoto ? { extraRules: FACTUAL_DESCRIBE_RULES } : {}) }, photos, profile, focusKeywordOf(ctx) || article.keyword);
   if (late.described) {
     photos = await loadActivePhotos(article.id);
     ctx.log(`позднее описание: ${late.described} из ${late.needed} фото, ${late.calls} вызовов, $${late.costUsd.toFixed(4)}`);
@@ -469,6 +469,12 @@ export async function enforceHeadingVariety(ctx: ArtStageCtx, items: Array<{ pla
     return 0;
   }
 }
+
+/** Одиночное описание в остальных сценариях: только факты, без оценок (тест свадьбы v1: «stunning», «perfect for a bride»). */
+const FACTUAL_DESCRIBE_RULES = `STRICTNESS RULES:
+- Describe only what is visible in this one image. No opinions and no marketing words: never "stunning", "elegant", "perfect for", "sophisticated", "beautiful", "romantic", "effortless", "chic".
+- Never say who it suits or what occasion it is for. Never name a brand, a designer or the person.
+- If a detail is uncertain, leave it out.`;
 
 /** Правила точности одиночного описания татуировки (сценарий 18). */
 const TATTOO_DESCRIBE_RULES = `STRICTNESS RULES:

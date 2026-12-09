@@ -107,3 +107,54 @@ export function headingFromDescription(description?: string | null): string {
   while (words.length > 2 && SMALL.has(words[words.length - 1].toLowerCase())) words.pop();
   return words.length >= 2 ? titleCase(words.join(" ")) : "";
 }
+
+/* ───────── Свадебные подниши (wedding-nails / wedding-dresses / wedding-hair, 2026-12-09) ───────── */
+
+export function weddingKind(subnicheCode?: string | null): "nails" | "hair" | "dresses" | null {
+  const s = String(subnicheCode || "").toLowerCase();
+  if (!/\bwedding-/.test(s)) return null;
+  return s.includes("nail") ? "nails" : s.includes("hair") ? "hair" : "dresses";
+}
+
+/** Обязательная строка ниши («Ask your tech for:» у ногтей, «Ask your stylist for:» у причёсок): нет — дописывается из плана. */
+export function ensureAskLine(html: string, label: string, brief: unknown): { html: string; added: boolean } {
+  const src = String(html || "");
+  const plain = src.replace(/<[^>]+>/g, " ");
+  if (/ask\s+your\s+(?:nail\s+)?(?:tech|technician|stylist|colorist|hairstylist|artist)\s+for\s*:?/i.test(plain)) return { html: src, added: false };
+  const b = obj(brief);
+  const words = (text(b.ask_for) || text(obj(b.section_plan).ask_for) || text(obj(b.plan).ask_for)).replace(/^ask\s+(?:your\s+)?\w+\s+for\s*:?\s*/i, "").replace(/[.;:,\s]+$/g, "");
+  if (words.split(/\s+/).filter(Boolean).length < 2) return { html: src, added: false };
+  return { html: `${src.trim()}\n<p>${label} ${words}.</p>`, added: true };
+}
+
+/** Свадебные штампы, которые писатель оставляет вопреки промпту (тест v1: «big day» в каждом H1, «special day», «stunning»). */
+export function polishWeddingText(html: string): string {
+  let s = String(html || "");
+  s = s.replace(/,\s*(?:so|and|but)\s+whether\s[^,.<]{5,140},\s*([a-z])/gi, (_m, c: string) => `. ${up(c)}`);
+  s = s.replace(/(^|[.!?]\s+|<p>\s*)Whether\s[^,.<]{5,140},\s*([a-z])/g, (_m, a: string, c: string) => `${a}${up(c)}`);
+  s = s.replace(/\b(your|the|her)\s+(?:big|special)\s+day\b/gi, "$1 wedding day").replace(/\b(?:big|special)\s+day\b/gi, "wedding day");
+  s = s.replace(/\bstunning\b/gi, "striking").replace(/\bbreathtaking\b/gi, "striking").replace(/\btimeless elegance\b/gi, "a classic look");
+  s = s.replace(/\bdream (dress|wedding|gown|ceremony)\b/gi, "$1").replace(/\bfairytale\b/gi, "romantic");
+  s = s.replace(/\bis perfect for\b/gi, "suits").replace(/\bperfect for\b/gi, "a good fit for");
+  return s.replace(/ {2,}/g, " ");
+}
+
+const WEDDING_TAILS: Record<string, string[]> = {
+  nails: ["for Every Dress, Ring and Bouquet", "Brides Are Booking Right Now", "That Look Good in Every Ring Photo", "From Sheer and Simple to Pearl Details"],
+  hair: ["With and Without a Veil", "That Hold Through the Last Dance", "From Sleek and Low to Soft and Loose", "to Bring to Your Hair Trial"],
+  dresses: ["by Silhouette, Neckline and Train", "From Clean and Simple to Full and Detailed", "to Save Before Your First Fitting", "With Sleeves, Trains and Open Backs"],
+};
+const FILLER_TAIL = /\s*[:,]?\s*(?:(?:for|on)\s+(?:your|the|a|every)\s+(?:big|special|dream|perfect|wedding)?\s*(?:day|ceremony|wedding|moment|celebration)|that\s+wow|to\s+inspire\s+you|you(?:'ll| will)\s+love|for\s+(?:every|the)\s+bride|for\s+brides?)\s*$/i;
+
+/** H1 свадебной статьи: хвост-пустышка («for Your Big Day», «that Wow») заменяется предметным, свой у каждой статьи. */
+export function cleanWeddingH1(h1: string, kind: "nails" | "hair" | "dresses", seed: string): string {
+  let h = String(h1 || "").replace(/\s*&\s*/g, " and ").replace(/:\s+(for|with|in|on|from|that|to)\b/gi, " $1");
+  h = h.replace(/\b(?:Elegant|Stunning|Gorgeous|Beautiful|Dreamy|Chic|Timeless)\s+/g, "");
+  if (FILLER_TAIL.test(h)) {
+    const tails = WEDDING_TAILS[kind];
+    let n = 0;
+    for (const c of String(seed || "")) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+    h = `${h.replace(FILLER_TAIL, "").trim()} ${tails[n % tails.length]}`;
+  }
+  return h.replace(/\s{2,}/g, " ").trim();
+}

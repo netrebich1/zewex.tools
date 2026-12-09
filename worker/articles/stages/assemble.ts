@@ -20,7 +20,7 @@ import { stripEmphasis } from "@/lib/articles/text/textGuards";
 import { capArticlePhrases, polishHeading, polishHtml, trimSalonLines, usesUsSpelling } from "@/lib/articles/text/polish";
 import { assembleArticleHtml, captionCfgFrom, type AssembleSection } from "@/lib/articles/text/html";
 import { focusKeywordOf } from "@/lib/articles/text/vars";
-import { cleanTattooHeading, ensureArtistLine, isTattooNiche, polishTattooText } from "@/lib/articles/text/tattoo";
+import { cleanTattooHeading, ensureArtistLine, ensureAskLine, isTattooNiche, polishTattooText, polishWeddingText, weddingKind } from "@/lib/articles/text/tattoo";
 import { applyQualityPatch, checkArticleQuality, isIntroOutroProblem } from "@/lib/articles/wp/qualityCheck";
 import { introOutro } from "./introOutro";
 import { fixSectionsForQuality } from "./sections";
@@ -87,6 +87,22 @@ export const assemble: ArtStageHandler = async (ctx) => {
     if (added) ctx.log(`тату: строка «Ask your artist for:» дописана кодом в ${added} секц.`);
   }
 
+  // Свадебные подниши (2026-12-09): обязательная строка ниши и чистка свадебных штампов — кодом.
+  const wedding = weddingKind(recipe.subnicheCode);
+  if (wedding) {
+    let added = 0;
+    htmls = htmls.map((h, i) => {
+      let out = polishWeddingText(h);
+      if (wedding !== "dresses") {
+        const r = ensureAskLine(out, wedding === "nails" ? "Ask your tech for:" : "Ask your stylist for:", active[i].brief);
+        if (r.added) added++;
+        out = r.html;
+      }
+      return out;
+    });
+    if (added) ctx.log(`свадьба: обязательная строка дописана кодом в ${added} секц.`);
+  }
+
   const sections: AssembleSection[] = active.map((s, i) => {
     const p = photoById.get(s.photoId!)!;
     return {
@@ -107,7 +123,7 @@ export const assemble: ArtStageHandler = async (ctx) => {
   });
 
   await ctx.tick("Сборка HTML");
-  const tat = (h: string) => (isTattoo ? polishTattooText(h) : h);
+  const tat = (h: string) => (isTattoo ? polishTattooText(h) : wedding ? polishWeddingText(h) : h);
   const built = assembleArticleHtml({ introHtml: polishHtml(stripEmphasis(tat(introHtml)), pol), outroHtml: polishHtml(stripEmphasis(tat(outroHtml)), pol), sections, keyword, caption, count });
 
   // Мета получает актуальное число; версии с меткой остаются в плане, чтобы пересборка после модерации пересчитала снова.
