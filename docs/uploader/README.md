@@ -108,6 +108,13 @@
    `savePinStats` → `PrjStatDay`, отметка `UplAccount.statsAt/statsNote`; показ — вкладка «Трафик» таблиц команд (`src/lib/projects/stats.ts`).
    Не бизнес-аккаунт или страница не отдала данные — задание не падает, причина пишется в `statsNote` и в примечание вкладки.
 
+7. **09.12.2026, агент 0.1.15.** Из 61 сайта три упали, страница Pinterest при этом не менялась. lightstyleideas.com и
+   my-home-ideas.com — «не нашёл страницу массовой загрузки»: на скриншотах пустое тело настроек и крутилка, агент ждал поле файла
+   2–4 с. Теперь ждёт до 30 с, один раз перезагружает страницу и ждёт ещё 45 с; если текста блока загрузки нет вовсе — вид `network`
+   (временный, портал даёт ещё попытку), а не `upload_form_changed`. thefreshstyle.com — «Hmm…that didn't work. Sorry, something
+   went wrong. Please try again later» (разовый сбой Pinterest, аккаунт ушёл на паузу 2 ч): теперь один повтор тем же визитом через
+   1–1,5 мин, пауза аккаунта только после второго отказа подряд (`tryLater` / `hardLimit` в `selectors.ts`).
+
 ## Эксплуатация
 
 - Журналы: агент — `%LOCALAPPDATA%\ZewexUploader\logs\<дата>.log` на ПК сотрудника; портал — `journalctl -u zewex-tools`; запросы — `/var/www/zewex_tools_usr/data/logs/zewex.tools-frontend.access.log`.

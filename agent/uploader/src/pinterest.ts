@@ -75,51 +75,90 @@ async function openBulkPage(page: Page, bulkUrl: string | null, h: UplHumanize):
     }
     await sleep(rand(2000, 4000));
     if (S.loginUrl.test(page.url())) throw new AgentError("not_logged_in", "Pinterest открыл страницу входа", await screenshot(page));
-    // input[type=file] почти всегда скрыт — ищем в DOM по приоритету (csv → text → не картинка/видео)
-    let input: string | null = null;
-    for (const s of S.fileInput) { if ((await page.locator(s).count()) > 0) { input = s; break; } }
+    // input[type=file] почти всегда скрыт — ищем в DOM по приоритету (csv → text → не картинка/видео).
+    // 09.12.2026: на медленном прокси страница настроек рисуется дольше 2–4 с (пустое тело или крутилка) — ждём поле до 30 с.
+    let input = await waitFileInput(page, 30_000);
     if (input) return input;
     const entry = await firstVisible(page, S.bulkEntry, 4000);
     if (entry) {
       await humanClick(page, entry, h);
-      await sleep(rand(2000, 4000));
-      for (const s of S.fileInput) { if ((await page.locator(s).count()) > 0) return s; }
+      input = await waitFileInput(page, 15_000);
+      if (input) return input;
+    }
+    // Не дорисовалась — одна перезагрузка и ещё 45 с.
+    log.warn(`страница массовой загрузки не дорисовалась — перезагружаю ${url}`);
+    try {
+      await page.reload({ waitUntil: "domcontentloaded", timeout: 60000 });
+      if (S.loginUrl.test(page.url())) throw new AgentError("not_logged_in", "Pinterest открыл страницу входа", await screenshot(page));
+      input = await waitFileInput(page, 45_000);
+      if (input) return input;
+    } catch (e) {
+      if (e instanceof AgentError) throw e;
+      log.warn(`перезагрузка не удалась ${url}`, e);
     }
   }
+  // Текста блока загрузки на странице нет — она не загрузилась (сеть/прокси), это временный сбой: портал даст ещё попытку.
+  const body = (await page.locator("body").innerText().catch(() => "")).slice(0, 20000);
+  if (!S.bulkPageText.test(body)) throw new AgentError("network", "страница массовой загрузки Pinterest не догрузилась (медленный прокси или сбой Pinterest)", await screenshot(page));
   throw new AgentError("upload_form_changed", "не нашёл страницу массовой загрузки и поле выбора файла", await screenshot(page), await pageHtml(page));
+}
+
+/** Ждать появления поля выбора файла в DOM. */
+async function waitFileInput(page: Page, timeoutMs: number): Promise<string | null> {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    for (const s of S.fileInput) {
+      try { if ((await page.locator(s).count()) > 0) return s; } catch { /* страница перерисовывается */ }
+    }
+    if (Date.now() >= until) return null;
+    await sleep(700);
+  }
 }
 
 /** Загрузить CSV: поле файла → (кнопка отправки, если есть) → ждать подтверждения. */
 export async function bulkUpload(page: Page, filePath: string, bulkUrl: string | null, h: UplHumanize, onStep: (s: string) => Promise<void>): Promise<{ rowsSeen: number | null; message: string | null }> {
-  await onStep("открываю массовую загрузку");
-  const input = await openBulkPage(page, bulkUrl, h);
-  await pause(h.beforeUpload);
-  const before = (await page.locator("body").innerText().catch(() => "")).slice(0, 20000);
-  await onStep("выбираю файл");
-  await page.locator(input).first().setInputFiles(filePath);
-  await sleep(rand(1500, 3500));
-  const submit = await firstVisible(page, S.submit, 5000);
-  if (submit) {
-    await onStep("отправляю");
-    await humanClick(page, submit, h);
-  }
-  await onStep("жду подтверждения");
-  const until = Date.now() + 90_000;
-  let text = "";
-  while (Date.now() < until) {
-    await sleep(1500);
-    text = (await page.locator("body").innerText().catch(() => "")).slice(0, 20000);
-    const fresh = diff(before, text);
-    if (S.failure.test(fresh) && !S.success.test(fresh)) {
-      throw new AgentError("pinterest_rejected", `Pinterest: ${fresh.replace(/\s+/g, " ").slice(0, 200)}`, await screenshot(page), await pageHtml(page));
+  // 09.12.2026: «Hmm…that didn't work. Sorry, something went wrong. Please try again later» — разовый сбой на стороне Pinterest
+  // (файл тот же, что у соседних сайтов). Один повтор тем же визитом через 1–1,5 мин; отказ и во второй раз — уже pinterest_rejected.
+  for (let attempt = 1; ; attempt++) {
+    await onStep(attempt === 1 ? "открываю массовую загрузку" : "открываю массовую загрузку ещё раз");
+    const input = await openBulkPage(page, bulkUrl, h);
+    await pause(h.beforeUpload);
+    const before = (await page.locator("body").innerText().catch(() => "")).slice(0, 20000);
+    await onStep("выбираю файл");
+    await page.locator(input).first().setInputFiles(filePath);
+    await sleep(rand(1500, 3500));
+    const submit = await firstVisible(page, S.submit, 5000);
+    if (submit) {
+      await onStep("отправляю");
+      await humanClick(page, submit, h);
     }
-    if (S.success.test(fresh)) {
-      const m = /(\d+)\s*pins?/i.exec(fresh);
-      await pause(h.afterUpload);
-      return { rowsSeen: m ? Number(m[1]) : null, message: fresh.replace(/\s+/g, " ").slice(0, 250) || null };
+    await onStep("жду подтверждения");
+    const until = Date.now() + 90_000;
+    let text = "";
+    let again = false;
+    while (Date.now() < until) {
+      await sleep(1500);
+      text = (await page.locator("body").innerText().catch(() => "")).slice(0, 20000);
+      const fresh = diff(before, text);
+      if (S.failure.test(fresh) && !S.success.test(fresh)) {
+        const said = fresh.replace(/\s+/g, " ").slice(0, 200);
+        if (attempt === 1 && S.tryLater.test(fresh) && !S.hardLimit.test(fresh)) {
+          log.warn(`Pinterest: ${said} — повторю один раз`);
+          again = true;
+          break;
+        }
+        throw new AgentError("pinterest_rejected", `Pinterest: ${said}${attempt > 1 ? " (дважды подряд)" : ""}`, await screenshot(page), await pageHtml(page));
+      }
+      if (S.success.test(fresh)) {
+        const m = /(\d+)\s*pins?/i.exec(fresh);
+        await pause(h.afterUpload);
+        return { rowsSeen: m ? Number(m[1]) : null, message: fresh.replace(/\s+/g, " ").slice(0, 250) || null };
+      }
     }
+    if (!again) throw new AgentError("upload_form_changed", "после выбора файла Pinterest не показал ни подтверждения, ни ошибки за 90 с", await screenshot(page), await pageHtml(page));
+    await onStep("Pinterest ответил «попробуйте позже» — жду минуту и повторяю");
+    await sleep(rand(60_000, 90_000));
   }
-  throw new AgentError("upload_form_changed", "после выбора файла Pinterest не показал ни подтверждения, ни ошибки за 90 с", await screenshot(page), await pageHtml(page));
 }
 
 /** Новые строки текста страницы (после загрузки) — чтобы не ловить старые надписи. */
