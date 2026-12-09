@@ -196,7 +196,9 @@ async function autoReupload(run: UplRun, siteIds: string[]): Promise<void> {
 /** Фаза проверки: по заданию check_history на каждый успешно залитый профиль. */
 async function startVerify(run: UplRun): Promise<void> {
   const uploads = await prisma.uplTask.findMany({ where: { runId: run.id, phase: "upload", status: "DONE" }, orderBy: { order: "asc" } });
-  const todo = uploads.filter((t) => { const v = (t.result as TaskResult | null)?.verify; return !v || v.processing; });
+  // Одна проверка на сайт: при заливке по частям (reject.ts) у сайта в запуске несколько файлов.
+  const seenSite = new Set<string>();
+  const todo = uploads.filter((t) => { const v = (t.result as TaskResult | null)?.verify; return !v || v.processing; }).filter((t) => !seenSite.has(t.pinSiteId) && !!seenSite.add(t.pinSiteId));
   if (!todo.length) { await prisma.uplRun.update({ where: { id: run.id }, data: { status: "DONE", phase: "verify", finishedAt: new Date() } }); return; }
   await prisma.$transaction([
     prisma.uplTask.createMany({ data: todo.map((t, i) => ({ runId: run.id, pinSiteId: t.pinSiteId, profileId: t.profileId, day: t.day, phase: "verify", steps: [{ kind: "check_history" }], status: "QUEUED", order: 1000 * (run.verifyAttempts + 1) + i, fileName: t.fileName, rows: t.rows })) }),
@@ -213,8 +215,7 @@ export function verifyText(v: VerifyResult): string {
 
 /** Результат проверки — в исходное задание заливки, в отметку CRM и в ленту проекта. */
 export async function applyVerify(task: UplTask, v: VerifyResult): Promise<void> {
-  const upload = await prisma.uplTask.findFirst({ where: { runId: task.runId, pinSiteId: task.pinSiteId, day: task.day, phase: "upload", status: "DONE" } });
-  if (upload) {
+  for (const upload of await prisma.uplTask.findMany({ where: { runId: task.runId, pinSiteId: task.pinSiteId, day: task.day, phase: "upload", status: "DONE" } })) {
     const prev = (upload.result as TaskResult | null) ?? {};
     await prisma.uplTask.update({ where: { id: upload.id }, data: { result: { ...prev, verify: { ...v, checkedAt: new Date().toISOString() } } as Prisma.InputJsonValue } });
   }

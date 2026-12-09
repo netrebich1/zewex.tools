@@ -14,6 +14,7 @@ import { agentTeamId, teamDolphinToken } from "./teams";
 import { savePinStats } from "@/lib/projects/stats";
 import { markDayUploaded, markPinsUploaded } from "@/lib/pins/export/uploaded";
 import { STATS_WITH_UPLOAD_MS } from "./stats";
+import { afterReject, canHandleReject, partStep, settleParts } from "./reject";
 import { applyVerify, leaseUntil, settleRun, uplSettings, verifyText } from "./runs";
 import { ERROR_LABELS, MAX_ATTEMPTS, PAUSE_HOURS, PROTOCOL, TRANSIENT, UPLOADER, parseHumanize, type AgentTask, type ErrorKind, type Step, type TaskResult, type VerifyResult } from "./types";
 
@@ -136,7 +137,7 @@ export async function next(ctx: Ctx, b: Body) {
         await settleRun(run.id);
         continue;
       }
-      if (c.phase === "upload" && (await prisma.prjUpload.findUnique({ where: { pinSiteId_day: { pinSiteId: c.pinSiteId, day: c.day } }, select: { id: true } }))) {
+      if (c.phase === "upload" && !partStep(c) && (await prisma.prjUpload.findUnique({ where: { pinSiteId_day: { pinSiteId: c.pinSiteId, day: c.day } }, select: { id: true } }))) {
         // Уже залито (другим запуском или руками) — второй раз тот же файл не отправляем.
         await prisma.uplTask.update({ where: { id: c.id }, data: { status: "SKIPPED", error: "уже отмечено залитым за этот день", finishedAt: now } });
         await settleRun(run.id);
@@ -224,6 +225,7 @@ export async function finish(ctx: Ctx, b: Body) {
     }
     void logEventByPinSite(t.pinSiteId, { kind: "export_uploaded", refId: `${t.pinSiteId}|${t.day}`, summary: eventText.exportUploadedAuto(t.day, t.rows ?? 0, ctx.agent.name), payload: { taskId: t.id, runId: t.runId, screenshot: shot } });
     await event(t.pinSiteId, t.id, "upload", "ok", `${t.day}: файл ${t.fileName ?? ""} принят${rows != null ? `, строк ${rows}` : ""}`);
+    if (partStep(t)) void settleParts(t.runId).catch((e) => console.error("[uploader] части файла", e));
   } else if (t.phase === "stats") {
     const st = await savePinStats(t.pinSiteId, r.stats);
     await prisma.uplTask.update({ where: { id: t.id }, data: { status: "DONE", leaseUntil: null, finishedAt: now, step: "готово", error: null, errorKind: null, result: { ...prev, stats: st, screenshot: shot ?? prev.screenshot ?? null } as Prisma.InputJsonValue } });
@@ -274,9 +276,14 @@ export async function fail(ctx: Ctx, b: Body) {
       : { status: stopped ? "SKIPPED" : "FAILED", leaseUntil: null, finishedAt: now, step: null, error: msg, errorKind: kind, result: result as Prisma.InputJsonValue },
   });
   const acc = await prisma.uplAccount.findUnique({ where: { pinSiteId: t.pinSiteId } });
+  let rejectAudit = false;
   if (acc && kind === "not_logged_in") {
     await prisma.uplAccount.update({ where: { id: acc.id }, data: { status: "needs_login", lastError: msg } });
     await event(t.pinSiteId, t.id, "login_lost", "error", `${t.day}: ${msg}`);
+  } else if (kind === "pinterest_rejected" && (await canHandleReject(t))) {
+    // Не пауза вслепую: проверка файла, снятие плохих пинов и заливка по частям (reject.ts). Паузу поставит разбор, если дело в аккаунте.
+    rejectAudit = true;
+    await event(t.pinSiteId, t.id, "fail", "error", `${t.day}: ${msg}; проверяю файл`);
   } else if (acc && (kind === "pinterest_rejected" || kind === "rate_limited")) {
     const hours = PAUSE_HOURS[Math.min(acc.blockStep, PAUSE_HOURS.length - 1)];
     await prisma.uplAccount.update({ where: { id: acc.id }, data: { status: kind === "rate_limited" ? "limited" : "paused", pausedUntil: new Date(now.getTime() + hours * 3600_000), blockStep: { increment: 1 }, lastError: msg } });
@@ -289,6 +296,8 @@ export async function fail(ctx: Ctx, b: Body) {
     void logEventByPinSite(t.pinSiteId, { kind: "export_upload_failed", refId: `${t.pinSiteId}|${t.day}`, summary: eventText.exportUploadFailed(t.day, `${ERROR_LABELS[kind]}${msg && msg !== ERROR_LABELS[kind] ? ` — ${msg}` : ""}`), payload: { taskId: t.id, runId: t.runId, kind, screenshot: shot } });
   }
   if (!retry) await settleRun(t.runId);
+  if (rejectAudit) void afterReject(t.id).catch((e) => console.error("[uploader] разбор отказа", e));
+  else if (!retry && partStep(t)) void settleParts(t.runId).catch((e) => console.error("[uploader] части файла", e));
   return { ok: true, retry };
 }
 

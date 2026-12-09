@@ -48,3 +48,20 @@ export async function buildTaskCsv(siteId: string, day: string): Promise<{ fileN
   await prisma.pinExportLog.create({ data: { teamId: site.teamId, siteId, day, fileName: f.fileName, rows: f.count, userId: null } });
   return { fileName: f.fileName, csv: "﻿" + f.csv, count: f.count, pinIds: f.rows.map((r) => r.id) };
 }
+
+/**
+ * CSV части файла дня (разбор отказа Pinterest, см. reject.ts): только пины из списка, которые всё ещё одобрены и не залиты.
+ * Имя с меткой части — чтобы в Pinterest и в логах не путать с целым файлом.
+ */
+export async function buildPartCsv(siteId: string, day: string, ids: string[], tag: string): Promise<{ fileName: string; csv: string; count: number; pinIds: string[] } | null> {
+  const site = await prisma.pinSite.findUnique({ where: { id: siteId }, select: { name: true } });
+  if (!site || !ids.length) return null;
+  const live = await prisma.pinRunItem.findMany({ where: { id: { in: ids }, siteId, status: "READY", moderation: "APPROVED", uploadedAt: null }, select: { id: true } });
+  const items = await itemsByIds(live.map((r) => r.id));
+  if (!items.length) return null;
+  const now = new Date();
+  const f = buildDayFiles({ items, day, siteName: site.name, tz: TZ, now, isToday: day === todayKey(now, TZ) });
+  if (!f.count) return null;
+  for (const [id, at] of f.retimedAt) await prisma.pinRunItem.update({ where: { id }, data: { scheduledAt: at, scheduleFixed: true } });
+  return { fileName: f.fileName.replace(/\.csv$/i, `_${tag}.csv`), csv: "﻿" + f.csv, count: f.count, pinIds: f.rows.map((r) => r.id) };
+}
