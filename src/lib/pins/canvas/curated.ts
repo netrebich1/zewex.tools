@@ -20,6 +20,7 @@ import { BOLD_PALETTE_MAP } from "./paletteLibrary";
 import { fontSet, fontSetsOf } from "./fontSets";
 import type { CanvasPalette } from "./recipe";
 import type { StyleSpec } from "./styleSpec";
+import { STUDIO_STYLES } from "./studioStyles";
 
 const pal = (...ids: string[]): CanvasPalette[] => ids.map((id) => {
   const p = BOLD_PALETTE_MAP.get(id);
@@ -751,4 +752,6 @@ export const CURATED_STYLES: Array<{ id: string; category: string; spec: StyleSp
       cta: { kit: "cta-pill-outline", arrow: "none", case: "upper" }, grid: { gutter: 10, radius: 12 },
     },
   },
+  /* Studio-стили по аудиториям (женские zxw:*, детские zxk:*) — canvas/studioStyles.ts. */
+  ...STUDIO_STYLES,
 ];

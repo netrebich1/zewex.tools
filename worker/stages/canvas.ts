@@ -4,6 +4,7 @@ import { guessAccent, renderPin } from "@/lib/pins/canvas";
 import { toRecipe } from "@/lib/pins/canvas/styleSpec";
 import { scriptForLanguage } from "@/lib/pins/canvas/fonts";
 import { approvedStylesForSite } from "@/lib/pins/canvas/catalog";
+import { pageAudience, stylesForAudience } from "@/lib/pins/canvas/studioStyles";
 import { generateHooks, pageHasSeason, seasonSafeHook, type CanvasHook } from "@/lib/pins/canvas/hooks";
 import { cachedPhoto } from "@/lib/pins/canvas/photos";
 import { rankPhotos, subjectBoxFor, BAD_PHOTO_FLAGS, type PhotoRank } from "@/lib/pins/canvas/subject";
@@ -71,8 +72,11 @@ export const canvasStage: StageHandler = async (ctx) => {
     const info = kinds.get(p.id);
     if ((info?.kind ? perPageBlog : perPageIdeas) <= 0) continue;
     const blog = info?.kind && allBlog.length ? blogStylesFor(info) : null;
-    const key = blog ? `blog:${info!.kind}:${info!.count ? 1 : 0}` : info?.kind ? "blog-any" : "ideas";
-    const g = groups.get(key) ?? { styles: blog ?? (ideaStyles.length ? ideaStyles : styles), pages: [], perPage: info?.kind ? perPageBlog : perPageIdeas };
+    // Аудитория страницы (2026-12): стили с тегом `aud:women|kids|men` идут только на страницы своей аудитории;
+    // детским и мужским страницам, если свои стили утверждены, достаются только они (canvas/studioStyles.ts).
+    const aud = pageAudience(rc.recipe.text.audience, p.keyword, p.pageTitle || p.h1, p.niche, p.topic);
+    const key = blog ? `blog:${info!.kind}:${info!.count ? 1 : 0}` : `${info?.kind ? "blog-any" : "ideas"}:${aud}`;
+    const g = groups.get(key) ?? { styles: blog ?? stylesForAudience(ideaStyles.length ? ideaStyles : styles, aud), pages: [], perPage: info?.kind ? perPageBlog : perPageIdeas };
     g.pages.push(p);
     groups.set(key, g);
   }

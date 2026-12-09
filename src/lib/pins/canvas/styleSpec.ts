@@ -20,6 +20,7 @@
 
 import type { CanvasPalette, CanvasRecipe, CanvasFx, TitleEmphasis } from "./recipe";
 import { familyWeights, fontSupports } from "./fonts";
+import { STUDIO_LAYOUTS, studioPhotoCount, type StudioSpec } from "./studio";
 
 /* ---------- производные типы из рецепта (не дублируем union'ы движка) ---------- */
 
@@ -178,6 +179,8 @@ export interface StyleSpec {
   ringBadge?: boolean;
   /** Тонкая линейка над заголовком (редакционный приём). */
   rule?: boolean;
+  /** Studio: готовая композиция (canvas/studio.ts). Раскладка/подложка/выделение из полей выше тогда не рисуются. */
+  studio?: StudioSpec;
   /** Легаси-шаблоны, из которых стиль получен (для миграции наборов). */
   sourceIds?: string[];
 }
@@ -519,6 +522,7 @@ export function toRecipe(spec: StyleSpec, seed: number, photoCount: number, opts
     domainBar: false,
     scriptKicker,
     ...(spec.title.tracking !== undefined ? { titleTracking: spec.title.tracking } : {}),
+    ...(spec.studio ? { studio: spec.studio, ...(opts.script ? { script: opts.script } : {}) } : {}),
   };
 }
 
@@ -585,6 +589,16 @@ export function validateStyle(spec: StyleSpec): string[] {
   if (spec.photo?.overlap && layout && layout.zone !== "top") out.push("Наезд фото на заголовок — только для раскладок с текстом сверху");
   if (spec.photo?.shape === "arch" && layout?.overlay) out.push("Арка-окно не сочетается с текстом поверх фото");
   if (spec.photo?.style === "polaroid" && spec.counts.some((c) => c > 4)) out.push("Полароиды: не больше 4 фото");
+
+  if (spec.studio) {
+    const st = spec.studio;
+    if (!STUDIO_LAYOUTS.includes(st.layout)) out.push(`Studio: неизвестная раскладка ${st.layout}`);
+    else if (spec.counts.length !== 1 || spec.counts[0] !== studioPhotoCount(st.layout)) out.push(`Studio: раскладке ${st.layout} нужно ровно ${studioPhotoCount(st.layout)} фото`);
+    for (const fam of [st.fonts.title, st.fonts.sans, st.fonts.script]) if (fam && !fontSupports(fam, "latin")) out.push(`Studio: шрифт ${fam} не поддерживает латиницу`);
+    if (st.title.scriptLast && !st.fonts.script) out.push("Studio: рукописное слово без script-шрифта");
+    if (st.title.min > st.title.max || st.title.max > 200 || st.title.min < 34) out.push(`Studio: кегль ${st.title.min}–${st.title.max} вне 34–200`);
+    if (st.number && !spec.number) out.push("Studio: цифра задана в studio, но нет number у стиля");
+  }
 
   if (!spec.palettes.length || spec.palettes.length > 4) out.push(`Палитр ${spec.palettes.length}, нужно 1–4`);
   spec.palettes.forEach((p, i) => {

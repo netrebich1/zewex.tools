@@ -6,6 +6,7 @@
 import type { CanvasFamily, PlateKind } from "./layoutSolver";
 import type { KitSpec } from "./kit";
 import { contrast } from "./palette";
+import type { StudioSpec } from "./studio";
 
 export type TextHighlight = "none" | "marker" | "underline" | "chip" | "box" | "gradient";
 export type TextZone = "top" | "bottom" | "overlay" | "middle" | "side";
@@ -88,6 +89,10 @@ export interface CanvasRecipe {
   libVersion?: number;
   /* ---------- v8 (2027): типографика и фото-эффекты ---------- */
   fx?: CanvasFx;
+  /** Studio (2026-12): готовая композиция; если задана — пин рисует canvas/studio.ts, остальные поля рецепта не читаются. */
+  studio?: StudioSpec;
+  /** Письменность текста пина (latin | cyrillic) — для запасных шрифтов Studio. */
+  script?: string;
 }
 
 /** Акцентная часть заголовка: часть слов крупнее/другим шрифтом/цветом («cozy fall» мелко, «LIVING ROOM» крупно). */

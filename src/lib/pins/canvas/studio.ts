@@ -1,0 +1,529 @@
+/**
+ * Studio — второй рендер Canvas-пинов (2026-12): готовые композиции с точной типографикой
+ * вместо конструктора из «китов». Стиль с полем `studio` (StyleSpec → CanvasRecipe.studio)
+ * целиком рисуется здесь; engine.ts только передаёт управление.
+ *
+ * Принципы: фото — главное (без фильтров и случайных плашек), один спокойный цвет панели из
+ * палитры стиля, крупный заголовок с ровными по длине строками, мелкие надписи капсом в разрядку,
+ * тонкие линии вместо «громких» элементов. Шрифты — только те, что стоят на сервере.
+ *
+ * Раскладки на 1 фото: panel (панель сверху/снизу), overlay (текст на фото по градиенту),
+ * card (карточка на фото), window (окно-арка на цветном поле), label (ярлык в рамке на фото).
+ * На 4 фото: grid-label (сетка 2×2 и ярлык по центру), header-grid (шапка и сетка),
+ * hero-row (большое фото и ряд из трёх), band-middle (лента между рядами),
+ * hero-side (большое слева, три справа), windows (четыре окна и заголовок между рядами).
+ */
+import { PIN_H as H, PIN_W as W, drawSmartCover, toAccent, type SubjectRect } from "./crop";
+import { fontSupports, familyWeights, loadFontFamilies } from "./fonts";
+import { roundRect } from "./decor";
+import { getHost, type Ctx2D, type HostImage } from "./host";
+import type { CanvasPalette } from "./recipe";
+
+export type StudioLayout =
+  | "panel" | "overlay" | "card" | "window" | "label"
+  | "grid-label" | "header-grid" | "hero-row" | "band-middle" | "hero-side" | "windows";
+
+export interface StudioSpec {
+  layout: StudioLayout;
+  /** Для panel: где панель с текстом. */
+  pos?: "top" | "bottom";
+  fonts: { title: string; sans: string; script?: string };
+  title: {
+    case: "upper" | "title";
+    weight: number;
+    /** Кегль заголовка, px на ширину 1000. */
+    max: number; min: number;
+    leading: number;
+    tracking?: number;
+    /** Последнее слово — рукописным шрифтом на отдельной строке. */
+    scriptLast?: boolean;
+  };
+  align?: "left" | "center";
+  /** Цифра «идей»: строкой над заголовком или круглым значком на фото. */
+  number?: "above" | "badge";
+  cta?: "pill" | "outline" | "text";
+  /** Украшение блока: линия с ромбом, точки-конфетти, звёздочки, фестончатый край панели. */
+  decor?: "diamond" | "dots" | "stars" | "scallop" | "frame";
+  /** Форма окна фото (window / windows). */
+  shape?: "arch" | "round";
+  radius?: number;
+  gutter?: number;
+  /** Панель залита акцентом (текст — цветом onAccent). */
+  invert?: boolean;
+}
+
+export interface StudioArgs {
+  studio: StudioSpec;
+  palette: CanvasPalette;
+  photos: HostImage[];
+  subjects?: Array<SubjectRect | null | undefined>;
+  accent?: string;
+  text: { title: string; kicker?: string; cta?: string };
+  domain?: string;
+  ideaCount?: number;
+  seed?: number;
+  /** Письменность текста: шрифт без неё заменяется запасным. */
+  script?: string;
+}
+
+interface Box { x: number; y: number; w: number; h: number }
+interface Tone { bg: string; ink: string; accent: string; onAccent: string; soft: string }
+interface Item { h: number; gap: number; draw(x: number, w: number, top: number, align: "left" | "center"): void }
+interface Block { h: number; draw(x: number, w: number, top: number, align?: "left" | "center"): void }
+
+const M = 60;
+const FALLBACK = { title: "Playfair Display", sans: "Montserrat", script: "Marck Script" };
+
+/* ---------- цвет ---------- */
+
+function rgb(hex: string): [number, number, number] {
+  let v = hex.replace("#", "");
+  if (v.length === 3) v = v.split("").map((c) => c + c).join("");
+  const n = parseInt(v, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+const rgba = (hex: string, a: number) => { const [r, g, b] = rgb(hex); return `rgba(${r},${g},${b},${a})`; };
+function mix(a: string, b: string, t: number): string {
+  const x = rgb(a), y = rgb(b);
+  return "#" + x.map((c, i) => Math.round(c + (y[i] - c) * t).toString(16).padStart(2, "0")).join("");
+}
+function lum(hex: string): number {
+  const [r, g, b] = rgb(hex).map((c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+const ratio = (a: string, b: string) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+/** Акцент, читаемый на фоне: если контраст мал — тянем к цвету текста. */
+function readable(color: string, bg: string, ink: string, min = 3): string {
+  let c = color;
+  for (let i = 0; i < 6 && ratio(c, bg) < min; i++) c = mix(c, ink, 0.25);
+  return c;
+}
+
+function toneOf(p: CanvasPalette, invert?: boolean): Tone {
+  if (invert) return { bg: p.accent, ink: p.onAccent, accent: p.onAccent, onAccent: p.accent, soft: mix(p.accent, p.onAccent, 0.18) };
+  return { bg: p.bg, ink: p.fg, accent: readable(p.accent, p.bg, p.fg), onAccent: p.onAccent, soft: p.soft };
+}
+
+/* ---------- текст ---------- */
+
+function weightOf(family: string, w: number): number {
+  const ws = familyWeights(family);
+  if (!ws.length || ws.includes(w)) return w;
+  return ws.reduce((best, x) => (Math.abs(x - w) < Math.abs(best - w) ? x : best), ws[0]);
+}
+const setFont = (ctx: Ctx2D, family: string, weight: number, size: number) => { ctx.font = `${weightOf(family, weight)} ${Math.round(size)}px "${family}"`; };
+
+/** Ширина строки с разрядкой (кернинг в разрядке не нужен — меряем по буквам). */
+function trackedWidth(ctx: Ctx2D, text: string, tracking: number): number {
+  if (!tracking) return ctx.measureText(text).width;
+  const chars = [...text];
+  return chars.reduce((s, c) => s + ctx.measureText(c).width, 0) + tracking * Math.max(0, chars.length - 1);
+}
+function drawTracked(ctx: Ctx2D, text: string, x: number, baseline: number, tracking: number): void {
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  if (!tracking) { ctx.fillText(text, x, baseline); return; }
+  let cx = x;
+  for (const c of [...text]) { ctx.fillText(c, cx, baseline); cx += ctx.measureText(c).width + tracking; }
+}
+function drawLine(ctx: Ctx2D, text: string, x: number, w: number, baseline: number, tracking: number, align: "left" | "center"): number {
+  const tw = trackedWidth(ctx, text, tracking);
+  drawTracked(ctx, text, align === "left" ? x : x + (w - tw) / 2, baseline, tracking);
+  return tw;
+}
+
+/** Разбивка слов на k строк с минимальной самой длинной строкой (ровный «флажок»); null — не влезает. */
+function balance(ctx: Ctx2D, words: string[], k: number, maxW: number, tracking: number): string[] | null {
+  const n = words.length;
+  if (k > n) return null;
+  const width = (a: number, b: number) => trackedWidth(ctx, words.slice(a, b).join(" "), tracking);
+  let best: number[] | null = null, bestMax = Infinity;
+  const walk = (start: number, left: number, cuts: number[], curMax: number) => {
+    if (curMax >= bestMax) return;
+    if (left === 1) {
+      const wd = width(start, n);
+      if (wd > maxW) return;
+      const m = Math.max(curMax, wd);
+      if (m < bestMax) { bestMax = m; best = [...cuts]; }
+      return;
+    }
+    for (let end = start + 1; end <= n - (left - 1); end++) {
+      const wd = width(start, end);
+      if (wd > maxW) break;
+      walk(end, left - 1, [...cuts, end], Math.max(curMax, wd));
+    }
+  };
+  walk(0, k, [], 0);
+  if (!best) return null;
+  const cuts = [0, ...(best as number[]), n];
+  return cuts.slice(0, -1).map((c, i) => words.slice(c, cuts[i + 1]).join(" "));
+}
+
+function fitTitle(ctx: Ctx2D, text: string, family: string, weight: number, t: StudioSpec["title"], maxW: number, maxH: number, maxLines = 3) {
+  const words = text.split(/\s+/).filter(Boolean);
+  const tr = (size: number) => (t.tracking ?? 0) * (size / 100);
+  for (let pass = 0; pass < 2; pass++) {
+    const lo = pass ? 34 : t.min, hi = pass ? t.min - 2 : t.max, lines = pass ? maxLines + 2 : maxLines;
+    for (let size = hi; size >= lo; size -= 2) {
+      setFont(ctx, family, weight, size);
+      for (let k = 1; k <= Math.min(lines, Math.max(1, Math.ceil(words.length / 1.5))); k++) {
+        if (k * size * t.leading > maxH) break;
+        const got = balance(ctx, words, k, maxW, tr(size));
+        if (got) return { size, lines: got, tracking: tr(size) };
+      }
+    }
+  }
+  setFont(ctx, family, weight, 34);
+  return { size: 34, lines: [text], tracking: 0 };
+}
+
+const titleText = (raw: string, mode: "upper" | "title") => {
+  const clean = raw.replace(/\s+/g, " ").trim();
+  return mode === "upper" ? clean.toLocaleUpperCase() : clean.replace(/(^|\s)\S/g, (m) => m.toLocaleUpperCase());
+};
+
+/* ---------- блок текста ---------- */
+
+interface BlockOpts { maxW: number; maxH: number; tone: Tone; onPhoto?: boolean; noNumber?: boolean; noDomain?: boolean; scale?: number }
+
+function buildBlock(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, o: BlockOpts): Block {
+  const s = a.studio, tone = o.tone, k = o.scale ?? 1;
+  const items: Item[] = [];
+  const kicker = (a.text.kicker || "").trim().toLocaleUpperCase();
+  const cta = (a.text.cta || "").trim();
+  const domain = o.noDomain ? "" : (a.domain || "").trim().toLocaleLowerCase();
+  const num = !o.noNumber && s.number === "above" && a.ideaCount ? String(a.ideaCount) : "";
+
+  if (kicker) {
+    const size = 30 * k, tr = 7.5 * k;
+    items.push({ h: size, gap: 0, draw: (x, w, top, al) => {
+      setFont(ctx, f.sans, 700, size); ctx.fillStyle = o.onPhoto ? "rgba(255,255,255,.92)" : tone.accent;
+      const tw = drawLine(ctx, kicker, x, w, top + size * 0.86, tr, al);
+      if (s.decor === "diamond" && al === "center") {
+        // Короткие линии по бокам надзаголовка.
+        ctx.strokeStyle = rgba(tone.accent, 0.55); ctx.lineWidth = 2;
+        const cy = top + size * 0.52, gap = 22, len = 56, cx = x + w / 2;
+        ctx.beginPath(); ctx.moveTo(cx - tw / 2 - gap - len, cy); ctx.lineTo(cx - tw / 2 - gap, cy);
+        ctx.moveTo(cx + tw / 2 + gap - tr, cy); ctx.lineTo(cx + tw / 2 + gap - tr + len, cy); ctx.stroke();
+      }
+    } });
+  }
+  if (num) {
+    const size = Math.min(210, s.title.max * 1.7) * k;
+    items.push({ h: size * 0.84, gap: kicker ? 22 : 0, draw: (x, w, top, al) => {
+      setFont(ctx, f.title, s.title.weight, size); ctx.fillStyle = tone.accent;
+      drawLine(ctx, num, x, w, top + size * 0.74, 0, al);
+    } });
+  }
+
+  // Заголовок; последнее слово может уйти в рукописную строку.
+  const words = a.text.title.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  const last = words[words.length - 1] || "";
+  const useScript = !!s.title.scriptLast && words.length >= 3 && words.length <= 7 && last.length >= 4 && last.length <= 12 && !/\d/.test(last);
+  const mainRaw = useScript ? words.slice(0, -1).join(" ") : words.join(" ");
+  const fixedH = items.reduce((sum, it) => sum + it.h + it.gap, 0) + (cta ? 112 * k : 0) + (domain ? 54 * k : 0);
+  const scriptRoom = useScript ? s.title.max * 1.3 * k : 0;
+  const fit = fitTitle(ctx, titleText(mainRaw, s.title.case), f.title, s.title.weight,
+    { ...s.title, max: s.title.max * k, min: s.title.min * k }, o.maxW, Math.max(120, o.maxH - fixedH - scriptRoom - 40));
+  const lh = fit.size * s.title.leading;
+  items.push({ h: fit.lines.length * lh - (lh - fit.size) * 0.5, gap: items.length ? (num ? 22 : 30) * k : 0, draw: (x, w, top, al) => {
+    ctx.fillStyle = tone.ink;
+    if (o.onPhoto) { ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = fit.size * 0.25; ctx.shadowOffsetY = 2; }
+    fit.lines.forEach((line, i) => { setFont(ctx, f.title, s.title.weight, fit.size); drawLine(ctx, line, x, w, top + fit.size * 0.84 + i * lh, fit.tracking, al); });
+    ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  } });
+  if (useScript) {
+    const word = last.toLocaleLowerCase();
+    let size = fit.size * 1.7;
+    setFont(ctx, f.script, 400, size);
+    while (size > 40 && ctx.measureText(word).width > o.maxW) { size -= 4; setFont(ctx, f.script, 400, size); }
+    items.push({ h: size * 0.94, gap: size * 0.2, draw: (x, w, top, al) => {
+      setFont(ctx, f.script, 400, size); ctx.fillStyle = o.onPhoto ? tone.ink : tone.accent;
+      drawLine(ctx, word, x, w, top + size * 0.74, 0, al);
+    } });
+  }
+  if (cta) {
+    const label = cta.toLocaleUpperCase(), size = 27 * k, tr = 5 * k;
+    const kind = s.cta ?? "text";
+    const bh = kind === "text" ? size * 1.7 : 74 * k;
+    items.push({ h: bh, gap: (s.decor === "diamond" ? 62 : 36) * k, draw: (x, w, top, al) => {
+      setFont(ctx, f.sans, 700, size);
+      const tw = trackedWidth(ctx, label, tr) ;
+      const bw = kind === "text" ? tw : tw + 92 * k;
+      const bx = al === "left" ? x : x + (w - bw) / 2;
+      if (s.decor === "diamond") {
+        // Линия с ромбом между заголовком и кнопкой.
+        const cy = top - 31 * k, cx = al === "left" ? x + 90 : x + w / 2;
+        ctx.strokeStyle = rgba(tone.accent, 0.6); ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(cx - 90, cy); ctx.lineTo(cx - 14, cy); ctx.moveTo(cx + 14, cy); ctx.lineTo(cx + 90, cy); ctx.stroke();
+        ctx.fillStyle = tone.accent; ctx.beginPath(); ctx.moveTo(cx, cy - 7); ctx.lineTo(cx + 7, cy); ctx.lineTo(cx, cy + 7); ctx.lineTo(cx - 7, cy); ctx.closePath(); ctx.fill();
+      }
+      if (kind === "pill") { ctx.fillStyle = tone.accent; roundRect(ctx, bx, top, bw, bh, bh / 2); ctx.fill(); ctx.fillStyle = ratio(tone.onAccent, tone.accent) >= 3 ? tone.onAccent : tone.bg; }
+      else if (kind === "outline") { ctx.strokeStyle = tone.ink; ctx.lineWidth = 2.5; roundRect(ctx, bx + 1, top + 1, bw - 2, bh - 2, bh / 2); ctx.stroke(); ctx.fillStyle = tone.ink; }
+      else { ctx.fillStyle = tone.ink; }
+      const tx = bx + (bw - tw) / 2 + (kind === "text" ? 0 : tr / 2);
+      drawTracked(ctx, label, tx, top + bh / 2 + size * 0.36, tr);
+      if (kind === "text") { ctx.fillStyle = tone.accent; ctx.fillRect(bx, top + bh - 5, tw - tr, 3); }
+    } });
+  }
+  if (domain) {
+    const size = 24 * k, tr = 3 * k;
+    items.push({ h: size, gap: 28 * k, draw: (x, w, top, al) => {
+      setFont(ctx, f.sans, 500, size); ctx.fillStyle = rgba(tone.ink, o.onPhoto ? 0.85 : 0.6);
+      drawLine(ctx, domain, x, w, top + size * 0.82, tr, al);
+    } });
+  }
+  const h = items.reduce((sum, it) => sum + it.h + it.gap, 0);
+  return { h, draw: (x, w, top, align = s.align ?? "center") => {
+    let y = top;
+    for (const it of items) { y += it.gap; ctx.save(); it.draw(x, w, y, align); ctx.restore(); y += it.h; }
+  } };
+}
+
+/* ---------- фото и украшения ---------- */
+
+function shapePath(ctx: Ctx2D, b: Box, shape: "rect" | "arch" | "round", radius: number) {
+  if (shape === "arch") {
+    const r = Math.min(b.w / 2, b.h * 0.6);
+    ctx.beginPath(); ctx.moveTo(b.x, b.y + b.h); ctx.lineTo(b.x, b.y + r);
+    ctx.arc(b.x + r, b.y + r, r, Math.PI, 1.5 * Math.PI); ctx.lineTo(b.x + b.w - r, b.y);
+    ctx.arc(b.x + b.w - r, b.y + r, r, 1.5 * Math.PI, 0); ctx.lineTo(b.x + b.w, b.y + b.h); ctx.closePath();
+    return;
+  }
+  roundRect(ctx, b.x, b.y, b.w, b.h, shape === "round" ? Math.max(radius, 46) : radius);
+}
+
+function photo(ctx: Ctx2D, a: StudioArgs, i: number, b: Box, shape: "rect" | "arch" | "round" = "rect", radius = 0) {
+  const idx = i % a.photos.length;
+  ctx.save();
+  shapePath(ctx, b, shape, radius); ctx.clip();
+  drawSmartCover(ctx, a.photos[idx], b.x, b.y, b.w, b.h, { maxCrop: 1, fillBg: a.palette.soft, accent: toAccent(a.accent), subject: a.subjects?.[idx] ?? null });
+  ctx.restore();
+}
+
+function rnd(seed: number) { let t = (seed >>> 0) || 1; return () => { t += 0x6d2b79f5; let r = Math.imul(t ^ (t >>> 15), 1 | t); r ^= r + Math.imul(r ^ (r >>> 7), 61 | r); return ((r ^ (r >>> 14)) >>> 0) / 4294967296; }; }
+
+/** Конфетти по краям зоны: точки или четырёхлучевые звёздочки, середина остаётся чистой под текст. */
+function confetti(ctx: Ctx2D, b: Box, kind: "dots" | "stars", colors: string[], seed: number, keep?: Box) {
+  const r = rnd(seed);
+  const n = Math.round((b.w * b.h) / 26000);
+  ctx.save();
+  for (let i = 0; i < n * 3 && i < 90; i++) {
+    const x = b.x + 24 + r() * (b.w - 48), y = b.y + 24 + r() * (b.h - 48), size = 7 + r() * 11;
+    if (keep && x > keep.x - 30 && x < keep.x + keep.w + 30 && y > keep.y - 26 && y < keep.y + keep.h + 26) continue;
+    ctx.fillStyle = rgba(colors[i % colors.length], 0.55 + r() * 0.35);
+    ctx.beginPath();
+    if (kind === "dots") ctx.arc(x, y, size * 0.62, 0, Math.PI * 2);
+    else { const q = size * 0.28, s2 = size * 1.15; ctx.moveTo(x, y - s2); ctx.quadraticCurveTo(x + q, y - q, x + s2, y); ctx.quadraticCurveTo(x + q, y + q, x, y + s2); ctx.quadraticCurveTo(x - q, y + q, x - s2, y); ctx.quadraticCurveTo(x - q, y - q, x, y - s2); }
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** Фестончатый край панели: полукруги цвета панели заходят на фото. */
+function scallop(ctx: Ctx2D, y: number, color: string, up: boolean) {
+  const n = 14, r = W / n / 2;
+  ctx.save(); ctx.fillStyle = color; ctx.beginPath();
+  for (let i = 0; i < n; i++) { ctx.moveTo(i * 2 * r + 2 * r, y); ctx.arc(i * 2 * r + r, y, r, 0, Math.PI, up); }
+  ctx.fill(); ctx.restore();
+}
+
+function badge(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, cx: number, cy: number, R: number) {
+  const p = a.palette, text = String(a.ideaCount);
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,.22)"; ctx.shadowBlur = 22; ctx.shadowOffsetY = 6;
+  ctx.fillStyle = p.accent; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = rgba(p.onAccent, 0.75); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(cx, cy, R - 11, 0, Math.PI * 2); ctx.stroke();
+  let size = R * 1.05; setFont(ctx, f.title, a.studio.title.weight, size);
+  while (ctx.measureText(text).width > R * 1.3) { size -= 4; setFont(ctx, f.title, a.studio.title.weight, size); }
+  const m = ctx.measureText(text);
+  ctx.fillStyle = p.onAccent; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  ctx.fillText(text, cx - (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2, cy + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+  ctx.restore();
+}
+
+function decorPanel(ctx: Ctx2D, a: StudioArgs, panel: Box, tone: Tone, keep: Box) {
+  const d = a.studio.decor;
+  if (d === "dots" || d === "stars") confetti(ctx, panel, d, [tone.accent, a.palette.accent2 || tone.soft, mix(tone.accent, tone.bg, 0.5)], (a.seed || 1) + 17, keep);
+  if (d === "frame") { ctx.save(); ctx.strokeStyle = rgba(tone.accent, 0.7); ctx.lineWidth = 2; ctx.strokeRect(panel.x + 22, panel.y + 22, panel.w - 44, panel.h - 44); ctx.restore(); }
+}
+
+/* ---------- раскладки ---------- */
+
+type Draw = (ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>) => void;
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const wantBadge = (a: StudioArgs) => a.studio.number === "badge" && !!a.ideaCount;
+
+const LAYOUTS: Record<StudioLayout, Draw> = {
+  panel(ctx, a, f) {
+    const s = a.studio, tone = toneOf(a.palette, s.invert), top = s.pos === "top";
+    const block = buildBlock(ctx, a, f, { maxW: W - M * 2, maxH: 620, tone });
+    const ph = clamp(block.h + 130, 360, 740);
+    const panel: Box = top ? { x: 0, y: 0, w: W, h: ph } : { x: 0, y: H - ph, w: W, h: ph };
+    photo(ctx, a, 0, top ? { x: 0, y: ph, w: W, h: H - ph } : { x: 0, y: 0, w: W, h: H - ph });
+    ctx.fillStyle = tone.bg; ctx.fillRect(panel.x, panel.y, panel.w, panel.h);
+    if (s.decor === "scallop") scallop(ctx, top ? ph : H - ph, tone.bg, !top);
+    const by = panel.y + (ph - block.h) / 2;
+    decorPanel(ctx, a, panel, tone, { x: M, y: by, w: W - M * 2, h: block.h });
+    block.draw(M, W - M * 2, by);
+    if (wantBadge(a)) badge(ctx, a, f, W - 150, top ? ph + 20 : H - ph - 20, 96);
+  },
+  overlay(ctx, a, f) {
+    photo(ctx, a, 0, { x: 0, y: 0, w: W, h: H });
+    const dark = mix(a.palette.fg, "#000000", lum(a.palette.fg) > 0.2 ? 0.75 : 0.3);
+    const tone: Tone = { bg: dark, ink: "#FFFFFF", accent: mix(a.palette.soft, "#FFFFFF", 0.5), onAccent: dark, soft: a.palette.soft };
+    const block = buildBlock(ctx, a, f, { maxW: W - M * 2, maxH: 640, tone, onPhoto: true });
+    const from = H - block.h - 330;
+    const g = ctx.createLinearGradient(0, from, 0, H);
+    g.addColorStop(0, rgba(dark, 0)); g.addColorStop(0.45, rgba(dark, 0.62)); g.addColorStop(1, rgba(dark, 0.9));
+    ctx.fillStyle = g; ctx.fillRect(0, from, W, H - from);
+    block.draw(M, W - M * 2, H - block.h - 76);
+    if (wantBadge(a)) badge(ctx, a, f, W - 140, 140, 92);
+  },
+  card(ctx, a, f) {
+    const s = a.studio, tone = toneOf(a.palette, s.invert), inset = 44, pad = 58;
+    photo(ctx, a, 0, { x: 0, y: 0, w: W, h: H });
+    const block = buildBlock(ctx, a, f, { maxW: W - inset * 2 - pad * 2, maxH: 540, tone });
+    const ch = block.h + pad * 2, card: Box = { x: inset, y: H - inset - ch, w: W - inset * 2, h: ch };
+    const r = s.radius ?? 30;
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.22)"; ctx.shadowBlur = 40; ctx.shadowOffsetY = 12;
+    ctx.fillStyle = tone.bg; roundRect(ctx, card.x, card.y, card.w, card.h, r); ctx.fill(); ctx.restore();
+    if (s.decor === "frame") { ctx.save(); ctx.strokeStyle = rgba(tone.accent, 0.7); ctx.lineWidth = 2; roundRect(ctx, card.x + 16, card.y + 16, card.w - 32, card.h - 32, Math.max(0, r - 12)); ctx.stroke(); ctx.restore(); }
+    else decorPanel(ctx, a, card, tone, { x: card.x + pad, y: card.y + pad, w: card.w - pad * 2, h: block.h });
+    block.draw(card.x + pad, card.w - pad * 2, card.y + pad);
+    if (wantBadge(a)) badge(ctx, a, f, card.x + card.w - 120, card.y - 6, 88);
+  },
+  window(ctx, a, f) {
+    const s = a.studio, tone = toneOf(a.palette, s.invert), shape = s.shape ?? "arch";
+    ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
+    const block = buildBlock(ctx, a, f, { maxW: W - M * 2, maxH: 480, tone });
+    const top = 84, wy = top + block.h + 64, win: Box = { x: 96, y: wy, w: W - 192, h: H - wy - 84 };
+    decorPanel(ctx, a, { x: 0, y: 0, w: W, h: H }, tone, { x: win.x - 20, y: top - 10, w: win.w + 40, h: H });
+    block.draw(M, W - M * 2, top);
+    ctx.save(); ctx.strokeStyle = rgba(tone.accent, 0.75); ctx.lineWidth = 2.5;
+    shapePath(ctx, { x: win.x - 18, y: win.y - 18, w: win.w + 36, h: win.h + 36 }, shape, (s.radius ?? 60) + 14); ctx.stroke(); ctx.restore();
+    photo(ctx, a, 0, win, shape, s.radius ?? 60);
+    if (wantBadge(a)) badge(ctx, a, f, win.x + win.w - 40, win.y + win.h - 70, 90);
+  },
+  label(ctx, a, f) {
+    const s = a.studio, tone = toneOf(a.palette, s.invert), pad = 52;
+    photo(ctx, a, 0, { x: 0, y: 0, w: W, h: H });
+    ctx.save(); ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = 3; ctx.strokeRect(30, 30, W - 60, H - 60); ctx.restore();
+    const lw = 820, block = buildBlock(ctx, a, f, { maxW: lw - pad * 2, maxH: 500, tone });
+    const lh = block.h + pad * 2, box: Box = { x: (W - lw) / 2, y: Math.round(H * 0.72 - lh / 2), w: lw, h: lh };
+    if (box.y + box.h > H - 70) box.y = H - 70 - box.h;
+    const r = s.radius ?? 0;
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.18)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = 8;
+    ctx.fillStyle = tone.bg; roundRect(ctx, box.x, box.y, box.w, box.h, r); ctx.fill(); ctx.restore();
+    ctx.save(); ctx.strokeStyle = rgba(tone.accent, 0.75); ctx.lineWidth = 2; roundRect(ctx, box.x + 14, box.y + 14, box.w - 28, box.h - 28, Math.max(0, r - 10)); ctx.stroke(); ctx.restore();
+    block.draw(box.x + pad, lw - pad * 2, box.y + pad);
+    if (wantBadge(a)) badge(ctx, a, f, W - 150, 150, 92);
+  },
+
+  "grid-label"(ctx, a, f) {
+    const s = a.studio, tone = toneOf(a.palette, s.invert), g = s.gutter ?? 10, r = s.radius ?? 0;
+    ctx.fillStyle = a.palette.bg; ctx.fillRect(0, 0, W, H);
+    const cw = (W - g) / 2, chh = (H - g) / 2;
+    [[0, 0], [cw + g, 0], [0, chh + g], [cw + g, chh + g]].forEach(([x, y], i) => photo(ctx, a, i, { x, y, w: cw, h: chh }));
+    const pad = 50, lw = 760, block = buildBlock(ctx, a, f, { maxW: lw - pad * 2, maxH: 500, tone });
+    const lh = block.h + pad * 2, box: Box = { x: (W - lw) / 2, y: (H - lh) / 2, w: lw, h: lh };
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.2)"; ctx.shadowBlur = 34; ctx.shadowOffsetY = 8;
+    ctx.fillStyle = tone.bg; roundRect(ctx, box.x, box.y, box.w, box.h, r); ctx.fill(); ctx.restore();
+    if (s.decor === "frame" || s.decor === "diamond") { ctx.save(); ctx.strokeStyle = rgba(tone.accent, 0.75); ctx.lineWidth = 2; roundRect(ctx, box.x + 14, box.y + 14, box.w - 28, box.h - 28, Math.max(0, r - 10)); ctx.stroke(); ctx.restore(); }
+    else decorPanel(ctx, a, box, tone, { x: box.x + pad, y: box.y + pad, w: lw - pad * 2, h: block.h });
+    block.draw(box.x + pad, lw - pad * 2, box.y + pad);
+    if (wantBadge(a)) badge(ctx, a, f, box.x + box.w - 30, box.y - 4, 84);
+  },
+  "header-grid"(ctx, a, f) {
+    const s = a.studio, tone = toneOf(a.palette, s.invert), g = s.gutter ?? 16, r = s.radius ?? 18;
+    ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
+    const block = buildBlock(ctx, a, f, { maxW: W - M * 2, maxH: 460, tone, noDomain: true });
+    const top = 78, gy = top + block.h + 62, side = g === 0 ? 0 : 44, bottom = g === 0 ? 0 : 44;
+    decorPanel(ctx, a, { x: 0, y: 0, w: W, h: gy }, tone, { x: M + 40, y: top, w: W - M * 2 - 80, h: block.h });
+    block.draw(M, W - M * 2, top);
+    const cw = (W - side * 2 - g) / 2, chh = (H - gy - bottom - g) / 2;
+    [[side, gy], [side + cw + g, gy], [side, gy + chh + g], [side + cw + g, gy + chh + g]].forEach(([x, y], i) => photo(ctx, a, i, { x, y, w: cw, h: chh }, r ? "round" : "rect", r));
+    if (wantBadge(a)) badge(ctx, a, f, W / 2, gy + chh + g / 2, 84);
+  },
+  "hero-row"(ctx, a, f) {
+    const s = a.studio, tone = toneOf(a.palette, s.invert), g = s.gutter ?? 10;
+    ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
+    const block = buildBlock(ctx, a, f, { maxW: W - M * 2, maxH: 460, tone });
+    const ph = clamp(block.h + 110, 320, 560), rowH = 290, heroH = H - ph - rowH - g;
+    photo(ctx, a, 0, { x: 0, y: 0, w: W, h: heroH });
+    const cw = (W - g * 2) / 3;
+    for (let i = 0; i < 3; i++) photo(ctx, a, i + 1, { x: i * (cw + g), y: heroH + g, w: cw, h: rowH });
+    const panel: Box = { x: 0, y: H - ph, w: W, h: ph }, by = panel.y + g / 2 + (ph - block.h) / 2;
+    decorPanel(ctx, a, panel, tone, { x: M, y: by, w: W - M * 2, h: block.h });
+    block.draw(M, W - M * 2, by);
+    if (wantBadge(a)) badge(ctx, a, f, W - 140, 140, 90);
+  },
+  "band-middle"(ctx, a, f) {
+    const s = a.studio, tone = toneOf(a.palette, s.invert), g = s.gutter ?? 10;
+    ctx.fillStyle = a.palette.bg; ctx.fillRect(0, 0, W, H);
+    const block = buildBlock(ctx, a, f, { maxW: W - M * 2, maxH: 420, tone, noDomain: true });
+    const bh = clamp(block.h + 96, 260, 520), rowH = (H - bh) / 2, cw = (W - g) / 2;
+    photo(ctx, a, 0, { x: 0, y: 0, w: cw, h: rowH - g / 2 }); photo(ctx, a, 1, { x: cw + g, y: 0, w: cw, h: rowH - g / 2 });
+    photo(ctx, a, 2, { x: 0, y: rowH + bh + g / 2, w: cw, h: rowH - g / 2 }); photo(ctx, a, 3, { x: cw + g, y: rowH + bh + g / 2, w: cw, h: rowH - g / 2 });
+    const band: Box = { x: 0, y: rowH, w: W, h: bh };
+    ctx.fillStyle = tone.bg; ctx.fillRect(band.x, band.y, band.w, band.h);
+    if (s.decor === "scallop") { scallop(ctx, band.y, tone.bg, false); scallop(ctx, band.y + bh, tone.bg, true); }
+    const by = band.y + (bh - block.h) / 2;
+    decorPanel(ctx, a, band, tone, { x: M, y: by, w: W - M * 2, h: block.h });
+    block.draw(M, W - M * 2, by);
+    if (wantBadge(a)) badge(ctx, a, f, W - 130, band.y, 82);
+  },
+  "hero-side"(ctx, a, f) {
+    const s = a.studio, tone = toneOf(a.palette, s.invert), g = s.gutter ?? 10;
+    ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
+    const block = buildBlock(ctx, a, f, { maxW: W - M * 2, maxH: 480, tone });
+    const ph = clamp(block.h + 110, 330, 580), areaH = H - ph, heroW = 624, sw = W - heroW - g, shh = (areaH - g * 2) / 3;
+    photo(ctx, a, 0, { x: 0, y: 0, w: heroW, h: areaH });
+    for (let i = 0; i < 3; i++) photo(ctx, a, i + 1, { x: heroW + g, y: i * (shh + g), w: sw, h: shh });
+    const panel: Box = { x: 0, y: areaH, w: W, h: ph };
+    ctx.fillStyle = tone.bg; ctx.fillRect(panel.x, panel.y, panel.w, panel.h);
+    if (s.decor === "scallop") scallop(ctx, panel.y, tone.bg, false);
+    const by = panel.y + (ph - block.h) / 2;
+    decorPanel(ctx, a, panel, tone, { x: M, y: by, w: W - M * 2, h: block.h });
+    block.draw(M, W - M * 2, by);
+    if (wantBadge(a)) badge(ctx, a, f, heroW + g / 2, panel.y - 10, 84);
+  },
+  windows(ctx, a, f) {
+    const s = a.studio, tone = toneOf(a.palette, s.invert), shape = s.shape ?? "arch", r = s.radius ?? 60;
+    ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
+    const block = buildBlock(ctx, a, f, { maxW: W - M * 2 - 40, maxH: 380, tone, noDomain: true, scale: 0.92 });
+    const bh = block.h + 76, side = 70, gap = 44, topPad = 70, cw = (W - side * 2 - gap) / 2, rowH = (H - topPad * 2 - bh) / 2;
+    const ys = [topPad, topPad + rowH + bh];
+    decorPanel(ctx, a, { x: 0, y: 0, w: W, h: H }, tone, { x: side - 20, y: 0, w: W - side * 2 + 40, h: H });
+    ys.forEach((y, row) => [0, 1].forEach((col) => {
+      const b: Box = { x: side + col * (cw + gap), y, w: cw, h: rowH };
+      ctx.save(); ctx.strokeStyle = rgba(tone.accent, 0.7); ctx.lineWidth = 2;
+      shapePath(ctx, { x: b.x - 12, y: b.y - 12, w: b.w + 24, h: b.h + 24 }, shape, r + 10); ctx.stroke(); ctx.restore();
+      photo(ctx, a, row * 2 + col, b, shape, r);
+    }));
+    block.draw(M + 20, W - M * 2 - 40, topPad + rowH + (bh - block.h) / 2);
+    if (wantBadge(a)) badge(ctx, a, f, W / 2, topPad + rowH - 30, 76);
+  },
+};
+
+export const STUDIO_LAYOUTS = Object.keys(LAYOUTS) as StudioLayout[];
+/** Сколько фото нужно раскладке. */
+export const studioPhotoCount = (layout: StudioLayout): 1 | 4 => (["panel", "overlay", "card", "window", "label"].includes(layout) ? 1 : 4);
+
+export async function renderStudioPin(a: StudioArgs): Promise<{ jpeg: Buffer; issues: string[] }> {
+  if (!a.photos.length) throw new Error("Нет фото для рендера");
+  const draw = LAYOUTS[a.studio.layout];
+  if (!draw) throw new Error(`Неизвестная раскладка studio: ${a.studio.layout}`);
+  const script = a.script || (/[а-яёіїєґ]/i.test(a.text.title) ? "cyrillic" : "latin");
+  const ok = (fam: string | undefined, fb: string) => (fam && fontSupports(fam, script) ? fam : fb);
+  const f = { title: ok(a.studio.fonts.title, FALLBACK.title), sans: ok(a.studio.fonts.sans, FALLBACK.sans), script: ok(a.studio.fonts.script, FALLBACK.script) };
+  loadFontFamilies([f.title, f.sans, f.script]);
+  const host = getHost();
+  const canvas = host.createCanvas(W, H);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = a.palette.bg; ctx.fillRect(0, 0, W, H);
+  draw(ctx, a, f);
+  const issues: string[] = [];
+  if (a.photos.length < studioPhotoCount(a.studio.layout)) issues.push("фото меньше, чем ячеек: кадры повторяются");
+  return { jpeg: await host.encodeJpeg(canvas, 0.94), issues };
+}

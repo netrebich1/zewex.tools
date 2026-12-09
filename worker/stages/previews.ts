@@ -2,7 +2,8 @@ import { prisma } from "@/lib/db";
 import { renderPin } from "@/lib/pins/canvas";
 import { toRecipe, type StyleSpec } from "@/lib/pins/canvas/styleSpec";
 import { CATALOG_LIB, harvestCandidates, seedCuratedStyles, upgradeCatalogSpecs } from "@/lib/pins/canvas/catalog";
-import { testPhotos } from "@/lib/pins/canvas/photos";
+import { testPhotos, KIDS_TEST_PHOTO_URLS } from "@/lib/pins/canvas/photos";
+import { styleAudience } from "@/lib/pins/canvas/studioStyles";
 import { previewRel, writeFileAtomic } from "@/lib/pins/storage";
 import { makeThumb } from "@/lib/pins/images";
 import type { StageHandler } from "./index";
@@ -25,6 +26,8 @@ export const previews: StageHandler = async (ctx) => {
   await ctx.tick({ done: 0, total: rows.length, label: "Превью стилей" });
   if (!rows.length) return { summary: "превью готовы" };
   const photos = await testPhotos(ctx.signal);
+  // Детские стили показываем на детских фото и с детским заголовком.
+  let kidsPhotos: Buffer[] | null = null;
   let done = 0, failed = 0;
   for (const row of rows) {
     if (ctx.signal.aborted) break;
@@ -35,7 +38,10 @@ export const previews: StageHandler = async (ctx) => {
       const n = spec.counts.includes(count) ? count : spec.counts.filter((c) => c <= count).pop() ?? spec.counts[0];
       try {
         const recipe = toRecipe(spec, 7, n);
-        const r = await renderPin({ recipe, photos: photos.slice(0, n), texts: { title: "Cozy Fall Living Room Ideas", kicker: "Inspiration", cta: "See all ideas", domain: "example.com", number: n >= 2 ? "12" : undefined }, seed: 7 });
+        const aud = styleAudience(spec.tags);
+        if (aud === "kids" && !kidsPhotos) kidsPhotos = await testPhotos(ctx.signal, KIDS_TEST_PHOTO_URLS).catch(() => photos);
+        const pool = aud === "kids" ? kidsPhotos ?? photos : photos;
+        const r = await renderPin({ recipe, photos: pool.slice(0, n), texts: { title: aud === "kids" ? "Cute Little Girl Hairstyles" : aud === "women" ? "Chic Fall Outfit Ideas" : "Cozy Fall Living Room Ideas", kicker: "Inspiration", cta: "See all ideas", domain: "example.com", number: n >= 2 ? "12" : undefined }, seed: 7 });
         const rel = previewRel(row.id.replace(/[^a-z0-9_-]/gi, "_"), count, rev);
         await writeFileAtomic(rel, await makeThumb(r.jpeg, 600));
         if (!firstRel) firstRel = rel;

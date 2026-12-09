@@ -24,9 +24,19 @@ export const TEST_PHOTO_URLS = [
   "https://beautydaily.com.ua/wp-content/uploads/2026/06/summer-haircuts-for-women-over-30-8.webp",
 ];
 
-export async function testPhotos(signal?: AbortSignal): Promise<Buffer[]> {
+/** Детские тестовые фото — для превью стилей с тегом aud:kids. */
+export const KIDS_TEST_PHOTO_URLS = [
+  "https://beauty-and-fashion.com/wp-content/uploads/2026/12/stunning-little-girl-hairstyles-braids-buns-2027-5-54895765.jpg",
+  "https://beauty-and-fashion.com/wp-content/uploads/2026/12/classy-kids-hairstyles-school-parties-light-2027-14-f1986457.jpg",
+  "https://beauty-and-fashion.com/wp-content/uploads/2026/12/stunning-little-girl-hairstyles-braids-buns-2027-22-b5f533a4.jpg",
+  "https://beauty-and-fashion.com/wp-content/uploads/2026/12/classy-kids-hairstyles-school-parties-light-2027-3-ee4550ce.jpg",
+  "https://beauty-and-fashion.com/wp-content/uploads/2026/12/stunning-little-girl-hairstyles-braids-buns-2027-19-9e69bce3.jpg",
+  "https://beauty-and-fashion.com/wp-content/uploads/2026/12/classy-kids-hairstyles-school-parties-light-2027-11-3564b1bd.jpg",
+];
+
+export async function testPhotos(signal?: AbortSignal, urls: string[] = TEST_PHOTO_URLS): Promise<Buffer[]> {
   const out: Buffer[] = [];
-  for (const u of TEST_PHOTO_URLS) {
+  for (const u of urls) {
     try { out.push(await cachedPhoto(u, signal)); } catch { /* пропускаем битое фото */ }
   }
   if (out.length < 4) throw new Error("Не удалось загрузить тестовые фото для превью");

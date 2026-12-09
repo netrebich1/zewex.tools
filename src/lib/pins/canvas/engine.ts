@@ -15,6 +15,7 @@ import {
 } from "./kit";
 import { getHost, asImageSource, type Ctx2D, type HostImage } from "./host";
 import type { TitleEmphasis } from "./recipe";
+import { renderStudioPin } from "./studio";
 
 /** Цифра рисуется отдельно от текстового стека. */
 const DETACHED_PLACEMENTS = new Set(["np-ghost", "np-corner-tl", "np-corner-tr", "np-corner-bl", "np-corner-br"]);
@@ -964,6 +965,10 @@ export interface RenderCanvasResult {
 export async function renderCanvasPinDetailed(args: RenderCanvasArgs): Promise<RenderCanvasResult> {
   if (!args.photos.length) throw new Error("Нет фото для рендера");
   const r = args.recipe;
+  // Studio-стили рисует отдельный рендер (canvas/studio.ts).
+  if (r.studio) {
+    return renderStudioPin({ studio: r.studio, palette: r.palette, photos: args.photos, subjects: args.subjects, accent: r.accent, text: args.text, domain: args.domain, ideaCount: r.numberMode === "none" ? undefined : args.ideaCount, seed: args.seed, script: r.script });
+  }
   loadFontFamilies([r.fonts.display, r.fonts.sans, r.fonts.body, r.fonts.script,
     r.roleFonts?.kicker, r.roleFonts?.number, r.roleFonts?.cta, r.roleFonts?.subtext]);
   const host = getHost();
