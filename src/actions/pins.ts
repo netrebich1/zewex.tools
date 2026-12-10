@@ -202,8 +202,8 @@ export async function enablePinsForSite(_p: FormState, f: FormData): Promise<For
     const slug = taken ? `${base}-${Date.now().toString(36)}` : base;
     const recipe = mergeRecipe({ publishing: { wpConnectionId: accessId, linkDomain: access.linkDomain ?? "", photoLinkPercent: 40 } });
     const site = await prisma.pinSite.create({ data: { teamId: access.teamId, name: access.name, slug, recipe, wpConnectionId: accessId, createdById: me.id } });
-    // шаблоны «Мужские» и «Детские» есть у каждого сайта (в рецепт не включается — выбирается в прогоне под мужские статьи)
-    for (const [name, category] of [["Мужские", MEN_AI_CATEGORY], ["Детские", KIDS_AI_CATEGORY], ["Тату 3", TATTOO_AI_CATEGORY], ["Свадьба 3", WEDDING_AI_CATEGORY]] as const) {
+    // ИИ-наборы новых групп («Новые мужские», «Новые детские», «Новые тату», «Новые свадебные») есть у каждого сайта; в рецепт не включаются — выбираются в прогоне
+    for (const [name, category] of [["Новые мужские", MEN_AI_CATEGORY], ["Новые детские", KIDS_AI_CATEGORY], ["Новые тату", TATTOO_AI_CATEGORY], ["Новые свадебные", WEDDING_AI_CATEGORY]] as const) {
       const ids = listAiStyles(category).map((s) => s.id);
       if (ids.length) await prisma.pinSet.create({ data: { siteId: site.id, name, topic: "", setKind: "ai", styleIds: ids, pinCount: ids.length } });
     }
