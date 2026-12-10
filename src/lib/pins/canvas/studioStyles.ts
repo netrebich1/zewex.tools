@@ -316,7 +316,7 @@ const PAIRS: Record<StyleAudience, Pair[]> = {
   ],
   tattoo: [
     { slug: "bebas", name: "Bebas Neue", title: "Bebas Neue", sans: "Inter", kind: "cond", weight: 400, k: 1.12 },
-    { slug: "playfair-sc", name: "Playfair Display SC", title: "Playfair Display SC", sans: "Jost", kind: "serif", weight: 700, k: 0.86 },
+    { slug: "cormorant-sc", name: "Cormorant SC", title: "Cormorant SC", sans: "Jost", kind: "serif", weight: 700, k: 1.0 },
     { slug: "anton", name: "Anton", title: "Anton", sans: "Inter", kind: "cond", weight: 400 },
     { slug: "old-standard", name: "Old Standard", title: "Old Standard TT", sans: "Jost", kind: "serif", weight: 700 },
     { slug: "syne", name: "Syne", title: "Syne", sans: "Inter", kind: "sans", weight: 800, k: 0.9 },
