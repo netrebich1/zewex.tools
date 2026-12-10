@@ -262,7 +262,7 @@ function buildBlock(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>,
     // На половине пинов цифра акцентнее: в залитом круге цветом акцента (медальон), а не просто крупным набором.
     const medal = ((a.seed || 0) >>> 2) % 2 === 0 && ratio(tone.accent, tone.bg) >= 2.2;
     if (medal) {
-      const R = Math.min(118, Math.max(84, asc * 0.62)) * (k < 1 ? Math.max(k, 0.8) : 1);
+      const R = Math.min(150, Math.max(104, asc * 0.92)) * (k < 1 ? Math.max(k, 0.8) : 1);
       items.push({ h: R * 2, gap: items.length ? 24 * k : 0, draw: (x, w, top, al) => {
         const cx = al === "left" ? x + R : x + w / 2, cy = top + R;
         ctx.fillStyle = tone.accent; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
