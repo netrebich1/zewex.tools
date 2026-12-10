@@ -97,12 +97,21 @@ async function ourPins(pinSiteId: string, titles: string[]): Promise<Map<string,
     const part = await prisma.pinRunItem.findMany({ where: { siteId: pinSiteId, title: { in: uniq.slice(i, i + 300) } }, select: SEL });
     for (const p of part) { const k = norm(p.title); (out.get(k) ?? out.set(k, []).get(k)!).push(conv(p)); }
   }
-  for (const t of uniq) {
-    if (out.has(norm(t))) continue;
-    const prefix = t.replace(/(\.{3}|…)\s*$/, "").trim();
-    if (prefix.length < 25) continue;
-    const part = await prisma.pinRunItem.findMany({ where: { siteId: pinSiteId, title: { startsWith: prefix } }, select: SEL, take: 20 });
-    if (part.length && new Set(part.map((p) => norm(p.title))).size === 1) out.set(norm(t), part.map(conv));
+  // Обрезанные заголовки: все заголовки сайта одним запросом и сравнение в памяти (запрос LIKE на каждый заголовок шёл по минуте).
+  const cut = uniq.filter((t) => !out.has(norm(t))).map((t) => ({ t, prefix: norm(t.replace(/(\.{3}|…)\s*$/, "")) })).filter((x) => x.prefix.length >= 25);
+  if (cut.length) {
+    const all = [...new Set((await prisma.pinRunItem.findMany({ where: { siteId: pinSiteId }, select: { title: true }, distinct: ["title"] })).map((x) => x.title))];
+    const full = new Map<string, string>();
+    for (const c of cut) {
+      const hits = all.filter((x) => norm(x).startsWith(c.prefix));
+      if (hits.length && new Set(hits.map(norm)).size === 1) full.set(c.t, hits[0]);
+    }
+    const titles = [...new Set(full.values())];
+    const byFull = new Map<string, Ours[]>();
+    for (let i = 0; i < titles.length; i += 300) {
+      for (const p of await prisma.pinRunItem.findMany({ where: { siteId: pinSiteId, title: { in: titles.slice(i, i + 300) } }, select: SEL })) { const k = norm(p.title); (byFull.get(k) ?? byFull.set(k, []).get(k)!).push(conv(p)); }
+    }
+    for (const [t, f] of full) { const c = byFull.get(norm(f)); if (c?.length) out.set(norm(t), c); }
   }
   return out;
 }
