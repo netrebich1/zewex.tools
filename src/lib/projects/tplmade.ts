@@ -7,7 +7,8 @@
  *   2) PrjTopPin.ourTopic / ourNiche — топик и ниша статьи, на которую ведёт опознанный наш пин.
  * Топик статьи: Блог, Мешап, Детские, Мужские (как «Тип» во вкладке URL, collectTeamUrls), иначе праздник или сезон по слову в ключе
  * (Christmas, Winter…), иначе «Подборки <год из ключа>». Пин ведёт на страницу, которой нет среди статей портала, — «Старые статьи».
- * Ниша сайта — самый частый тип его статей (Женские / Декор / Кулинария / Мужские…); статей портала нет — «Другое».
+ * Ниша сайта — по нишам его статей во всех командах (Женские / Декор / Кулинария / Мужские; детские статьи нишу не определяют);
+ * статей портала нет — по нишам страниц в прогонах пинов; иначе «Другое». Страница не из портала с праздником в адресе — топик праздника.
  * Воркер: вместе с topPinsTabTick, не чаще раза в 3 часа; вручную — `scripts/projects/toppins.ts made`.
  */
 import { prisma } from "@/lib/db";
@@ -22,7 +23,9 @@ const HOLIDAYS: Array<[string, RegExp]> = [
   ["Back to School", /back to school/i], ["Winter", /\bwinter\b/i], ["Spring", /\bspring\b/i], ["Summer", /\bsummer\b/i], ["Fall", /\b(fall|autumn)\b/i],
 ];
 export const OLD_TOPIC = "Старые статьи";
-const SITE_KINDS = new Set(["Женские", "Декор", "Кулинария", "Мужские", "Детские"]);
+/** Ниша сайта по нише статьи (код сценария): детские статьи нишу сайта не определяют — они пишутся на женских сайтах. */
+const kindOfNiche = (n: string): string | null =>
+  /^mens-/.test(n) ? "Мужские" : /^kids-/.test(n) ? null : /hair|nail|outfit|beauty|makeup|wedding|tattoo/.test(n) ? "Женские" : /interior|decor|home|garden/.test(n) ? "Декор" : /cook|food|recipe/.test(n) ? "Кулинария" : null;
 
 export function topicOf(type: string, keyword: string): string {
   if (type === "Блог" || type === "Мешап" || type === "Детские" || type === "Мужские") return type;
@@ -38,28 +41,35 @@ export async function refreshTplData(force = false): Promise<number> {
   if (!force && Date.now() - lastRun < 3 * 3600_000) return 0;
   lastRun = Date.now();
   const sites = await prisma.prjTopPin.groupBy({ by: ["pinSiteId", "site", "teamId"] });
-  const teams = new Map((await prisma.team.findMany({ where: { id: { in: [...new Set(sites.map((s) => s.teamId))] } }, select: { id: true, slug: true } })).map((t) => [t.id, t.slug]));
-  const index = new Map<string, Map<string, Map<string, { topic: string; niche: string; type: string }>>>();
+  // Статьи всех команд по доменам: сайт пинов и статьи на нём бывают у разных команд (статьи PinOra на сайтах Zewex).
+  const index = new Map<string, Map<string, { topic: string; niche: string; type: string }>>();
+  for (const t of await prisma.team.findMany({ select: { slug: true } })) {
+    for (const [d, rows] of await collectTeamUrls(t.slug)) {
+      const m = index.get(d) ?? index.set(d, new Map()).get(d)!;
+      for (const r of rows) m.set(urlPath(r.url), { topic: topicOf(r.type, r.keyword), niche: r.niche || "", type: r.type });
+    }
+  }
   const now = new Date(), from = new Date(now.getTime() - 30 * DAY);
   let n = 0;
   for (const s of sites) {
-    const slug = teams.get(s.teamId);
-    if (!slug) continue;
-    let team = index.get(slug);
-    if (!team) {
-      team = new Map();
-      for (const [d, rows] of await collectTeamUrls(slug)) {
-        const m = new Map<string, { topic: string; niche: string; type: string }>();
-        for (const r of rows) m.set(urlPath(r.url), { topic: topicOf(r.type, r.keyword), niche: r.niche || "", type: r.type });
-        team.set(d, m);
-      }
-      index.set(slug, team);
-    }
-    const pages = team.get(s.site) ?? new Map<string, { topic: string; niche: string; type: string }>();
+    const pages = index.get(s.site) ?? new Map<string, { topic: string; niche: string; type: string }>();
     const kinds = new Map<string, number>();
-    for (const p of pages.values()) if (SITE_KINDS.has(p.type)) kinds.set(p.type, (kinds.get(p.type) ?? 0) + 1);
+    let mens = 0;
+    for (const p of pages.values()) { const k = kindOfNiche(p.niche); if (k === "Мужские") mens++; else if (k) kinds.set(k, (kinds.get(k) ?? 0) + 1); }
+    if (!kinds.size) {
+      // Статей портала нет — по нишам страниц в прогонах пинов (как вкладки сетки CRM).
+      for (const p of await prisma.pinRunPage.groupBy({ by: ["niche"], where: { run: { siteId: s.pinSiteId } }, _count: { _all: true } })) { const k = kindOfNiche(p.niche); if (k === "Мужские") mens += p._count._all; else if (k) kinds.set(k, (kinds.get(k) ?? 0) + p._count._all); }
+    }
+    // Мужские статьи пишутся и на женских сайтах: «Мужские» — только когда других ниш на сайте нет вовсе.
+    if (!kinds.size && mens) kinds.set("Мужские", mens);
     const kind = [...kinds].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "Другое";
-    const info = (link: string | null) => (link && dom(link) === s.site ? pages.get(urlPath(link)) : undefined) ?? { topic: OLD_TOPIC, niche: "", type: "" };
+    // Страница не из портала: праздник или сезон узнаём по адресу, иначе «Старые статьи».
+    const info = (link: string | null) => {
+      const hit = link && dom(link) === s.site ? pages.get(urlPath(link)) : undefined;
+      if (hit) return hit;
+      const h = link ? HOLIDAYS.find(([, re]) => re.test(urlPath(link).replace(/-/g, " "))) : undefined;
+      return { topic: h ? h[0] : OLD_TOPIC, niche: "", type: "" };
+    };
 
     const acc = new Map<string, { topic: string; niche: string; engine: string; style: string; made: number; made30: number }>();
     const add = (link: string | null, engine: string, style: string, cnt: number, recent: boolean) => {
