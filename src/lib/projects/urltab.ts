@@ -6,6 +6,7 @@
  *
  * Вкладки (строка 1 — итоги, строка 2 — шапка с фильтром):
  *   «URL»              — страницы, у которых ≥ MIN_VISITS визитов за последние 7 дней или за предыдущие 7 (Яндекс Метрика, PrjUrlWeek);
+ *                        страницы вне сезона (праздник прошёл / сезон кончается / не сезон), которые не растут, не выводятся вовсе;
  *   «Упали»            — было ≥ MIN_VISITS и стало ≤ 70%, без сезонных спадов и служебных страниц — их берём в работу (обновить пины);
  *   «Выросли»          — стало ≥ MIN_VISITS и ≥ 130% от предыдущих 7 дней — в работу в первую очередь;
  *   «Статьи 60–90 дн», «Статьи 90+» — все статьи этого возраста (по дате публикации), с трафиком и без;
@@ -116,7 +117,7 @@ export async function buildUrlTabs(teamSlug: string, sync = true): Promise<Built
 
   let asOf: string | null = null;
   for (const m of weeks.values()) for (const w of m.values()) { if (!asOf || w.asOf > asOf) asOf = w.asOf; break; }
-  type Row = { cells: Cell[]; v7: number; p7: number; d1: number; pd: number; age: number | null; drop: boolean; grow: boolean; work: boolean };
+  type Row = { cells: Cell[]; v7: number; p7: number; d1: number; pd: number; age: number | null; drop: boolean; grow: boolean; work: boolean; hidden: boolean };
   const all: Row[] = [];
   const keys = new Set<string>();
   for (const [site, m] of weeks) for (const path of m.keys()) keys.add(`${site}|${path}`);
@@ -143,6 +144,8 @@ export async function buildUrlTabs(teamSlug: string, sync = true): Promise<Built
     all.push({
       cells: [site, `https://${site}${path === "/" ? "/" : `${path}/`}`, a?.type ?? "", a?.keyword ?? "", pub, age ?? "", v7, p7, v7 - p7, share(v7 - p7, p7), w?.day1 ?? 0, w?.prevDay ?? 0, p?.n ?? 0, p?.last ?? "", season?.note ?? "", rec],
       v7, p7, d1: w?.day1 ?? 0, pd: w?.prevDay ?? 0, age, drop, grow, work,
+      // Владелец 10.12.2026: страницы вне сезона, которые не растут, в выгрузку не брать вовсе — «пины туда ничего не поменяют».
+      hidden: seasonal && !grow,
     });
   }
   if (!all.length) return null;
@@ -153,12 +156,13 @@ export async function buildUrlTabs(teamSlug: string, sync = true): Promise<Built
     const top: Cell[] = [`ИТОГО · ${list.length} стр. · Метрика до ${asOf ? ddmm(asOf) : "—"}`, what, "", "", "", "", sv, sp, sv - sp, share(sv - sp, sp), list.reduce((s, r) => s + r.d1, 0), list.reduce((s, r) => s + r.pd, 0), "", "", "", tail];
     return { title, values: [top, head, ...list.map((r) => r.cells)] };
   };
-  const active = all.filter((r) => r.v7 >= MIN_VISITS || r.p7 >= MIN_VISITS);
+  const big = all.filter((r) => r.v7 >= MIN_VISITS || r.p7 >= MIN_VISITS);
+  const active = big.filter((r) => !r.hidden);
+  const hiddenN = big.length - active.length;
   const down = all.filter((r) => r.work), up = all.filter((r) => r.grow);
-  const seasonalDrops = all.filter((r) => r.drop && !r.work).length;
   const byV = (a: Row, b: Row) => b.v7 - a.v7 || b.p7 - a.p7;
   const tabs = [
-    tab(URL_TAB, active, `Страницы от ${MIN_VISITS} визитов за 7 дней (сейчас или неделей раньше). Фильтры — в шапке ниже`, byV, `упали: ${down.length} · выросли: ${up.length} · сезонных спадов: ${seasonalDrops}`),
+    tab(URL_TAB, active, `Страницы от ${MIN_VISITS} визитов за 7 дней (сейчас или неделей раньше), без страниц вне сезона. Фильтры — в шапке ниже`, byV, `упали: ${down.length} · выросли: ${up.length} · скрыто вне сезона: ${hiddenN}`),
     tab(DOWN_TAB, down, `Было от ${MIN_VISITS} визитов и упало на 30% и больше. Сезонные спады и служебные страницы сюда не попадают`, (a, b) => (b.p7 - b.v7) - (a.p7 - a.v7), "обновить пины"),
     tab(UP_TAB, up, `Стало от ${MIN_VISITS} визитов и выросло на 30% и больше — в работу в первую очередь`, (a, b) => (b.v7 - b.p7) - (a.v7 - a.p7), "добавить пинов / похожие статьи"),
     tab(AGE60_TAB, all.filter((r) => r.age != null && r.age >= 60 && r.age <= 90), "Все статьи возрастом 60–90 дней (по дате публикации), с трафиком и без", byV, ""),
