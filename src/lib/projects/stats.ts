@@ -10,7 +10,7 @@
 import { prisma } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
 import type { Tab } from "./grid";
-import { revenueWeek } from "./revenue";
+import { revenueWeek, revenueWeekTotal } from "./revenue";
 
 const TZ = process.env.SHEETS_TZ || "Europe/Kyiv";
 export const TRAFFIC_TAB = "Трафик";
@@ -213,8 +213,11 @@ async function syncUrlHist(token: string, id: number, teamId: string, domain: st
 async function syncUrlWeeks(token: string, id: number, teamId: string, domain: string, date2: string): Promise<number> {
   const cur = await byLandingFull(token, id, addDays(date2, -6), date2);
   const prev = await byLandingFull(token, id, addDays(date2, -13), addDays(date2, -7));
-  const paths = new Set([...cur.keys(), ...prev.keys()]);
-  const rows = [...paths].map((path) => ({ teamId, site: domain, path: path.slice(0, 700), visits7: cur.get(path) ?? 0, prev7: prev.get(path) ?? 0, asOf: date2 }));
+  // Последний день и тот же день недели неделей раньше (клетка «трафик, день» в сетке); сбой здесь не отменяет недельные цифры.
+  const one = async (d: string) => byLandingFull(token, id, d, d).catch(() => new Map<string, number>());
+  const day = await one(date2), dayPrev = await one(addDays(date2, -7));
+  const paths = new Set([...cur.keys(), ...prev.keys(), ...day.keys(), ...dayPrev.keys()]);
+  const rows = [...paths].map((path) => ({ teamId, site: domain, path: path.slice(0, 700), visits7: cur.get(path) ?? 0, prev7: prev.get(path) ?? 0, day1: day.get(path) ?? 0, prevDay: dayPrev.get(path) ?? 0, asOf: date2 }));
   await prisma.$transaction([
     prisma.prjUrlWeek.deleteMany({ where: { site: domain } }),
     ...(rows.length ? [prisma.prjUrlWeek.createMany({ data: rows })] : []),
@@ -222,14 +225,14 @@ async function syncUrlWeeks(token: string, id: number, teamId: string, domain: s
   return rows.length;
 }
 
-export type UrlWeek = { visits7: number; prev7: number; asOf: string };
+export type UrlWeek = { visits7: number; prev7: number; day1: number; prevDay: number; asOf: string };
 /** Трафик страниц сайтов команды: домен → путь → визиты за 7 дней и предыдущие 7. */
 export async function urlWeeks(teamSlug: string): Promise<Map<string, Map<string, UrlWeek>>> {
   const out = new Map<string, Map<string, UrlWeek>>();
   const team = await prisma.team.findUnique({ where: { slug: teamSlug }, select: { id: true } });
   if (!team) return out;
-  for (const r of await prisma.prjUrlWeek.findMany({ where: { teamId: team.id }, select: { site: true, path: true, visits7: true, prev7: true, asOf: true } })) {
-    (out.get(r.site) ?? out.set(r.site, new Map()).get(r.site)!).set(r.path, { visits7: r.visits7, prev7: r.prev7, asOf: r.asOf });
+  for (const r of await prisma.prjUrlWeek.findMany({ where: { teamId: team.id }, select: { site: true, path: true, visits7: true, prev7: true, day1: true, prevDay: true, asOf: true } })) {
+    (out.get(r.site) ?? out.set(r.site, new Map()).get(r.site)!).set(r.path, { visits7: r.visits7, prev7: r.prev7, day1: r.day1, prevDay: r.prevDay, asOf: r.asOf });
   }
   return out;
 }
@@ -378,7 +381,7 @@ export function cmp(cur: number, prev: number): { text: string; color: Color | n
   return { text: `${fmt(cur)} ≈`, color: null };
 }
 
-export type WeekCell = { text: string; color: Color | null };
+export type WeekCell = { text: string; color: Color | null; c7?: number; p7?: number };
 /** До какого закрытого дня Pinterest отдал аналитику хотя бы по одному сайту команды (сам Pinterest задерживает данные на несколько дней). */
 export async function pinReadyDay(teamSlug: string): Promise<string | null> {
   const team = await prisma.team.findUnique({ where: { slug: teamSlug }, select: { id: true } });
@@ -405,7 +408,7 @@ export async function weekClicks(teamSlug: string, today: string): Promise<Map<s
     if (!s.ready) continue;
     const c7 = sum(s.oc, s.ready, 7), p7 = sum(s.oc, addDays(s.ready, -7), 7);
     const c = cmp(c7, p7);
-    out.set(d, c7 >= 20 && c7 >= p7 * 1.3 ? { text: c.text, color: "b" } : c);
+    out.set(d, { ...(c7 >= 20 && c7 >= p7 * 1.3 ? { text: c.text, color: "b" as Color } : c), c7, p7 });
   }
   return out;
 }
@@ -464,8 +467,12 @@ export async function buildTrafficTab(teamSlug: string, sites: Array<{ domain: s
 
   const h1 = ["№", "САЙТ", "НИША", `ДОХОД · 7 ДНЕЙ${rev.end ? ` ПО ${dm(rev.end)}` : ""}`, "", "PINTEREST · КЛИКИ НА САЙТ", "", "", "PINTEREST · ПОКАЗЫ", "", "", "PINTEREST · ЗА 30 ДНЕЙ", "", "", "", "", "", `МЕТРИКА · ВИЗИТЫ ЛЮДЕЙ${mState}`, "", "", `МЕТРИКА · С PINTEREST${mState}`, "", "", "", "ИТОГ", "", ""];
   const h2 = ["место · за неделю", "", "", "доход", "общий RPM", "30 дней", "7 дней", "день", "30 дней", "7 дней", "день", "вовлечения", "вовлечённость", "сохранения", "save rate", "клики по пину", "CTR на сайт", "30 дней", "7 дней", "день", "30 дней", "7 дней", "день", "роботы, 30 дн", "данные на", "что сделать", "примечание"];
-  const values: (string | number)[][] = [h1, h2];
+  // Строка 2 — ИТОГО по всем сайтам вкладки (заполняется после цикла), закреплена под шапкой.
+  const values: (string | number)[][] = [h1, h2, []];
   const colors: [number, number, Color][] = [];
+  const six = (m: Series, e: string) => [sum(m, e, 30), sum(m, addDays(e, -30), 30), sum(m, e, 7), sum(m, addDays(e, -7), 7), m.get(e) ?? 0, m.get(addDays(e, -7)) ?? 0];
+  const addTo = (t: number[], a: number[]) => a.forEach((x, i) => { t[i] += x; });
+  const T = { pin: 0, met: 0, oc: [0, 0, 0, 0, 0, 0], im: [0, 0, 0, 0, 0, 0], en: [0, 0], sv: [0, 0], pc: 0, v: [0, 0, 0, 0, 0, 0], pv: [0, 0, 0, 0, 0, 0], hv: 0, rb: 0 };
   ordered.forEach((site, idx) => {
     const r = values.length; const row: (string | number)[] = []; const notes: string[] = []; const fresh: string[] = []; const todo: string[] = [];
     const s = site.s;
@@ -482,6 +489,7 @@ export async function buildTrafficTab(teamSlug: string, sites: Array<{ domain: s
     if (money) { put(money.revenue); put(money.rpm); } else none(2);
     if (s?.ready) {
       const e = s.ready; const im30 = sum(s.im, e, 30);
+      T.pin++; addTo(T.oc, six(s.oc, e)); addTo(T.im, six(s.im, e)); addTo(T.en, [sum(s.en, e, 30), sum(s.en, addDays(e, -30), 30)]); addTo(T.sv, [sum(s.sv, e, 30), sum(s.sv, addDays(e, -30), 30)]); T.pc += sum(s.pc, e, 30);
       trio(s.oc, e); trio(s.im, e);
       put(cmp(sum(s.en, e, 30), sum(s.en, addDays(e, -30), 30))); row.push(pct(sum(s.en, e, 30), im30));
       put(cmp(sum(s.sv, e, 30), sum(s.sv, addDays(e, -30), 30))); row.push(pct(sum(s.sv, e, 30), im30));
@@ -511,6 +519,7 @@ export async function buildTrafficTab(teamSlug: string, sites: Array<{ domain: s
       const e = s.mLast;
       trio(s.v, e); trio(s.pv, e);
       const hv = sum(s.v, e, 30), rb = sum(s.rv, e, 30);
+      T.met++; addTo(T.v, six(s.v, e)); addTo(T.pv, six(s.pv, e)); T.hv += hv; T.rb += rb;
       const share = hv + rb > 0 ? rb / (hv + rb) : 0;
       if (share >= 0.3) colors.push([r, row.length, "y"]);
       row.push(hv + rb > 0 ? `${Math.round(share * 100)}%` : "—");
@@ -524,11 +533,27 @@ export async function buildTrafficTab(teamSlug: string, sites: Array<{ domain: s
     row.push(fresh.join(" · ") || "—", todo.join("; "), notes.join("; "));
     values.push(row);
   });
+  {
+    // ИТОГО: суммы по сайтам; у каждого сайта — до его последнего закрытого дня (у Pinterest и Метрики он может отличаться на день-два).
+    const row: (string | number)[] = ["Σ", `ИТОГО · ${ordered.length} сайт.`, ""];
+    const put = (c: { text: string; color: Color | null }) => { if (c.color) colors.push([2, row.length, c.color]); row.push(c.text); };
+    const none = (n: number) => { for (let i = 0; i < n; i++) { colors.push([2, row.length, "x"]); row.push("—"); } };
+    const trio6 = (a: number[]) => { put(cmp(a[0], a[1])); put(cmp(a[2], a[3])); put(cmp(a[4], a[5])); };
+    const money = revenueWeekTotal(rev, ordered.map((x) => x.domain));
+    if (money) { put(money.revenue); put(money.rpm); } else none(2);
+    if (T.pin) {
+      trio6(T.oc); trio6(T.im);
+      put(cmp(T.en[0], T.en[1])); row.push(pct(T.en[0], T.im[0])); put(cmp(T.sv[0], T.sv[1])); row.push(pct(T.sv[0], T.im[0])); row.push(fmt(T.pc)); row.push(pct(T.oc[0], T.im[0]));
+    } else none(12);
+    if (T.met) { trio6(T.v); trio6(T.pv); row.push(T.hv + T.rb > 0 ? `${Math.round((T.rb / (T.hv + T.rb)) * 100)}%` : "—"); } else none(7);
+    row.push("—", "", `сумма по сайтам: Pinterest — ${T.pin} из ${ordered.length}, Метрика — ${T.met} из ${ordered.length}; «день» — последний закрытый день каждого сайта`);
+    values[2] = row;
+  }
   const widths: Record<number, number> = { 0: 75, 1: 200, 2: 85, 3: 115, 4: 115, 24: 150, 25: 360, 26: 300 };
   for (let c = 5; c <= 23; c++) widths[c] = c === 7 || c === 10 || c === 19 || c === 22 ? 105 : 115;
   return {
     title: TRAFFIC_TAB, values, colors,
     merges: [[0, 1, 1, 2], [0, 1, 2, 3], [0, 1, 3, 5], [0, 1, 5, 8], [0, 1, 8, 11], [0, 1, 11, 17], [0, 1, 17, 20], [0, 1, 20, 24], [0, 1, 24, 27]],
-    widths, dates: [], groups: [3, 5, 8, 11, 17, 20, 24], cols: h1.length, noteCol: -1, frozenCols: 2,
+    widths, dates: [], groups: [3, 5, 8, 11, 17, 20, 24], cols: h1.length, noteCol: -1, frozenCols: 2, totalRow: true,
   };
 }

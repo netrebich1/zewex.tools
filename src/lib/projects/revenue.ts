@@ -297,25 +297,43 @@ function revSeries(rows: RevRow[]): { by: Map<string, S>; end: string } {
   return { by, end };
 }
 
-export type RevWeek = { end: string; sites: Map<string, { revenue: Cell; rpm: Cell }> };
+type RevRaw = { r7: number; p7: number; d7: number; dp7: number; vis: boolean };
+export type RevWeek = { end: string; sites: Map<string, { revenue: Cell; rpm: Cell }>; raw: Map<string, RevRaw> };
 /**
  * Для вкладки «Трафик»: общий доход сайта (все сети) за 7 дней и общий RPM за 7 дней с изменением к предыдущим 7 дням —
  * те же цифры, что в блоках «Всего» вкладки «Доходы» (RPM — на 1000 визитов Ezoic, у сайта без Ezoic — на 1000 просмотров AdSense).
  */
 export async function revenueWeek(teamSlug: string, today: string): Promise<RevWeek> {
-  const out: RevWeek = { end: "", sites: new Map() };
+  const out: RevWeek = { end: "", sites: new Map(), raw: new Map() };
   const team = await prisma.team.findUnique({ where: { slug: teamSlug }, select: { id: true } });
   if (!team) return out;
   const { by, end } = revSeries(await prisma.prjRevStat.findMany({ where: { teamId: team.id, day: { gte: addDays(today, -(KEEP_DAYS + 2)) } }, select: REV_SELECT }));
   out.end = end;
   for (const s of by.values()) {
     const den = s.vis.size ? s.vis : s.pv, prev = addDays(end, -7);
+    out.raw.set(s.site, { r7: sum(s.all, end, 7), p7: sum(s.all, prev, 7), d7: sum(den, end, 7), dp7: sum(den, prev, 7), vis: s.vis.size > 0 });
     out.sites.set(s.site, {
       revenue: cmp(sum(s.all, end, 7), sum(s.all, prev, 7), usd),
       rpm: den.size ? cmp(rpmOf(sum(s.all, end, 7), sum(den, end, 7)), rpmOf(sum(s.all, prev, 7), sum(den, prev, 7)), usd) : { text: "—", color: "x" },
     });
   }
   return out;
+}
+
+/**
+ * Итог блока «Доход · 7 дней» на «Трафике» по сайтам вкладки: общий доход и общий RPM. RPM — как в итоге «Доходов»: доход только
+ * сайтов с визитами Ezoic на их визиты (если таких нет — на просмотры AdSense). null — по этим сайтам нет данных сетей.
+ */
+export function revenueWeekTotal(rev: RevWeek, domains: string[]): { revenue: Cell; rpm: Cell } | null {
+  const list = domains.map((d) => rev.raw.get(d)).filter((x): x is RevRaw => !!x);
+  if (!list.length) return null;
+  const anyVis = list.some((x) => x.vis);
+  const base = list.filter((x) => (anyVis ? x.vis : x.d7 > 0 || x.dp7 > 0));
+  const tot = (a: RevRaw[], k: "r7" | "p7" | "d7" | "dp7") => a.reduce((n, x) => n + x[k], 0);
+  return {
+    revenue: cmp(tot(list, "r7"), tot(list, "p7"), usd),
+    rpm: base.length ? cmp(rpmOf(tot(base, "r7"), tot(base, "d7")), rpmOf(tot(base, "p7"), tot(base, "dp7")), usd) : { text: "—", color: "x" },
+  };
 }
 
 /**
@@ -398,6 +416,6 @@ export async function buildRevenueTab(teamSlug: string, kinds: Map<string, strin
   return {
     title: REVENUE_TAB, values: values.slice(0, 300), colors: colors.filter(([r]) => r < 300),
     merges: [[0, 2, 0, 1], [0, 2, 1, 2], [0, 1, 2, 5], [0, 1, 5, 8], [0, 1, 8, 11], [0, 1, 11, 14], [0, 1, 14, 17], [0, 1, 17, 20], [0, 1, 20, 22], [0, 2, 22, 23], [0, 2, 23, 24]],
-    widths, dates: [], groups: [2, 5, 8, 11, 14, 17, 20, 22], cols: h1.length, noteCol: -1, frozenCols: 1,
+    widths, dates: [], groups: [2, 5, 8, 11, 14, 17, 20, 22], cols: h1.length, noteCol: -1, frozenCols: 1, totalRow: list.length > 0,
   };
 }

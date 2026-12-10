@@ -73,9 +73,11 @@ export async function buildUploadsTab(teamSlug: string, sites: Array<{ domain: s
   // Апостроф впереди — иначе Google Таблицы превращают «ср 19.11» в число-дату.
   const h1 = ["САЙТ", "НИША", ...days.map((d) => `'${wd(d)} ${dm(d)}`), "ЗАЛИТО ЗА 7 ДН", "ЧТО СДЕЛАТЬ"];
   const h2 = ["", "", ...days.map((d) => (d === today ? "сегодня" : d === addDays(today, -1) ? "вчера" : "")), "дней / пинов", ""];
-  const values: (string | number)[][] = [h1, h2];
+  // Строка 2 — ИТОГО по дням (заполняется после цикла), закреплена под шапкой.
+  const values: (string | number)[][] = [h1, h2, []];
   const colors: [number, number, Color][] = [];
-  const totals = days.map(() => ({ ok: 0, fail: 0, skip: 0 }));
+  const totals = days.map(() => ({ ok: 0, fail: 0, skip: 0, pins: 0 }));
+  let allPins = 0;
 
   for (const domain of order) {
     const r = values.length; const row: (string | number)[] = [domain, kindOf.get(domain) ?? ""]; colors.push([r, 0, "x"]);
@@ -87,7 +89,7 @@ export async function buildUploadsTab(teamSlug: string, sites: Array<{ domain: s
       let text: string, color: Color;
       if (up) {
         const n = t?.status === "DONE" && t.rows ? t.rows : pins?.done || null;
-        text = `✓ ${n ? `${n} пин.` : "залито"}${up.source === "manual" ? " (руками)" : ""}`; color = "g"; okDays++; okPins += n ?? 0; totals[i].ok++;
+        text = `✓ ${n ? `${n} пин.` : "залито"}${up.source === "manual" ? " (руками)" : ""}`; color = "g"; okDays++; okPins += n ?? 0; totals[i].ok++; totals[i].pins += n ?? 0; allPins += n ?? 0;
       } else if (!pids.length) { text = "нет в «Пинах»"; color = "x"; }
       else if (t && (t.status === "QUEUED" || t.status === "LEASED")) { text = t.status === "LEASED" ? "заливается…" : "в очереди"; color = "y"; }
       else if (t && t.status === "FAILED") {
@@ -120,11 +122,11 @@ export async function buildUploadsTab(teamSlug: string, sites: Array<{ domain: s
     values.push(row);
   }
   // Итог по дням.
-  const tr = values.length; const tot: (string | number)[] = ["ИТОГО", ""];
-  totals.forEach((t, i) => { tot.push(`✓ ${t.ok} · ✗ ${t.fail}${t.skip ? ` · ${t.skip} проп.` : ""}`); colors.push([tr, 2 + i, t.fail ? "y" : "g"]); });
-  tot.push("", ""); values.push(tot);
+  const tot: (string | number)[] = [`ИТОГО · ${order.length} сайт.`, ""];
+  totals.forEach((t, i) => { tot.push(`✓ ${t.ok} сайт. · ${t.pins} пин.${t.fail ? ` · ✗ ${t.fail}` : ""}${t.skip ? ` · ${t.skip} проп.` : ""}`); colors.push([2, 2 + i, t.fail ? "y" : t.ok ? "g" : "x"]); });
+  tot.push(`${allPins} пин.`, ""); values[2] = tot;
 
   const widths: Record<number, number> = { 0: 190, 1: 80, [2 + DAYS]: 95, [3 + DAYS]: 420 };
   for (let i = 0; i < DAYS; i++) widths[2 + i] = 135;
-  return { title: UPLOADS_TAB, values, colors, merges: [[0, 2, 0, 1], [0, 2, 1, 2], [0, 2, 3 + DAYS, 4 + DAYS]], widths, dates: [], groups: [2, 2 + DAYS], cols: h1.length, noteCol: -1, frozenCols: 2 };
+  return { title: UPLOADS_TAB, values, colors, merges: [[0, 2, 0, 1], [0, 2, 1, 2], [0, 2, 3 + DAYS, 4 + DAYS]], widths, dates: [], groups: [2, 2 + DAYS], cols: h1.length, noteCol: -1, frozenCols: 2, totalRow: true };
 }

@@ -87,7 +87,8 @@ const KIND_TABS: [Kind, string][] = [["women", "Женские"], ["decor", "Д�
  * Трафик кластера по Метрике (страницы входа, люди): визиты за 7 дней и предыдущие 7 по статьям кластера.
  * Статьи моложе TRAFFIC_AGE_DAYS не считаются (первые дни на них ходит наш робот и прямые заходы); n — сколько статей посчитано, young — сколько ещё ждут.
  */
-type Traffic = { v7: number; p7: number; n: number; young: number };
+/** d1 / pd1 — визиты за последний собранный день и за тот же день недели неделей раньше (клетка «трафик, день»). */
+type Traffic = { v7: number; p7: number; n: number; young: number; d1: number; pd1: number };
 const TRAFFIC_AGE_DAYS = 3;
 type Cluster = { total: number; pub: number; pinned: number; pinTo: string | null; traffic: Traffic | null };
 export type GridSite = { domain: string; kind: Kind; clusters: Partial<Record<ClusterKey, Cluster>>; old: { pages: number; pinTo: string; traffic: Traffic | null } | null; until: string | null; uploadLast: string | null };
@@ -97,13 +98,13 @@ type PageRef = { path: string; at: Date | null };
 function clusterTraffic(urls: PageRef[], site: Map<string, UrlWeek> | undefined, today: string): Traffic | null {
   if (!site) return null;
   const minAt = Date.parse(`${today}T00:00:00Z`) - TRAFFIC_AGE_DAYS * 86_400_000;
-  const t: Traffic = { v7: 0, p7: 0, n: 0, young: 0 };
+  const t: Traffic = { v7: 0, p7: 0, n: 0, young: 0, d1: 0, pd1: 0 };
   const seen = new Set<string>();
   for (const u of urls) {
     if (!u.path || seen.has(u.path)) continue; seen.add(u.path);
     if (u.at && u.at.getTime() > minAt) { t.young++; continue; }
     t.n++;
-    const w = site.get(u.path); if (w) { t.v7 += w.visits7; t.p7 += w.prev7; }
+    const w = site.get(u.path); if (w) { t.v7 += w.visits7; t.p7 += w.prev7; t.d1 += w.day1; t.pd1 += w.prevDay; }
   }
   return t;
 }
@@ -225,7 +226,8 @@ export async function collectGrid(teamSlug: string, today = todayStr(), weeks: M
 }
 
 type Color = "g" | "r" | "y" | "x" | "b";
-export type Tab = { title: string; values: (string | number)[][]; colors: [number, number, Color][]; merges: number[][]; widths: Record<number, number>; dates: number[]; groups: number[]; cols: number; noteCol: number; frozenCols?: number };
+/** totalRow — строка 2 (сразу под шапкой) это «ИТОГО» по всем сайтам вкладки: выделяется и закрепляется вместе с шапкой. */
+export type Tab = { title: string; values: (string | number)[][]; colors: [number, number, Color][]; merges: number[][]; widths: Record<number, number>; dates: number[]; groups: number[]; cols: number; noteCol: number; frozenCols?: number; totalRow?: boolean };
 
 /** Клетка «трафик, 7 дн» кластера: визиты людей на статьи кластера за 7 дней и изменение к предыдущим 7 (Метрика, страницы входа). */
 function trafficCell(t: Traffic | null | undefined): { text: string; color: Color | null } {
@@ -234,35 +236,49 @@ function trafficCell(t: Traffic | null | undefined): { text: string; color: Colo
   const c = cmp(t.v7, t.p7);
   return { text: t.young ? `${c.text} · ${t.young} нов.` : c.text, color: c.color ?? (t.v7 === 0 && t.p7 === 0 ? "x" : null) };
 }
+/** Клетка «трафик, день» кластера: визиты за последний собранный день и изменение к тому же дню недели неделей раньше. */
+function dayCell(t: Traffic | null | undefined): { text: string; color: Color | null } {
+  if (!t || !t.n) return { text: "—", color: "x" };
+  return cmp(t.d1, t.pd1);
+}
 
 /**
  * Вкладка-сетка для одной ниши. notes — ручные заметки владельца по домену; week — клики с Pinterest за 7 дней (первая колонка);
  * pinDay — до какого дня Pinterest отдал аналитику (в шапке первой колонки, чтобы было видно задержку самого Pinterest).
  */
-export function buildGridTab(kind: Kind, title: string, all: GridSite[], today: string, notes: Map<string, string>, week: Map<string, WeekCell> = new Map(), pinDay: string | null = null): Tab {
+export function buildGridTab(kind: Kind, title: string, all: GridSite[], today: string, notes: Map<string, string>, week: Map<string, WeekCell> = new Map(), pinDay: string | null = null, urlDay: string | null = null): Tab {
   const mine = all.filter((x) => x.kind === kind);
   // Постоянные кластеры — всегда; сезонные — только те, что уже есть хотя бы у одного сайта вкладки.
   const dyn = [...new Set(mine.flatMap((x) => Object.keys(x.clusters)))].filter((k) => !BASE_KEYS.includes(k)).sort((a, b) => dynOrder(a) - dynOrder(b));
   const keys: ClusterKey[] = [...BASE_KEYS.slice(0, 2), ...dyn, ...BASE_KEYS.slice(2)];
   const lag = pinDay ? daysBetween(today, pinDay) : null;
   const h1: string[] = ["КЛИКИ С PINTEREST", "САЙТ"], h2: string[] = [pinDay ? `7 дней к прошлым 7 · Pinterest отдал до ${dm(pinDay)}${lag != null && lag > 2 ? ` (задержка ${lag} дн.)` : ""}` : "7 дней · к прошлым 7", ""], merges: number[][] = [];
-  for (const k of keys) { merges.push([0, 1, h1.length, h1.length + 3]); h1.push(clusterTitle(k), "", ""); h2.push("статьи", "пины", "трафик, 7 дн"); }
-  const oldC = h1.length; merges.push([0, 1, oldC, oldC + 2]); h1.push("СТАРЫЕ СТАТЬИ САЙТА", ""); h2.push("пины", "трафик, 7 дн");
+  const dayHead = urlDay ? `трафик, день ${dm(urlDay)}` : "трафик, день";
+  for (const k of keys) { merges.push([0, 1, h1.length, h1.length + 4]); h1.push(clusterTitle(k), "", "", ""); h2.push("статьи", "пины", "трафик, 7 дн", dayHead); }
+  const oldC = h1.length; merges.push([0, 1, oldC, oldC + 3]); h1.push("СТАРЫЕ СТАТЬИ САЙТА", "", ""); h2.push("пины", "трафик, 7 дн", dayHead);
   const t0 = h1.length; h1.push("ИТОГО ПО САЙТУ", "", "", "", ""); h2.push("пины расписаны до", "запас, дней", "последняя заливка", "что сделать", "заметка");
   merges.push([0, 1, t0, t0 + 5], [0, 2, 1, 2]);
-  const values: (string | number)[][] = [h1, h2];
+  // Строка 2 — ИТОГО по всем сайтам вкладки (заполняется после цикла), закреплена под шапкой.
+  const values: (string | number)[][] = [h1, h2, []];
   const colors: [number, number, Color][] = [];
   const band = (left: number): Color => (left < 0 ? "r" : left <= 7 ? "y" : "g");
+  type Agg = { pub: number; pinned: number; pages: number; t: Traffic; has: boolean };
+  const agg = new Map<string, Agg>();
+  const ag = (k: string) => agg.get(k) ?? agg.set(k, { pub: 0, pinned: 0, pages: 0, t: { v7: 0, p7: 0, n: 0, young: 0, d1: 0, pd1: 0 }, has: false }).get(k)!;
+  const addT = (a: Agg, t: Traffic | null | undefined) => { if (!t) return; a.has = true; a.t.v7 += t.v7; a.t.p7 += t.p7; a.t.n += t.n; a.t.young += t.young; a.t.d1 += t.d1; a.t.pd1 += t.pd1; };
+  let wkN = 0, wk7 = 0, wkP = 0, needTodo = 0;
   for (const s of mine) {
     const r = values.length; const w = week.get(s.domain); const row: (string | number)[] = [w?.text ?? "—", s.domain]; const todo: string[] = [];
     colors.push([r, 0, w ? w.color ?? "x" : "x"]);
-    const traffic = (t: Traffic | null | undefined) => { const c = trafficCell(t); if (c.color) colors.push([r, row.length, c.color]); row.push(c.text); };
+    if (w?.c7 != null) { wkN++; wk7 += w.c7; wkP += w.p7 ?? 0; }
+    const traffic = (t: Traffic | null | undefined) => { for (const c of [trafficCell(t), dayCell(t)]) { if (c.color) colors.push([r, row.length, c.color]); row.push(c.text); } };
     for (const k of keys) {
       const c = s.clusters[k]; const ci = row.length; const core = k !== "copy";
       // Нет кластера; блог и мешап с парой пробных статей тоже считаем «не писали».
-      if (!c || ((k === "blog" || k === "copy") && c.pub < 5)) { row.push(core ? "нет" : "—", "—", "—"); colors.push([r, ci, core ? "r" : "x"], [r, ci + 1, "x"], [r, ci + 2, "x"]); continue; }
-      if (c.pub === 0) { row.push(`пишется (${c.total})`, "—", "—"); colors.push([r, ci, "y"], [r, ci + 1, "x"], [r, ci + 2, "x"]); continue; }
+      if (!c || ((k === "blog" || k === "copy") && c.pub < 5)) { row.push(core ? "нет" : "—", "—", "—", "—"); colors.push([r, ci, core ? "r" : "x"], [r, ci + 1, "x"], [r, ci + 2, "x"], [r, ci + 3, "x"]); continue; }
+      if (c.pub === 0) { row.push(`пишется (${c.total})`, "—", "—", "—"); colors.push([r, ci, "y"], [r, ci + 1, "x"], [r, ci + 2, "x"], [r, ci + 3, "x"]); continue; }
       row.push(c.pub); colors.push([r, ci, "g"]);
+      const a = ag(k); a.pub += c.pub; a.pinned += c.pinned; addT(a, c.traffic);
       const miss = c.pub - c.pinned;
       if (c.pinned === 0 || !c.pinTo) { row.push("нет"); colors.push([r, ci + 1, "r"]); todo.push(`пины на ${clusterWord(k)}: ${miss} ст.`); }
       else if (miss >= MIN_RUN) { row.push(`нет на ${miss} ст.`); colors.push([r, ci + 1, "y"]); todo.push(`пины на ${clusterWord(k)}: ещё ${miss} ст.`); }
@@ -273,8 +289,8 @@ export function buildGridTab(kind: Kind, title: string, all: GridSite[], today: 
       }
       traffic(c.traffic);
     }
-    if (s.old) { const left = daysBetween(s.old.pinTo, today); row.push(`${s.old.pages} стр., ${left < 0 ? `кончились ${dm(s.old.pinTo)}` : `до ${dmy(s.old.pinTo)}`}`); colors.push([r, oldC, left < 0 ? "x" : "g"]); traffic(s.old.traffic); }
-    else { row.push("—", "—"); colors.push([r, oldC, "x"], [r, oldC + 1, "x"]); }
+    if (s.old) { const left = daysBetween(s.old.pinTo, today); row.push(`${s.old.pages} стр., ${left < 0 ? `кончились ${dm(s.old.pinTo)}` : `до ${dmy(s.old.pinTo)}`}`); colors.push([r, oldC, left < 0 ? "x" : "g"]); traffic(s.old.traffic); const a = ag("__old"); a.pages += s.old.pages; addT(a, s.old.traffic); }
+    else { row.push("—", "—", "—"); colors.push([r, oldC, "x"], [r, oldC + 1, "x"], [r, oldC + 2, "x"]); }
     const left = s.until ? daysBetween(s.until, today) : null;
     if (s.until && left != null) {
       row.push(s.until, `=${colLetter(t0)}${r + 1}-TODAY()`); colors.push([r, t0, band(left)], [r, t0 + 1, band(left)]);
@@ -287,13 +303,35 @@ export function buildGridTab(kind: Kind, title: string, all: GridSite[], today: 
       if (stale) todo.push(`заливка стоит с ${dm(s.uploadLast)}`);
     } else { row.push(live ? "не отмечена" : "—"); colors.push([r, t0 + 2, live ? "y" : "x"]); if (live) todo.push("нет отметок о заливке"); }
     row.push(todo.length ? todo.join("; ") : "ок");
+    if (todo.length) needTodo++;
     colors.push([r, t0 + 3, !todo.length ? "g" : todo.some((x) => x.startsWith("пины на") || x.startsWith("пины закончились")) ? "r" : "y"]);
     row.push(notes.get(s.domain) ?? "");
     values.push(row);
   }
-  const widths: Record<number, number> = { 0: 150, 1: 200, [oldC]: 170, [oldC + 1]: 100, [t0]: 95, [t0 + 1]: 70, [t0 + 2]: 95, [t0 + 3]: 330, [t0 + 4]: 240 };
-  keys.forEach((_, i) => { widths[2 + i * 3] = 80; widths[3 + i * 3] = 120; widths[4 + i * 3] = 100; });
-  return { title, values, colors, merges, widths, dates: [t0, t0 + 2], groups: [...keys.map((_, i) => 2 + i * 3), oldC, t0], cols: h1.length, noteCol: t0 + 4, frozenCols: 2 };
+  {
+    // ИТОГО: клики Pinterest, статьи, покрытие пинами и трафик каждого кластера — суммой по сайтам вкладки.
+    const tot: (string | number)[] = [];
+    const put = (text: string | number, color: Color | null = null) => { if (color) colors.push([2, tot.length, color]); tot.push(text); };
+    const wc = wkN ? cmp(wk7, wkP) : { text: "—", color: "x" as Color };
+    put(wc.text, wc.color); put(`ИТОГО · ${mine.length} сайт.`);
+    const tr = (a: Agg) => { for (const c of [trafficCell(a.has ? a.t : null), dayCell(a.has ? a.t : null)]) put(c.text, c.color); };
+    for (const k of keys) {
+      const a = agg.get(k);
+      if (!a || !a.pub) { for (let i = 0; i < 4; i++) put("—", "x"); continue; }
+      put(a.pub);
+      put(a.pinned >= a.pub ? "на все" : `на ${a.pinned} из ${a.pub} ст.`, a.pinned >= a.pub ? "g" : a.pinned ? "y" : "r");
+      tr(a);
+    }
+    const o = agg.get("__old");
+    if (o) { put(`${o.pages} стр.`); tr(o); } else for (let i = 0; i < 3; i++) put("—", "x");
+    put(""); put(""); put("");
+    put(needTodo ? `нужно действие: ${needTodo} из ${mine.length} сайт.` : "ок", needTodo ? "y" : "g");
+    put("");
+    values[2] = tot;
+  }
+  const widths: Record<number, number> = { 0: 150, 1: 200, [oldC]: 170, [oldC + 1]: 100, [oldC + 2]: 100, [t0]: 95, [t0 + 1]: 70, [t0 + 2]: 95, [t0 + 3]: 330, [t0 + 4]: 240 };
+  keys.forEach((_, i) => { widths[2 + i * 4] = 80; widths[3 + i * 4] = 120; widths[4 + i * 4] = 100; widths[5 + i * 4] = 100; });
+  return { title, values, colors, merges, widths, dates: [t0, t0 + 2], groups: [...keys.map((_, i) => 2 + i * 4), oldC, t0], cols: h1.length, noteCol: t0 + 4, frozenCols: 2, totalRow: true };
 }
 
 const LEGEND: string[][] = [
@@ -322,6 +360,8 @@ const LEGEND: string[][] = [
   ["Pinterest", "Читает агент заливки, когда заходит в профиль (в визите заливки или отдельным ночным заходом). Считается до последнего закрытого дня: сегодня и вчера у Pinterest ещё оценка. Вовлечённость, save rate и CTR на сайт — доля от показов за 30 дней."],
   ["Вкладки «… WexOra»", "То же самое по сайтам команды WexOra: Женские, Декор, Кулинария (если есть такие сайты), Заливка и Трафик с приставкой WexOra. Заливку и аналитику Pinterest по ним делает агент Zewex через профили Dolphin Zewex, Метрику портал берёт по токену Zewex: «нет счётчика» = у домена нет счётчика в этом Яндекс-аккаунте."],
   ["Метрика", "Портал забирает ночью по токену команды (Заливка в Pinterest → Настройки). «Визиты людей» — без роботов; «с Pinterest» — переходы из соцсети Pinterest и по ссылкам с меткой utm_source=Pinterest вместе (Метрика показывает их в двух разных отчётах); это только размеченные переходы — заметная часть кликов из приложения Pinterest приходит без источника и попадает в Метрике в «прямые заходы», поэтому цифра ниже, чем «клики на сайт» у Pinterest; «роботы» — доля роботов во всех визитах."],
+  ["Строка «ИТОГО»", "Третья строка каждой вкладки, сразу под шапкой (закреплена, не уезжает при прокрутке): сумма по всем сайтам вкладки с тем же сравнением — выросло или упало. На вкладках ниш: клики с Pinterest за 7 дней, по каждому кластеру — сколько статей, на сколько из них есть пины, трафик за 7 дней и за последний день. На «Трафике»: доход и общий RPM за 7 дней, клики и показы Pinterest (30 дней / 7 дней / день), вовлечения, сохранения, визиты Метрики. На «Заливке»: сколько сайтов и пинов залито в каждый день. На «Доходах»: общий доход и RPM."],
+  ["Клетка «трафик, день»", "Визиты на статьи кластера за последний собранный день (дата — в шапке клетки, обычно вчера) и изменение к тому же дню недели неделей раньше. Собирается ночью вместе с «трафик, 7 дн»; статьи моложе 3 дней не считаются."],
   ["Вкладка «Доходы»", "Доход сайтов команды в долларах по данным рекламных сетей — Ezoic и Google AdSense (аккаунты подключаются в «Заливка в Pinterest → Настройки», их может быть несколько). Одна строка — один сайт, по убыванию общего дохода за 30 дней; первая строка — итог. Блоки слева направо: ВСЕГО (Ezoic + AdSense), общий RPM, Ezoic — доход и его RPM, AdSense — доход и его RPM, визиты по счёту Ezoic. RPM Ezoic — доход Ezoic на 1000 визитов, как в кабинете Ezoic (EPMV); RPM AdSense — доход AdSense на 1000 просмотров страниц, как «RPM страницы» в кабинете AdSense. В клетке — сумма и прирост: день к тому же дню недели неделей раньше, 7 дней к предыдущим 7, 30 дней к предыдущим 30; рост от 5% зелёным, падение от 5% красным. Все сети считаются за одни и те же дни — до дня, который уже закрыл Ezoic (он отдаёт цифры позже AdSense); этот день написан в шапке и в колонке «Данные по». Общий RPM — весь доход сайта на 1000 визитов по счёту Ezoic; у сайта без Ezoic — на 1000 просмотров страниц AdSense (помечено в примечании). Доход сайта попадает на вкладку той команды, чей это сайт в портале, из какого бы аккаунта он ни пришёл; «Доходы WexOra» — сайты общей команды. Портал забирает цифры раз в 6 часов и каждый раз обновляет последние 75 дней: сети уточняют доход за прошедшие дни."],
 ];
 const LEGEND_COLORS: Record<number, Color> = { 9: "g", 10: "y", 11: "r", 12: "x" };
@@ -359,7 +399,11 @@ async function writeGrid(target: Target, force: boolean): Promise<{ written: boo
   const putValues = (range: string, values: unknown[][]) => sheetsFetch(`${rangePath(SHEET_ID, range)}?valueInputOption=USER_ENTERED`, { method: "PUT", body: { values } });
   {
     const today = todayStr();
-    const sites = await collectGrid(target.team, today, await urlWeeks(target.team));
+    const weeksMap = await urlWeeks(target.team);
+    const sites = await collectGrid(target.team, today, weeksMap);
+    // До какого дня собран трафик страниц (шапка клетки «трафик, день»).
+    let urlDay: string | null = null;
+    for (const m of weeksMap.values()) for (const w of m.values()) { if (!urlDay || w.asOf > urlDay) urlDay = w.asOf; break; }
     if (!sites.length) return { written: false, sites: 0 };
     const meta = () => sheetsFetch<Meta>(`/spreadsheets/${SHEET_ID}?fields=sheets(properties(sheetId,title),merges)`);
     let m = await meta();
@@ -378,7 +422,7 @@ async function writeGrid(target: Target, force: boolean): Promise<{ written: boo
         const dc = Math.max(0, (rows[0] ?? []).findIndex((v) => String(v ?? "").trim() === "САЙТ"));
         if (nc >= 0) for (const r of rows.slice(2)) { const d = String(r?.[dc] ?? "").trim(); const n = String(r?.[nc] ?? "").trim(); if (d && n) notes.set(d, n); }
       }
-      tabs.push(buildGridTab(kind, title, sites, today, notes, week, pinDay));
+      tabs.push(buildGridTab(kind, title, sites, today, notes, week, pinDay, urlDay));
     }
     // «Заливка»: все сайты × последние 7 дней — залито или почему нет (src/lib/projects/uploads.ts).
     const kindOrder = new Map(defs.map(([k], i) => [k, i]));
@@ -412,7 +456,7 @@ async function writeGrid(target: Target, force: boolean): Promise<{ written: boo
     for (const t of tabs) {
       const sh = find(t.title)!; const sheetId = sh.properties!.sheetId!; const rows = t.values.length, cols = t.cols;
       const cell = (r0: number, r1: number, c0: number, c1: number) => ({ sheetId, startRowIndex: r0, endRowIndex: r1, startColumnIndex: c0, endColumnIndex: c1 });
-      const all = cell(0, 300, 0, 52);
+      const all = cell(0, 300, 0, Math.max(52, cols));
       await sheetsFetch(`${rangePath(SHEET_ID, quoteTab(t.title))}:clear`, { method: "POST", body: {} });
       await putValues(`${quoteTab(t.title)}!A1`, t.values);
       if ((sh.merges ?? []).length) req.push({ unmergeCells: { range: all } });
@@ -420,7 +464,7 @@ async function writeGrid(target: Target, force: boolean): Promise<{ written: boo
       const none = { style: "NONE" };
       req.push({ updateBorders: { range: all, top: none, bottom: none, left: none, right: none, innerHorizontal: none, innerVertical: none } });
       for (const [c, px] of Object.entries(t.widths)) req.push({ updateDimensionProperties: { range: { sheetId, dimension: "COLUMNS", startIndex: +c, endIndex: +c + 1 }, properties: { pixelSize: px }, fields: "pixelSize" } });
-      req.push({ updateSheetProperties: { properties: { sheetId, gridProperties: { frozenRowCount: 2, frozenColumnCount: t.frozenCols ?? 1 } }, fields: "gridProperties(frozenRowCount,frozenColumnCount)" } });
+      req.push({ updateSheetProperties: { properties: { sheetId, gridProperties: { frozenRowCount: t.totalRow ? 3 : 2, frozenColumnCount: t.frozenCols ?? 1 } }, fields: "gridProperties(frozenRowCount,frozenColumnCount)" } });
       for (const [r0, r1, c0, c1] of t.merges) req.push({ mergeCells: { range: cell(r0, r1, c0, c1), mergeType: "MERGE_ALL" } });
       const head = (bg: ReturnType<typeof rgb>, fontSize: number) => ({ backgroundColor: bg, textFormat: { bold: true, fontSize, foregroundColor: rgb(255, 255, 255) }, horizontalAlignment: "CENTER", verticalAlignment: "MIDDLE", wrapStrategy: "WRAP" });
       req.push({ repeatCell: { range: cell(0, 1, 0, cols), cell: { userEnteredFormat: head(rgb(38, 50, 56), 11) }, fields: "userEnteredFormat" } });
@@ -432,10 +476,15 @@ async function writeGrid(target: Target, force: boolean): Promise<{ written: boo
       req.push({ repeatCell: { range: cell(2, rows, cols - 2, cols), cell: { userEnteredFormat: { horizontalAlignment: "LEFT", verticalAlignment: "MIDDLE", wrapStrategy: "WRAP" } }, fields: align } });
       req.push({ repeatCell: { range: cell(2, rows, 0, t.frozenCols ?? 1), cell: { userEnteredFormat: { textFormat: { bold: true }, verticalAlignment: "MIDDLE" } }, fields: "userEnteredFormat(textFormat,verticalAlignment)" } });
       for (const c of t.dates) req.push({ repeatCell: { range: cell(2, rows, c, c + 1), cell: { userEnteredFormat: { numberFormat: { type: "DATE", pattern: "dd.mm.yy" } } }, fields: "userEnteredFormat.numberFormat" } });
+      if (t.totalRow) {
+        req.push({ repeatCell: { range: cell(2, 3, 0, cols), cell: { userEnteredFormat: { backgroundColor: rgb(207, 216, 220), textFormat: { bold: true } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } });
+        req.push({ updateDimensionProperties: { range: { sheetId, dimension: "ROWS", startIndex: 2, endIndex: 3 }, properties: { pixelSize: 38 }, fields: "pixelSize" } });
+      }
       for (const [r, c, k] of t.colors) req.push({ repeatCell: { range: cell(r, r + 1, c, c + 1), cell: { userEnteredFormat: { backgroundColor: BG[k] } }, fields: "userEnteredFormat.backgroundColor" } });
       const thin = { style: "SOLID", color: rgb(255, 255, 255) }, thick = { style: "SOLID_MEDIUM", color: rgb(38, 50, 56) };
       req.push({ updateBorders: { range: cell(2, rows, 0, cols), innerHorizontal: thin, innerVertical: thin } });
       for (const g of t.groups) req.push({ updateBorders: { range: cell(0, rows, g, g + 1), left: thick } });
+      if (t.totalRow) req.push({ updateBorders: { range: cell(2, 3, 0, cols), bottom: thick } });
     }
     if (!SUF) {
       const sheetId = find(LEGEND_TAB)!.properties!.sheetId!; const rows = LEGEND.length;

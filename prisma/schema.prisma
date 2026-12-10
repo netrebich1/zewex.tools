@@ -3039,6 +3039,9 @@ model PrjUrlWeek {
   path    String @db.VarChar(700)
   visits7 Int    @default(0)
   prev7   Int    @default(0)
+  /// Визиты за последний собранный день (asOf) и за тот же день недели неделей раньше
+  day1    Int    @default(0)
+  prevDay Int    @default(0)
   /// Последний день окна «7 дней» (YYYY-MM-DD)
   asOf    String @db.VarChar(10)
 
