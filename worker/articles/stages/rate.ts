@@ -42,6 +42,7 @@ import {
   type InteriorContract,
   type TopicContract,
 } from "@/lib/articles/photo/contracts";
+import { weddingKind } from "@/lib/articles/text/tattoo";
 import { audienceRule, isChildIntent, isKidsScope, isTweenTopic } from "@/lib/articles/photo/audience";
 import { buildTopicRelevance } from "@/lib/articles/photo/relevance";
 import { VisionImageCache, imageContent, listFromJson, mustRethrow, resolveTrendBrief, trendBriefText, visionJson } from "@/lib/articles/photo/vision";
@@ -293,6 +294,15 @@ export const rate: ArtStageHandler = async (ctx) => {
       ` Judge the person, not the clothing colour. Expected value for this article: "${audience.code}".` +
       ` Any other value (including "unclear" and "no_person") means verdict "reject", topic_ok false and "wrong_audience" in issues.`
     : "";
+  // Свадебные причёски (2026-12-10, просьба владельца «без новых проверок»): существующая оценка обязана назвать, что в кадре
+  // свадебного; «none» или пусто — кадр отклоняет код, а не добрая воля модели.
+  const weddingCtx = weddingKind(subniche) === "hair";
+  const WEDDING_FIELD = weddingCtx
+    ? `\n\nWEDDING CONTEXT (mandatory, decided per photo): for EVERY photo, kept or rejected, add a field "wedding_context" with exactly one value you actually SEE in the frame:` +
+      ` "dress" (white or ivory bridal dress or bridal robe), "veil", "hair_accessory" (bridal comb, pearl pins, tiara, flowers in the hair), "bouquet", "wedding_setting", or "none".` +
+      ` Everyday or dark clothing (black top, T-shirt, hoodie, sweater, printed blouse, coloured satin robe, salon cape) with no veil and no bridal hair accessory is "none".` +
+      ` "none" means verdict "reject", topic_ok false, topic_miss "no wedding context".`
+    : "";
   // Переменные промта rp_photo_rate (оригинал: :244-256) + {fashion_contract}/{interior_contract} (аудит 06).
   const vars = {
     topic: article.keyword || topic,
@@ -315,7 +325,7 @@ export const rate: ArtStageHandler = async (ctx) => {
     rel,
     trendBrief,
     contractRules: CONTRACT_RULES,
-    audienceRules: AUDIENCE_RULES,
+    audienceRules: AUDIENCE_RULES + WEDDING_FIELD,
     fashionRules: FASHION_RULES,
     interiorRules: INTERIOR_RULES,
     rateMode: slim ? "slim" : "full",
@@ -449,6 +459,13 @@ export const rate: ArtStageHandler = async (ctx) => {
       const row = batch[n - 1];
       if (!row || answered.has(row.c.id)) continue;
       answered.add(row.c.id);
+      if (weddingCtx && !/^(dress|veil|hair_accessory|bouquet|wedding_setting)$/.test(String(item.wedding_context || "").toLowerCase().trim())) {
+        item.verdict = "reject";
+        item.topic_ok = false;
+        item.topic_miss = "no wedding context";
+        item.score = Math.min(Number(item.score) || 0, 2);
+        item.reason = "нет свадебного контекста в кадре (платье, фата, украшение, букет)";
+      }
       const judged = judgeRatingItem(item, {
         scoreThreshold: threshold,
         requirementsCount: rel.requirements.length,
