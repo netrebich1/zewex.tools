@@ -54,10 +54,27 @@ export function isLikelyAuthorPhoto(url: string, tag?: string): boolean {
 
 /** Обрезает хвост страницы с блоком автора/комментариями. */
 export function stripAuthorBox(html: string): string {
-  const m = html.match(
-    /<(?:div|section|footer|aside)[^>]*(?:class|id)\s*=\s*["'][^"']*(author-?(?:box|bio|info|meta)|about-?the-?author|entry-author|post-author)[^"']*["']/i,
-  );
-  return m && m.index !== undefined ? html.slice(0, m.index) : html;
+  const re = /<(?:div|section|footer|aside)[^>]*(?:class|id)\s*=\s*["'][^"']*(author-?(?:box|bio|info|meta)|about-?the-?author|entry-author|post-author)[^"']*["']/gi;
+  // Тема с блоком автора сразу под H1 (owixiwo, 2026-12-10): блок до первого H2 статьи — это шапка, а не хвост,
+  // резать по нему нельзя (терялась вся статья с фото). Режем по первому блоку автора после первого H2.
+  const h1 = Math.max(0, html.search(/<h1[\s>]/i));
+  const h2 = html.slice(h1).search(/<h2[\s>]/i);
+  const from = h2 >= 0 ? h1 + h2 : 0;
+  for (const m of html.matchAll(re)) if ((m.index ?? 0) >= from) return html.slice(0, m.index);
+  return html;
+}
+
+/**
+ * Страница с автоподгрузкой следующих записей (несколько H1 подряд, у каждой свои H2): оставляем только первую статью,
+ * иначе её «фото» — это фото чужих статей. H1 без H2 до следующего H1 (название сайта в шапке) статьёй не считается.
+ */
+export function firstArticleOnly(html: string): string {
+  const h1s = [...html.matchAll(/<h1[\s>]/gi)].map((x) => x.index ?? 0);
+  for (let k = 0; k + 1 < h1s.length; k++) {
+    const h2s = (html.slice(h1s[k], h1s[k + 1]).match(/<h2[\s>]/gi) || []).length;
+    if (h2s >= 3) return html.slice(0, h1s[k + 1]);
+  }
+  return html;
 }
 
 /* ------------------------------- разбор --------------------------------- */
@@ -93,6 +110,8 @@ function skipTag(tag: string, src: string): boolean {
   if (/data-pin-nopin|stl-img|stl-/i.test(tag)) return true;
   if (/(sprite|icon|logo|avatar|emoji|pixel|placeholder|blank|1x1)/i.test(src)) return true;
   if (/\/product-/i.test(src) || /\.svg(\?|$)/i.test(src)) return true;
+  // Картинки товаров Amazon (партнёрские виджеты) — не фото статьи.
+  if (/(media|images)-amazon\.com|ssl-images-amazon/i.test(src)) return true;
   return isLikelyAuthorPhoto(src, tag);
 }
 
@@ -208,7 +227,7 @@ export function featuredFromHtml(raw: string, pageUrl: string): string {
 
 /** Разбор уже загруженного HTML (чистая функция для тестов и REST-варианта). */
 export function parseArticleImages(raw: string, pageUrl: string, opts: { featuredOnly: boolean; maxSections?: number; all?: boolean }): ArticleImagesResult {
-  const html = stripAuthorBox(normalizeHtml(raw));
+  const html = stripAuthorBox(firstArticleOnly(normalizeHtml(raw)));
   const featured = featuredFromHtml(raw, pageUrl);
   const title = decodeEntities(html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] ?? "").trim() || "Untitled Article";
   const max = Math.min(Math.max(1, opts.maxSections ?? MAX_SECTIONS), MAX_SECTIONS);
