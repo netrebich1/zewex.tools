@@ -1,9 +1,9 @@
 /** Действия на Pinterest: проверка входа и имени, массовая загрузка CSV, пины в расписании на вкладке Created. */
-import type { Page, Request } from "playwright-core";
+import type { Page, Request, Response } from "playwright-core";
 import { AgentError } from "./errors";
 import { browseFeed, humanClick, pause, rand, sleep } from "./humanize";
 import { log } from "./log";
-import type { PinStatDay, PinStats, UplHumanize, VerifyResult } from "./protocol";
+import type { PinStatDay, PinStats, TopCapture, UplHumanize, VerifyResult } from "./protocol";
 import { PINTEREST as S } from "./selectors";
 
 export async function screenshot(page: Page): Promise<string | null> {
@@ -295,6 +295,67 @@ export async function readAnalytics(page: Page, h: UplHumanize, onStep: (s: stri
   } finally {
     page.off("request", onReq);
   }
+}
+
+/**
+ * Тест 10.12.2026: «Top Pins» со страницы аналитики по срезам `S.topVariants`. Формат ответа Pinterest заранее не известен, поэтому
+ * порталу уходит сырьё: ответы страницы с пинами (`<срез>:net`) и строки таблицы, как их видно на экране (`<срез>:dom`).
+ * Разбор — на портале. Сбой среза остальные не останавливает. Возвращает число отправленных кусков.
+ */
+export async function captureTopPins(page: Page, h: UplHumanize, onStep: (s: string) => Promise<void>, send: (c: TopCapture) => Promise<void>): Promise<number> {
+  let sent = 0;
+  for (const v of S.topVariants) {
+    const u = new URL(S.analytics);
+    for (const [k, val] of Object.entries(v.params)) u.searchParams.set(k, val);
+    const got: Array<{ url: string; req: string | null; body: string }> = [];
+    const waits: Array<Promise<void>> = [];
+    const onRes = (res: Response) => {
+      const url = res.url();
+      if (!/\/_\/graphql|\/resource\//.test(url)) return;
+      waits.push((async () => {
+        try {
+          const body = await res.text();
+          if (body.length < 1500 || !/pin/i.test(body)) return;
+          got.push({ url: url.slice(0, 900), req: (res.request().postData() ?? "").slice(0, 6000) || null, body });
+        } catch { /* ответ уже недоступен */ }
+      })());
+    };
+    page.on("response", onRes);
+    try {
+      await onStep(`топ пинов: ${v.label}`);
+      await page.goto(u.toString(), { waitUntil: "domcontentloaded", timeout: 60000 });
+      await pause(h.afterOpen);
+      // Таблица лучших пинов внизу страницы и подгружается при прокрутке.
+      for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, rand(500, 900)).catch(() => {}); await sleep(rand(1200, 2500)); }
+      await sleep(rand(4000, 7000));
+      await Promise.allSettled(waits);
+      const rows = await page.evaluate(() => {
+        const out: Array<{ href: string; text: string; img: string | null }> = [];
+        const seen = new Set<string>();
+        for (const a of Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/pin/"]'))) {
+          const href = a.href;
+          if (seen.has(href)) continue;
+          seen.add(href);
+          let row: HTMLElement = a;
+          for (let i = 0; i < 6 && row.parentElement; i++) { row = row.parentElement; if (row.matches('tr,[role="row"]')) break; }
+          out.push({ href, text: (row.innerText || "").replace(/\s+/g, " ").slice(0, 400), img: row.querySelector("img")?.getAttribute("src") ?? null });
+          if (out.length >= 150) break;
+        }
+        return out;
+      }).catch(() => []);
+      const pageUrl = page.url();
+      await send({ label: `${v.label}:dom`, url: pageUrl, req: null, body: JSON.stringify(rows) }); sent++;
+      for (const g of got.sort((a, b) => b.body.length - a.body.length).slice(0, 8)) {
+        await send({ label: `${v.label}:net`, url: g.url, req: g.req, body: g.body.slice(0, 700_000) }); sent++;
+      }
+    } catch (e) {
+      await send({ label: `${v.label}:error`, url: page.url(), req: null, body: String(e instanceof Error ? e.message : e).slice(0, 2000) }).catch(() => {});
+    } finally {
+      page.off("response", onRes);
+    }
+    await sleep(rand(3000, 8000));
+  }
+  return sent;
 }
 
 /** Последние 10 дней ответа аналитики как есть (обрезано до 4000 символов); не разобрали — начало ответа. */

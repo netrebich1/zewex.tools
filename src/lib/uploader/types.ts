@@ -151,6 +151,8 @@ export type AgentTask = {
   phase: "upload" | "verify" | "stats";
   /** После заливки в этот же визит снять аналитику аккаунта (агент 0.1.8+) */
   stats?: boolean;
+  /** После аналитики снять «Top Pins» по срезам (агент 0.1.17+, тест: UplAccount.topPins) */
+  topPins?: boolean;
   steps: Step[];
   site: { id: string; name: string };
   profileId: string;

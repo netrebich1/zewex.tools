@@ -5,7 +5,7 @@ import type { Dolphin } from "./dolphin";
 import { AgentError, toAgentError } from "./errors";
 import { pause, rand, sleep } from "./humanize";
 import { log } from "./log";
-import { assertLoggedIn, bulkUpload, openPinterest, pageHtml, readAnalytics, readScheduled, readUsername, screenshot } from "./pinterest";
+import { assertLoggedIn, bulkUpload, captureTopPins, openPinterest, pageHtml, readAnalytics, readScheduled, readUsername, screenshot } from "./pinterest";
 import type { AgentTask, UplHumanize } from "./protocol";
 
 export type TaskEnv = { api: PortalClient; dolphin: Dolphin; humanize: UplHumanize; bulkUrl: string | null; stopped: () => boolean };
@@ -22,6 +22,14 @@ export async function runTask(task: AgentTask, env: TaskEnv): Promise<void> {
   let browser: Browser | null = null;
   let page: Page | null = null;
   let started = false;
+  // «Top Pins» (тест на отдельных аккаунтах): после аналитики, в том же визите; сбой ничего не портит.
+  const topPins = async (p: Page, live: boolean) => {
+    if (!task.topPins || env.stopped()) return;
+    try {
+      const n = await captureTopPins(p, h, live ? step : async (s) => { log.setState(`${task.site.name}: ${s}`); }, async (c) => { await api.capture(task.id, c); });
+      log.info(`${label}: топ пинов — отправлено кусков ${n}`);
+    } catch (e) { log.warn(`${label}: топ пинов не снят`, e); }
+  };
   try {
     if (env.stopped()) throw new AgentError("stopped", "остановлено до начала");
     let file: { path: string; fileName: string; rows: number } | null = null;
@@ -66,11 +74,13 @@ export async function runTask(task: AgentTask, env: TaskEnv): Promise<void> {
           const st = await readAnalytics(page, h, async (s) => { log.setState(`${task.site.name}: ${s}`); });
           await api.stats(task.id, st);
           log.info(`${label}: аналитика — ${st.ok ? `${st.days.length} дней` : st.note}`);
+          if (st.ok) await topPins(page, false);
         } catch (e) { log.warn(`${label}: аналитика не снята`, e); }
       }
     } else if (task.phase === "stats") {
       const st = await readAnalytics(page, h, step);
       const shot = await screenshot(page);
+      if (st.ok) await topPins(page, true);
       timings.total = Date.now() - t0;
       await api.finishStats(task.id, st, shot);
       log.info(`${label}: аналитика — ${st.ok ? `${st.days.length} дней` : st.note}`);
@@ -85,6 +95,7 @@ export async function runTask(task: AgentTask, env: TaskEnv): Promise<void> {
           const st = await readAnalytics(page, h, async (s) => { log.setState(`${task.site.name}: ${s}`); });
           await api.stats(task.id, st);
           log.info(`${label}: аналитика — ${st.ok ? `${st.days.length} дней` : st.note}`);
+          if (st.ok) await topPins(page, false);
         } catch (e) { log.warn(`${label}: аналитика не снята`, e); }
       }
     }

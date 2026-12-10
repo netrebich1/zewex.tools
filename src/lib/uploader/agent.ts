@@ -100,10 +100,10 @@ export async function profiles(ctx: Ctx, b: Body) {
 async function toAgentTask(t: UplTask): Promise<AgentTask> {
   const [site, acc] = await Promise.all([
     prisma.pinSite.findUnique({ where: { id: t.pinSiteId }, select: { id: true, name: true } }),
-    prisma.uplAccount.findUnique({ where: { pinSiteId: t.pinSiteId }, select: { profileName: true, pinUsername: true, statsAt: true } }),
+    prisma.uplAccount.findUnique({ where: { pinSiteId: t.pinSiteId }, select: { profileName: true, pinUsername: true, statsAt: true, topPins: true } }),
   ]);
   return {
-    id: t.id, runId: t.runId, phase: t.phase as "upload" | "verify" | "stats",
+    id: t.id, runId: t.runId, phase: t.phase as "upload" | "verify" | "stats", topPins: !!acc?.topPins,
     stats: (t.phase === "upload" || t.phase === "verify") && (!acc?.statsAt || Date.now() - acc.statsAt.getTime() > STATS_WITH_UPLOAD_MS), steps: (t.steps as Step[]) ?? [],
     site: { id: t.pinSiteId, name: site?.name ?? "сайт" }, profileId: t.profileId, profileName: acc?.profileName ?? null, day: t.day,
     fileName: t.fileName, rows: t.rows, fileUrl: t.phase === "upload" ? `/api/uploader/file?task=${t.id}` : null,
@@ -328,6 +328,23 @@ export async function stats(ctx: Ctx, b: Body) {
   await prisma.uplTask.update({ where: { id: t.id }, data: { result: { ...prev, stats: st } as Prisma.InputJsonValue } });
   await event(t.pinSiteId, t.id, "check", st.ok ? "ok" : "empty", st.ok ? `аналитика: ${st.saved} дней` : `аналитика не снята: ${st.note ?? ""}`);
   return { ok: true, saved: st.saved };
+}
+
+/**
+ * Сырой кусок страницы аналитики («Top Pins», агент 0.1.17+): только для аккаунтов с UplAccount.topPins, до 60 кусков на задание.
+ * Хранится как есть в UplCapture — формат Pinterest разбираем после первого сбора.
+ */
+export async function capture(ctx: Ctx, b: Body) {
+  await touch(ctx, b, "busy");
+  const t = typeof b.taskId === "string" ? await prisma.uplTask.findUnique({ where: { id: b.taskId }, include: { run: { select: { agentId: true } } } }) : null;
+  if (!t || t.run.agentId !== ctx.agent.id) throw new UploaderError("Задание не найдено.", 404, "no_task");
+  const acc = await prisma.uplAccount.findUnique({ where: { pinSiteId: t.pinSiteId }, select: { topPins: true } });
+  const body = str(b.body, 800_000);
+  if (!acc?.topPins || !body) return { ok: true, saved: false };
+  if ((await prisma.uplCapture.count({ where: { taskId: t.id } })) >= 60) return { ok: true, saved: false };
+  await prisma.uplCapture.create({ data: { pinSiteId: t.pinSiteId, taskId: t.id, label: str(b.label, 60) ?? "?", url: str(b.url, 1000), req: str(b.req, 8000), body } });
+  if (t.status === "LEASED") await prisma.uplTask.update({ where: { id: t.id }, data: { leaseUntil: leaseUntil() } });
+  return { ok: true, saved: true };
 }
 
 /** Строка состояния агента (что делает сейчас). */

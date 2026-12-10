@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { authAgent, UploaderError, fail, finish, hello, next, profiles, progress, state, stats, type Ctx } from "@/lib/uploader/agent";
+import { authAgent, UploaderError, capture, fail, finish, hello, next, profiles, progress, state, stats, type Ctx } from "@/lib/uploader/agent";
 import { agentLatestVersion, agentZipExists, agentZipRel } from "@/lib/uploader/release";
 import { publicUrl } from "@/lib/pins/storage";
 
 export const dynamic = "force-dynamic";
 
 type Handler = (ctx: Ctx, body: Record<string, unknown>) => Promise<unknown>;
-const ACTIONS: Record<string, Handler> = { hello, profiles, next, progress, finish, fail, state, stats };
+const ACTIONS: Record<string, Handler> = { hello, profiles, next, progress, finish, fail, state, stats, capture };
 
 /**
  * API агента «Zewex Uploader»: POST /api/uploader/agent/{hello|profiles|next|progress|finish|fail|state|stats}.

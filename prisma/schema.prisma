@@ -3001,7 +3001,24 @@ model UplAccount {
   /// Агент 0.1.12+: до какого дня страница аналитики Pinterest сама запрашивает данные, и сырые последние дни ответа — для разбора задержек
   statsPageEnd String?   @db.VarChar(10)
   statsTail    String?   @db.Text
+  /// Тест 10.12.2026: в визите за аналитикой снимать ещё «Top Pins» аккаунта (агент 0.1.17+) → UplCapture
+  topPins      Boolean   @default(false)
   updatedAt    DateTime  @updatedAt
+}
+
+/// Сырой кусок страницы аналитики Pinterest от агента (тест «Top Pins», 10.12.2026): label = «<срез>:net|dom|error».
+/// Разбор формата — после первого сбора; старше 14 дней можно удалять.
+model UplCapture {
+  id        String   @id @default(uuid()) @db.Char(36)
+  pinSiteId String   @db.Char(36)
+  taskId    String?  @db.Char(36)
+  label     String   @db.VarChar(60)
+  url       String?  @db.VarChar(1000)
+  req       String?  @db.Text
+  body      String   @db.LongText
+  createdAt DateTime @default(now())
+
+  @@index([pinSiteId, createdAt])
 }
 
 /// Дневная статистика сайта для вкладки «Трафик» (src/lib/projects/stats.ts). Сайт = домен, как в сетке «Проектов».

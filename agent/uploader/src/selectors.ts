@@ -49,6 +49,14 @@ export const PINTEREST = {
   analytics: "https://analytics.pinterest.com/overview/?aggregation=last30d&include_realtime=true&include_curated=created&recent_pins=true&content_type=all&device_type=all&source_type=all&pin_format=all&claimed_account_type=all&age=all&gender=all&selected_split=NO_SPLIT&primary_metric=OUTBOUND_CLICK",
   analyticsHost: /analytics\.pinterest\.com/i,
   analyticsMetrics: ["IMPRESSION", "ENGAGEMENT", "PIN_CLICK", "OUTBOUND_CLICK", "SAVE"],
+  /** Тест 10.12.2026 (агент 0.1.17): срезы страницы аналитики, с которых снимаем таблицу «Top Pins» (до 50 пинов на срез).
+   *  Параметры — те же, что в адресе `analytics`; какие значения Pinterest принимает на деле, покажет первый сбор (адрес после загрузки шлём порталу). */
+  topVariants: [
+    { label: "30d-all", params: { aggregation: "last30d", recent_pins: "false" } },
+    { label: "7d-all", params: { aggregation: "last7d", recent_pins: "false" } },
+    { label: "30d-recent", params: { aggregation: "last30d", recent_pins: "true" } },
+    { label: "90d-all", params: { aggregation: "last90d", recent_pins: "false" } },
+  ] as Array<{ label: string; params: Record<string, string> }>,
   scheduledTitle: /scheduled pins?/i,
   scheduledCount: /scheduled pins?\s+(\d[\d,]*)\s*pins?\b/i,
 };

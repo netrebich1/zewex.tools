@@ -1,6 +1,6 @@
 /** Копия протокола портала (src/lib/uploader/types.ts) — ровно то, что нужно агенту. При изменении протокола править оба файла. */
 
-export const AGENT_VERSION = "0.1.16";
+export const AGENT_VERSION = "0.1.17";
 export const PROTOCOL = 1;
 
 export type StepKind = "upload_csv" | "check_history" | "analytics";
@@ -31,9 +31,14 @@ export type PinStatDay = { d: string; e: boolean; im: number; en: number; pc: nu
 /** pageEnd — до какого дня страница аналитики Pinterest сама запрашивает данные; tail — сырые последние дни ответа (0.1.12+). */
 export type PinStats = { ok: boolean; days: PinStatDay[]; note: string | null; url: string | null; raw?: string | null; pageEnd?: string | null; tail?: string | null };
 
+/** Сырой кусок со страницы аналитики для разбора на портале (0.1.17+): label = «<срез>:net|dom|error». */
+export type TopCapture = { label: string; url: string | null; req: string | null; body: string };
+
 export type AgentTask = {
   id: string;
   runId: string;
+  /** После аналитики снять «Top Pins» по срезам (0.1.17+, тест на отдельных аккаунтах) */
+  topPins?: boolean;
   /** stats — визит только за аналитикой (0.1.8+) */
   phase: "upload" | "verify" | "stats";
   /** После заливки в этот же визит снять аналитику аккаунта (0.1.8+) */
