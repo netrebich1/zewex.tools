@@ -6,8 +6,11 @@
  * «Top Pins» по срезам (7 / 30 / 90 дней и «созданные за 30 дней»), топ-50 по каждой метрике; сырьё приходит действием `capture`
  * (src/lib/uploader/agent.ts) → `saveTopPins` → строки PrjTopPin (сайт, день сбора, срез, метрика, место). Включается флагом
  * UplAccount.topPins, не чаще раза в 6,5 дня на аккаунт (UplAccount.topPinsAt).
- * Ссылку пина на статью Pinterest в этом ответе не отдаёт: наш пин находим по заголовку среди пинов сайта (PinRunItem.title),
- * при нескольких совпадениях — ближайший по дате публикации. Не нашёлся — «не наш / старый» (залит до портала или руками).
+ * Ссылку пина на статью Pinterest в этом ответе не отдаёт: наш пин находим по заголовку среди пинов сайта (PinRunItem.title; обрезанный
+ * Pinterest заголовок — по началу) и подтверждаем датой (колонка «Проверка»): дата пина на Pinterest совпала с нашей публикацией ±3 дня —
+ * наш; пин появился позже — наш пин пересохранил другой пользователь (в топ попадают и такие, «Other Pins»; шаблон тот же);
+ * пин появился раньше нашей публикации — заголовок наш, но это не наша запись (самопроверка 10.12.2026: таких 11 из 105 и 18 из 64),
+ * тип и шаблон не ставим. Не нашёлся или не подтверждён — «не наш / старый».
  * «Топ пинов» — последний сбор каждого сайта, строка = пин в срезе и метрике, фильтры в шапке. «Типы пинов» — история сборов:
  * сколько мест в топ-50 и какую долю значения метрики дают ИИ / Canvas / фото / PinOra / не наши, рядом — доля типа среди залитых.
  * Воркер: topPinsTabTick раз в 30 минут (пишет только при изменениях); вручную — `npx tsx scripts/projects/toppins.ts`.
@@ -74,21 +77,46 @@ export async function saveTopPins(pinSiteId: string, label: string, body: string
   return rows.length;
 }
 
-type Ours = { engine: string; styleId: string | null; pinType: string; boardName: string; targetLink: string };
+type Ours = { engine: string; styleId: string | null; pinType: string; boardName: string; targetLink: string; run: string; sched: number | null; uploaded: number | null };
+/** Насколько надёжна связка: exact — дата пина на Pinterest совпала с нашей публикацией (±3 дня); repin — пин появился позже нашей
+ *  публикации (наш пин пересохранил другой пользователь: картинка та же, шаблон верный); none — заголовок наш, но этот пин — не наша запись. */
+type Check = "exact" | "repin" | "none";
+const DAY = 86_400_000;
+const SEL = { title: true, engine: true, styleId: true, pinType: true, boardName: true, targetLink: true, scheduledAt: true, uploadedAt: true, run: { select: { name: true } } } as const;
 
-/** Наши пины сайта по заголовкам: заголовок → кандидаты с датой публикации. */
-async function ourPins(pinSiteId: string, titles: string[]): Promise<Map<string, Array<Ours & { at: number }>>> {
-  const out = new Map<string, Array<Ours & { at: number }>>();
+/**
+ * Наши пины сайта по заголовкам Pinterest: точное совпадение, а для обрезанных Pinterest заголовков («…» в конце или просто короче) —
+ * по началу, если такой наш пин ровно один. Ключ — заголовок Pinterest (norm).
+ */
+async function ourPins(pinSiteId: string, titles: string[]): Promise<Map<string, Ours[]>> {
+  const out = new Map<string, Ours[]>();
+  const conv = (p: { engine: string; styleId: string | null; pinType: string; boardName: string; targetLink: string; scheduledAt: Date | null; uploadedAt: Date | null; run: { name: string } }): Ours =>
+    ({ engine: p.engine, styleId: p.styleId, pinType: p.pinType, boardName: p.boardName, targetLink: p.targetLink, run: p.run.name, sched: p.scheduledAt?.getTime() ?? null, uploaded: p.uploadedAt?.getTime() ?? null });
   const uniq = [...new Set(titles.filter(Boolean))];
   for (let i = 0; i < uniq.length; i += 300) {
-    const part = await prisma.pinRunItem.findMany({ where: { siteId: pinSiteId, title: { in: uniq.slice(i, i + 300) } }, select: { title: true, engine: true, styleId: true, pinType: true, boardName: true, targetLink: true, scheduledAt: true, uploadedAt: true, createdAt: true } });
-    for (const p of part) {
-      const k = norm(p.title);
-      (out.get(k) ?? out.set(k, []).get(k)!).push({ engine: p.engine, styleId: p.styleId, pinType: p.pinType, boardName: p.boardName, targetLink: p.targetLink, at: (p.scheduledAt ?? p.uploadedAt ?? p.createdAt).getTime() });
-    }
+    const part = await prisma.pinRunItem.findMany({ where: { siteId: pinSiteId, title: { in: uniq.slice(i, i + 300) } }, select: SEL });
+    for (const p of part) { const k = norm(p.title); (out.get(k) ?? out.set(k, []).get(k)!).push(conv(p)); }
+  }
+  for (const t of uniq) {
+    if (out.has(norm(t))) continue;
+    const prefix = t.replace(/(\.{3}|…)\s*$/, "").trim();
+    if (prefix.length < 25) continue;
+    const part = await prisma.pinRunItem.findMany({ where: { siteId: pinSiteId, title: { startsWith: prefix } }, select: SEL, take: 20 });
+    if (part.length && new Set(part.map((p) => norm(p.title))).size === 1) out.set(norm(t), part.map(conv));
   }
   return out;
 }
+
+/** Сверка дат: когда пин появился на Pinterest против нашей публикации (расписание или фактическая заливка). */
+function checkOf(o: Ours, pinAt: number | null): Check {
+  if (pinAt == null) return "none";
+  const refs = [o.sched, o.uploaded].filter((x): x is number => x != null);
+  if (!refs.length) return "none";
+  if (refs.some((r) => Math.abs(r - pinAt) <= 3 * DAY)) return "exact";
+  return Math.min(...refs) < pinAt ? "repin" : "none";
+}
+const CHECK_TEXT: Record<Check, string> = { exact: "дата совпала", repin: "наш пин пересохранён другим", none: "заголовок наш, пин не подтверждён" };
+const rank = (c: Check) => (c === "exact" ? 0 : c === "repin" ? 1 : 2);
 
 type Built = { top: Cell[][]; types: Cell[][]; sites: number; matched: number; total: number };
 
@@ -106,11 +134,11 @@ export async function buildTopTabs(teamSlug: string): Promise<Built | null> {
   let matched = 0, total = 0, lastDay = "";
   for (const [pinSiteId, rows] of bySite) {
     const ours = await ourPins(pinSiteId, rows.map((r) => r.title));
-    const find = (r: (typeof rows)[number]): Ours | null => {
+    const find = (r: (typeof rows)[number]): { o: Ours; check: Check } | null => {
       const c = ours.get(norm(r.title));
       if (!c?.length) return null;
-      const t = r.pinCreatedAt?.getTime();
-      return t == null ? c[0] : c.reduce((a, b) => (Math.abs(b.at - t) < Math.abs(a.at - t) ? b : a));
+      const t = r.pinCreatedAt?.getTime() ?? null;
+      return c.map((o) => ({ o, check: checkOf(o, t) })).sort((a, b) => rank(a.check) - rank(b.check))[0];
     };
     // Доля каждого типа среди залитых пинов сайта — с чем сравнивать долю в топе.
     const up = await prisma.pinRunItem.groupBy({ by: ["engine"], where: { siteId: pinSiteId, uploadedAt: { not: null } }, _count: { _all: true } });
@@ -125,12 +153,12 @@ export async function buildTopTabs(teamSlug: string): Promise<Built | null> {
       const cnt = new Map<string, number>(), val = new Map<string, number>();
       let sum = 0;
       for (const r of list) {
-        const o = find(r), type = o ? ENGINES[o.engine] ?? o.engine : FOREIGN;
+        const f = find(r), o = f && f.check !== "none" ? f.o : null, type = o ? ENGINES[o.engine] ?? o.engine : FOREIGN;
         cnt.set(type, (cnt.get(type) ?? 0) + 1); val.set(type, (val.get(type) ?? 0) + r.value); sum += r.value;
         if (day !== latest) continue;
         total++; if (o) matched++;
         const age = r.pinCreatedAt ? Math.max(0, Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${dayOf(r.pinCreatedAt)}T00:00:00Z`)) / 86_400_000)) : "";
-        top.push([r.site, VARIANTS[variant] ?? variant, LISTS[metric] ?? metric, r.rank, r.value, r.impressions ?? "", r.outboundClicks ?? "", r.saves ?? "", r.pinClicks ?? "", r.title, r.description.slice(0, 300), r.pinCreatedAt ? dayOf(r.pinCreatedAt) : "", age, type, o?.styleId || o?.pinType || "", o?.boardName ?? "", o?.targetLink ?? "", r.image, `https://www.pinterest.com/pin/${r.pinId}/`]);
+        top.push([r.site, VARIANTS[variant] ?? variant, LISTS[metric] ?? metric, r.rank, r.value, r.impressions ?? "", r.outboundClicks ?? "", r.saves ?? "", r.pinClicks ?? "", r.title, r.description.slice(0, 300), r.pinCreatedAt ? dayOf(r.pinCreatedAt) : "", age, type, o?.styleId || o?.pinType || "", f ? CHECK_TEXT[f.check] : "", o ? (o.uploaded ? dayOf(new Date(o.uploaded)) : o.sched ? `по расписанию ${dayOf(new Date(o.sched))}` : "") : "", o?.run ?? "", o?.boardName ?? "", o?.targetLink ?? "", r.image, `https://www.pinterest.com/pin/${r.pinId}/`]);
       }
       const share = (t: string) => (sum ? Math.round(((val.get(t) ?? 0) / sum) * 1000) / 1000 : "");
       types.push([day, list[0].site, VARIANTS[variant] ?? variant, LISTS[metric] ?? metric, list.length, ...[...TYPES, FOREIGN].flatMap((t) => [cnt.get(t) ?? 0, share(t)]), ...TYPES.map(upShare)]);
@@ -139,7 +167,7 @@ export async function buildTopTabs(teamSlug: string): Promise<Built | null> {
   const order = Object.values(VARIANTS), mOrder = Object.values(LISTS);
   top.sort((a, b) => String(a[0]).localeCompare(String(b[0])) || mOrder.indexOf(String(a[2])) - mOrder.indexOf(String(b[2])) || order.indexOf(String(a[1])) - order.indexOf(String(b[1])) || Number(a[3]) - Number(b[3]));
   types.sort((a, b) => String(b[0]).localeCompare(String(a[0])) || String(a[1]).localeCompare(String(b[1])) || mOrder.indexOf(String(a[3])) - mOrder.indexOf(String(b[3])) || order.indexOf(String(a[2])) - order.indexOf(String(b[2])));
-  const topHead = ["Сайт", "Срез", "Топ по метрике", "Место", "Значение", "Показы", "Переходы", "Сохранения", "Клики по пину", "Заголовок пина", "Описание", "Создан", "Возраст, дн", "Тип пина", "Шаблон", "Доска", "Статья", "Картинка", "Пин"];
+  const topHead = ["Сайт", "Срез", "Топ по метрике", "Место", "Значение", "Показы", "Переходы", "Сохранения", "Клики по пину", "Заголовок пина", "Описание", "Создан", "Возраст, дн", "Тип пина", "Шаблон", "Проверка", "Мы залили", "Прогон", "Доска", "Статья", "Картинка", "Пин"];
   const typesHead = ["Сбор", "Сайт", "Срез", "Топ по метрике", "Пинов в топе", ...[...TYPES, FOREIGN].flatMap((t) => [`${t}, шт`, `${t}, доля значения`]), ...TYPES.map((t) => `${t}: доля среди залитых`)];
   return {
     top: [[`Лучшие пины аккаунтов · сбор ${lastDay ? ddmm(lastDay) : "—"} · сайтов ${bySite.size} · наших пинов найдено ${matched} из ${total} строк`, "Фильтры — в шапке ниже: сайт, срез, метрика, тип"], topHead, ...top],
@@ -164,7 +192,7 @@ export async function topPinsTabTick(force = false): Promise<{ written: string[]
         const hash = createHash("sha1").update(JSON.stringify([b.top, b.types])).digest("hex");
         if (!force && lastHash.get(key) === hash) continue;
         const suf = t.suffix ?? "";
-        await writeTab(t.sheet, TOP_TAB + suf, b.top, { widths: [150, 110, 130, 60, 85, 85, 85, 95, 100, 330, 300, 95, 85, 120, 150, 200, 330, 200, 240], frozenCols: 1 });
+        await writeTab(t.sheet, TOP_TAB + suf, b.top, { widths: [150, 110, 130, 60, 85, 85, 85, 95, 100, 330, 300, 95, 85, 120, 170, 200, 110, 220, 200, 330, 200, 240], frozenCols: 1 });
         await writeTab(t.sheet, TYPES_TAB + suf, b.types, { widths: [90, 150, 110, 130, 90, ...Array(10).fill(95), ...Array(4).fill(120)], sharePct: [6, 8, 10, 12, 14, 15, 16, 17, 18], frozenCols: 2 });
         lastHash.set(key, hash);
         written.push(`${t.team}${suf}: сайтов ${b.sites}, строк ${b.total}, наших ${b.matched}`);

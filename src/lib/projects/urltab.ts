@@ -38,7 +38,7 @@ const TZ = process.env.SHEETS_TZ || "Europe/Kyiv";
 const HEADER = ["Сайт", "URL", "Тип", "Ключ", "Опубликована", "Возраст, дн", "Визиты 7 дн", "Пред. 7 дн", "Изменение", "Изменение, %", "День", "Тот же день нед. назад", "Пинов залито", "Последний пин", "Сезон / праздник", "Рекомендация"];
 const WIDTHS = [170, 430, 90, 260, 105, 80, 85, 85, 85, 90, 70, 100, 85, 105, 250, 250];
 const AGE_BUCKETS: Array<[string, number, number]> = [["0–7 дней", 0, 7], ["8–14", 8, 14], ["15–21", 15, 21], ["22–30", 22, 30], ["31–45", 31, 45], ["46–60", 46, 60], ["61–90", 61, 90], ["91–180", 91, 180], ["181–365", 181, 365], ["больше года", 366, 100000]];
-const SERVICE = /^\/?$|^\/(category|tag|author|page|search|feed|wp-|privacy|disclaimer|contact|about|terms|cookie|sitemap)|\/page\/\d+$|\/feed$|\/amp$/i;
+const SERVICE = /^\/?$|^\/(category|tag|author|page|search|feed|wp-|cdn-cgi|privacy|disclaimer|contact|about|terms|cookie|sitemap)|\/page\/\d+$|\/feed$|\/amp$/i;
 
 const dom = (s: string | null | undefined) => (s || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "").trim();
 const dayOf = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: TZ });
@@ -134,7 +134,7 @@ export async function buildUrlTabs(teamSlug: string, sync = true): Promise<Built
     const service = !a && !p && SERVICE.test(path);
     const season = seasonOf(`${path} ${a?.keyword ?? ""}`, today);
     const drop = p7 >= MIN_VISITS && v7 <= p7 * DROP_TO;
-    const grow = !drop && v7 >= MIN_VISITS && v7 >= p7 * GROW_TO;
+    const grow = !drop && !service && v7 >= MIN_VISITS && v7 >= p7 * GROW_TO;
     const seasonal = !!season && season.state !== "in";
     const stale = p ? days(p.last) : null;
     const work = drop && !service && !seasonal;
@@ -145,7 +145,7 @@ export async function buildUrlTabs(teamSlug: string, sync = true): Promise<Built
       cells: [site, `https://${site}${path === "/" ? "/" : `${path}/`}`, a?.type ?? "", a?.keyword ?? "", pub, age ?? "", v7, p7, v7 - p7, share(v7 - p7, p7), w?.day1 ?? 0, w?.prevDay ?? 0, p?.n ?? 0, p?.last ?? "", season?.note ?? "", rec],
       v7, p7, d1: w?.day1 ?? 0, pd: w?.prevDay ?? 0, age, drop, grow, work,
       // Владелец 10.12.2026: страницы вне сезона, которые не растут, в выгрузку не брать вовсе — «пины туда ничего не поменяют».
-      hidden: seasonal && !grow,
+      hidden: service || (seasonal && !grow),
     });
   }
   if (!all.length) return null;
