@@ -388,7 +388,9 @@ const LAYOUTS: Record<StudioLayout, Draw> = {
   overlay(ctx, a, f) {
     photo(ctx, a, 0, { x: 0, y: 0, w: W, h: H });
     const dark = mix(a.palette.fg, "#000000", lum(a.palette.fg) > 0.2 ? 0.75 : 0.3);
-    const tone: Tone = { bg: dark, ink: "#FFFFFF", accent: mix(a.palette.soft, "#FFFFFF", 0.5), onAccent: dark, soft: a.palette.soft };
+    // Кнопка на фото должна быть светлой: у тёмных палитр soft тёмный — берём белый.
+    const light = mix(a.palette.soft, "#FFFFFF", 0.5);
+    const tone: Tone = { bg: dark, ink: "#FFFFFF", accent: lum(light) > 0.6 ? light : "#FFFFFF", onAccent: dark, soft: a.palette.soft };
     const block = buildBlock(ctx, a, f, { maxW: W - M * 2, maxH: 640, tone, onPhoto: true });
     const from = H - block.h - 330;
     const g = ctx.createLinearGradient(0, from, 0, H);
