@@ -12,6 +12,8 @@ import type { StageHandler } from "./index";
  * Этап previews: (опционально) собрать кандидатов каталога и отрисовать превью
  * каждого стиля на 1, 2 и 4 фото. Рендер по одному: 2 ядра.
  */
+const PREVIEW_TITLE = { kids: "Cute Little Girl Hairstyles", women: "Chic Fall Outfit Ideas", men: "Casual Fall Outfits For Men", tattoo: "Small Tattoo Ideas", wedding: "Elegant Wedding Hairstyles" } as const;
+
 export const previews: StageHandler = async (ctx) => {
   const opts = (ctx.job.options as { harvest?: boolean; force?: boolean } | null) ?? {};
   if (opts.harvest) {
@@ -41,7 +43,7 @@ export const previews: StageHandler = async (ctx) => {
         const aud = styleAudience(spec.tags);
         if (aud === "kids" && !kidsPhotos) kidsPhotos = await testPhotos(ctx.signal, KIDS_TEST_PHOTO_URLS).catch(() => photos);
         const pool = aud === "kids" ? kidsPhotos ?? photos : photos;
-        const r = await renderPin({ recipe, photos: pool.slice(0, n), texts: { title: aud === "kids" ? "Cute Little Girl Hairstyles" : aud === "women" ? "Chic Fall Outfit Ideas" : "Cozy Fall Living Room Ideas", kicker: "Inspiration", cta: "See all ideas", domain: "example.com", number: n >= 2 ? "12" : undefined }, seed: 7 });
+        const r = await renderPin({ recipe, photos: pool.slice(0, n), texts: { title: aud ? PREVIEW_TITLE[aud] : "Cozy Fall Living Room Ideas", kicker: "Inspiration", cta: "See all ideas", domain: "example.com", number: n >= 2 ? "12" : undefined }, seed: 7 });
         const rel = previewRel(row.id.replace(/[^a-z0-9_-]/gi, "_"), count, rev);
         await writeFileAtomic(rel, await makeThumb(r.jpeg, 600));
         if (!firstRel) firstRel = rel;

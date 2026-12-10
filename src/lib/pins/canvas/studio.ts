@@ -9,7 +9,8 @@
  *
  * Раскладки на 1 фото: panel (панель сверху/снизу), overlay (текст на фото по градиенту),
  * card (карточка на фото), window (окно-арка на цветном поле), label (ярлык в рамке на фото).
- * На 4 фото: grid-label (сетка 2×2 и ярлык по центру), header-grid (шапка и сетка),
+ * band (лента на фото), matte (фото в паспарту и подпись).
+ * На 4 фото: footer-grid (сетка и панель снизу), grid-label (сетка 2×2 и ярлык по центру), header-grid (шапка и сетка),
  * hero-row (большое фото и ряд из трёх), band-middle (лента между рядами),
  * hero-side (большое слева, три справа), windows (четыре окна и заголовок между рядами).
  */
@@ -20,8 +21,8 @@ import { getHost, type Ctx2D, type HostImage } from "./host";
 import type { CanvasPalette } from "./recipe";
 
 export type StudioLayout =
-  | "panel" | "overlay" | "card" | "window" | "label"
-  | "grid-label" | "header-grid" | "hero-row" | "band-middle" | "hero-side" | "windows";
+  | "panel" | "overlay" | "card" | "window" | "label" | "band" | "matte"
+  | "grid-label" | "header-grid" | "footer-grid" | "hero-row" | "band-middle" | "hero-side" | "windows";
 
 export interface StudioSpec {
   layout: StudioLayout;
@@ -43,7 +44,9 @@ export interface StudioSpec {
   number?: "above" | "badge";
   cta?: "pill" | "outline" | "text";
   /** Украшение блока: линия с ромбом, точки-конфетти, звёздочки, фестончатый край панели. */
-  decor?: "diamond" | "dots" | "stars" | "scallop" | "frame";
+  decor?: "diamond" | "dots" | "stars" | "scallop" | "frame" | "bar" | "corners";
+  /** hero-side: большое фото справa, три слева. */
+  flip?: boolean;
   /** Форма окна фото (window / windows). */
   shape?: "arch" | "round";
   radius?: number;
@@ -193,9 +196,13 @@ function buildBlock(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>,
   const domain = o.noDomain ? "" : (a.domain || "").trim().toLocaleLowerCase();
   const num = !o.noNumber && s.number === "above" && a.ideaCount ? String(a.ideaCount) : "";
 
+  if (s.decor === "bar") {
+    // Короткая толстая черта акцентом над блоком.
+    items.push({ h: 9 * k, gap: 0, draw: (x, w, top, al) => { ctx.fillStyle = tone.accent; ctx.fillRect(al === "left" ? x : x + w / 2 - 48 * k, top, 96 * k, 9 * k); } });
+  }
   if (kicker) {
     const size = 30 * k, tr = 7.5 * k;
-    items.push({ h: size, gap: 0, draw: (x, w, top, al) => {
+    items.push({ h: size, gap: items.length ? 30 * k : 0, draw: (x, w, top, al) => {
       setFont(ctx, f.sans, 700, size); ctx.fillStyle = o.onPhoto ? "rgba(255,255,255,.92)" : tone.accent;
       const tw = drawLine(ctx, kicker, x, w, top + size * 0.86, tr, al);
       if (s.decor === "diamond" && al === "center") {
@@ -209,9 +216,12 @@ function buildBlock(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>,
   }
   if (num) {
     const size = Math.min(210, s.title.max * 1.7) * k;
-    items.push({ h: size * 0.84, gap: kicker ? 22 : 0, draw: (x, w, top, al) => {
+    // Высоту цифры берём по самому шрифту: у узких гротесков цифры выше, чем у антиквы.
+    setFont(ctx, f.title, s.title.weight, size);
+    const asc = Math.max(size * 0.7, ctx.measureText(num).actualBoundingBoxAscent || 0);
+    items.push({ h: asc, gap: items.length ? 26 * k : 0, draw: (x, w, top, al) => {
       setFont(ctx, f.title, s.title.weight, size); ctx.fillStyle = tone.accent;
-      drawLine(ctx, num, x, w, top + size * 0.74, 0, al);
+      drawLine(ctx, num, x, w, top + asc, 0, al);
     } });
   }
 
@@ -225,7 +235,7 @@ function buildBlock(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>,
   const fit = fitTitle(ctx, titleText(mainRaw, s.title.case), f.title, s.title.weight,
     { ...s.title, max: s.title.max * k, min: s.title.min * k }, o.maxW, Math.max(120, o.maxH - fixedH - scriptRoom - 40));
   const lh = fit.size * s.title.leading;
-  items.push({ h: fit.lines.length * lh - (lh - fit.size) * 0.5, gap: items.length ? (num ? 22 : 30) * k : 0, draw: (x, w, top, al) => {
+  items.push({ h: fit.lines.length * lh - (lh - fit.size) * 0.5, gap: items.length ? (num ? 34 : 30) * k : 0, draw: (x, w, top, al) => {
     ctx.fillStyle = tone.ink;
     if (o.onPhoto) { ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = fit.size * 0.25; ctx.shadowOffsetY = 2; }
     fit.lines.forEach((line, i) => { setFont(ctx, f.title, s.title.weight, fit.size); drawLine(ctx, line, x, w, top + fit.size * 0.84 + i * lh, fit.tracking, al); });
@@ -345,6 +355,13 @@ function badge(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, cx: 
 function decorPanel(ctx: Ctx2D, a: StudioArgs, panel: Box, tone: Tone, keep: Box) {
   const d = a.studio.decor;
   if (d === "dots" || d === "stars") confetti(ctx, panel, d, [tone.accent, a.palette.accent2 || tone.soft, mix(tone.accent, tone.bg, 0.5)], (a.seed || 1) + 17, keep);
+  if (d === "corners") {
+    const m = 26, len = 54; ctx.save(); ctx.strokeStyle = tone.accent; ctx.lineWidth = 4; ctx.beginPath();
+    const x0 = panel.x + m, y0 = panel.y + m, x1 = panel.x + panel.w - m, y1 = panel.y + panel.h - m;
+    ctx.moveTo(x0, y0 + len); ctx.lineTo(x0, y0); ctx.lineTo(x0 + len, y0); ctx.moveTo(x1 - len, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + len);
+    ctx.moveTo(x1, y1 - len); ctx.lineTo(x1, y1); ctx.lineTo(x1 - len, y1); ctx.moveTo(x0 + len, y1); ctx.lineTo(x0, y1); ctx.lineTo(x0, y1 - len);
+    ctx.stroke(); ctx.restore();
+  }
   if (d === "frame") { ctx.save(); ctx.strokeStyle = rgba(tone.accent, 0.7); ctx.lineWidth = 2; ctx.strokeRect(panel.x + 22, panel.y + 22, panel.w - 44, panel.h - 44); ctx.restore(); }
 }
 
@@ -419,6 +436,30 @@ const LAYOUTS: Record<StudioLayout, Draw> = {
     block.draw(box.x + pad, lw - pad * 2, box.y + pad);
     if (wantBadge(a)) badge(ctx, a, f, W - 150, 150, 92);
   },
+  band(ctx, a, f) {
+    // Фото на весь пин, сплошная лента с заголовком в нижней трети: фото видно и над, и под лентой.
+    const s = a.studio, tone = toneOf(a.palette, s.invert);
+    photo(ctx, a, 0, { x: 0, y: 0, w: W, h: H });
+    const block = buildBlock(ctx, a, f, { maxW: W - M * 2, maxH: 470, tone, noDomain: true });
+    const bh = block.h + 100, band: Box = { x: 0, y: Math.min(Math.round(H * 0.72 - bh / 2), H - 150 - bh), w: W, h: bh };
+    ctx.fillStyle = tone.bg; ctx.fillRect(band.x, band.y, band.w, band.h);
+    if (s.decor === "frame") { ctx.fillStyle = rgba(tone.accent, 0.8); ctx.fillRect(0, band.y + 12, W, 2); ctx.fillRect(0, band.y + bh - 14, W, 2); }
+    else decorPanel(ctx, a, band, tone, { x: M, y: band.y + 50, w: W - M * 2, h: block.h });
+    block.draw(M, W - M * 2, band.y + 50);
+    if (wantBadge(a)) badge(ctx, a, f, W - 140, band.y - 4, 86);
+  },
+  matte(ctx, a, f) {
+    // Фото в паспарту на цветном поле, подпись снизу — как карточка из журнала.
+    const s = a.studio, tone = toneOf(a.palette, s.invert), m = 56;
+    ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
+    const block = buildBlock(ctx, a, f, { maxW: W - M * 2, maxH: 470, tone });
+    const ph = H - m - block.h - 64 - 62, box: Box = { x: m, y: m, w: W - m * 2, h: ph };
+    photo(ctx, a, 0, box, s.radius ? "round" : "rect", s.radius ?? 0);
+    const by = box.y + ph + 64;
+    decorPanel(ctx, a, { x: 0, y: box.y + ph, w: W, h: H - box.y - ph }, tone, { x: M, y: by, w: W - M * 2, h: block.h });
+    block.draw(M, W - M * 2, by);
+    if (wantBadge(a)) badge(ctx, a, f, box.x + box.w - 110, box.y + ph - 6, 88);
+  },
 
   "grid-label"(ctx, a, f) {
     const s = a.studio, tone = toneOf(a.palette, s.invert), g = s.gutter ?? 10, r = s.radius ?? 0;
@@ -444,6 +485,18 @@ const LAYOUTS: Record<StudioLayout, Draw> = {
     const cw = (W - side * 2 - g) / 2, chh = (H - gy - bottom - g) / 2;
     [[side, gy], [side + cw + g, gy], [side, gy + chh + g], [side + cw + g, gy + chh + g]].forEach(([x, y], i) => photo(ctx, a, i, { x, y, w: cw, h: chh }, r ? "round" : "rect", r));
     if (wantBadge(a)) badge(ctx, a, f, W / 2, gy + chh + g / 2, 84);
+  },
+  "footer-grid"(ctx, a, f) {
+    const s = a.studio, tone = toneOf(a.palette, s.invert), g = s.gutter ?? 12, r = s.radius ?? 0;
+    ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
+    const block = buildBlock(ctx, a, f, { maxW: W - M * 2, maxH: 470, tone });
+    const ph = clamp(block.h + 110, 320, 570), side = g === 0 ? 0 : 40, areaH = H - ph - side;
+    const cw = (W - side * 2 - g) / 2, chh = (areaH - g) / 2;
+    [[side, side], [side + cw + g, side], [side, side + chh + g], [side + cw + g, side + chh + g]].forEach(([x, y], i) => photo(ctx, a, i, { x, y, w: cw, h: chh }, r ? "round" : "rect", r));
+    const panel: Box = { x: 0, y: H - ph, w: W, h: ph }, by = panel.y + (ph - block.h) / 2;
+    decorPanel(ctx, a, panel, tone, { x: M, y: by, w: W - M * 2, h: block.h });
+    block.draw(M, W - M * 2, by);
+    if (wantBadge(a)) badge(ctx, a, f, W / 2, side + chh + g / 2, 84);
   },
   "hero-row"(ctx, a, f) {
     const s = a.studio, tone = toneOf(a.palette, s.invert), g = s.gutter ?? 10;
@@ -478,15 +531,15 @@ const LAYOUTS: Record<StudioLayout, Draw> = {
     ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
     const block = buildBlock(ctx, a, f, { maxW: W - M * 2, maxH: 480, tone });
     const ph = clamp(block.h + 110, 330, 580), areaH = H - ph, heroW = 624, sw = W - heroW - g, shh = (areaH - g * 2) / 3;
-    photo(ctx, a, 0, { x: 0, y: 0, w: heroW, h: areaH });
-    for (let i = 0; i < 3; i++) photo(ctx, a, i + 1, { x: heroW + g, y: i * (shh + g), w: sw, h: shh });
+    photo(ctx, a, 0, { x: s.flip ? sw + g : 0, y: 0, w: heroW, h: areaH });
+    for (let i = 0; i < 3; i++) photo(ctx, a, i + 1, { x: s.flip ? 0 : heroW + g, y: i * (shh + g), w: sw, h: shh });
     const panel: Box = { x: 0, y: areaH, w: W, h: ph };
     ctx.fillStyle = tone.bg; ctx.fillRect(panel.x, panel.y, panel.w, panel.h);
     if (s.decor === "scallop") scallop(ctx, panel.y, tone.bg, false);
     const by = panel.y + (ph - block.h) / 2;
     decorPanel(ctx, a, panel, tone, { x: M, y: by, w: W - M * 2, h: block.h });
     block.draw(M, W - M * 2, by);
-    if (wantBadge(a)) badge(ctx, a, f, heroW + g / 2, panel.y - 10, 84);
+    if (wantBadge(a)) badge(ctx, a, f, s.flip ? sw + g / 2 : heroW + g / 2, panel.y - 10, 84);
   },
   windows(ctx, a, f) {
     const s = a.studio, tone = toneOf(a.palette, s.invert), shape = s.shape ?? "arch", r = s.radius ?? 60;
@@ -508,7 +561,7 @@ const LAYOUTS: Record<StudioLayout, Draw> = {
 
 export const STUDIO_LAYOUTS = Object.keys(LAYOUTS) as StudioLayout[];
 /** Сколько фото нужно раскладке. */
-export const studioPhotoCount = (layout: StudioLayout): 1 | 4 => (["panel", "overlay", "card", "window", "label"].includes(layout) ? 1 : 4);
+export const studioPhotoCount = (layout: StudioLayout): 1 | 4 => (["panel", "overlay", "card", "window", "label", "band", "matte"].includes(layout) ? 1 : 4);
 
 export async function renderStudioPin(a: StudioArgs): Promise<{ jpeg: Buffer; issues: string[] }> {
   if (!a.photos.length) throw new Error("Нет фото для рендера");
