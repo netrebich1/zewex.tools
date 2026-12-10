@@ -401,6 +401,15 @@ if (pinterest) {
     create: { sectionId: pinterest.id, slug: "uploader", name: "Заливка в Pinterest", description: "Автозаливка файлов выгрузки пинов в Pinterest через Dolphin Anty: сайт ↔ профиль, запуск кнопкой и по расписанию, статусы и отметки в «Проектах»", url: "/pinterest/uploader", status: "ACTIVE", order: 6 },
   });
 }
+// ───────────────────────────── Аналитика Pinterest (шаблоны пинов, URL) ─────────────────────────────
+// Слоты ключей не нужны: считает по собранным агентом топ-50 пинов аккаунтов (PrjTopPin) и нашим пинам.
+if (pinterest) {
+  await prisma.project.upsert({
+    where: { slug: "pin-analytics" },
+    update: {},
+    create: { sectionId: pinterest.id, slug: "pin-analytics", name: "Аналитика Pinterest", description: "Шаблоны пинов: какие попадают в топ-50 аккаунтов и сколько приносят переходов, в целом и по каждому сайту. URL: что выросло и что упало", url: "/pinterest/analytics", status: "ACTIVE", order: 7 },
+  });
+}
 // ───────────────────────────── Новости (Google Discover / Google News, раздел Discovery) ─────────────────────────────
 // Слоты: классификация пачками (CHAT) и эмбеддинги заголовков (EMBEDDING), оба через OpenRouter.
 // Правила команды WexOra (инструмент для неё) создаются, только если их ещё нет. Стартовый проект beautydaily.com.ua

@@ -3030,6 +3030,14 @@ model PrjTopPin {
   pinClicks      Int?
   outboundClicks Int?
   saves          Int?
+  /// Связка с нашим пином (matchTopPins): null — ещё не сверяли; exact — дата совпала; repin — наш пин пересохранён другим;
+  /// none — заголовок наш, пин не подтверждён; no — у нас такого заголовка нет.
+  ourCheck       String?   @db.VarChar(8)
+  ourEngine      String?   @db.VarChar(16)
+  ourStyle       String?   @db.VarChar(120)
+  ourLink        String?   @db.VarChar(700)
+  ourBoard       String?   @db.VarChar(191)
+  ourAt          DateTime?
 
   @@index([teamId, day])
   @@index([pinSiteId, day, variant, metric])

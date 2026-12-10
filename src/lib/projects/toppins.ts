@@ -127,6 +127,33 @@ function checkOf(o: Ours, pinAt: number | null): Check {
 const CHECK_TEXT: Record<Check, string> = { exact: "дата совпала", repin: "наш пин пересохранён другим", none: "заголовок наш, пин не подтверждён" };
 const rank = (c: Check) => (c === "exact" ? 0 : c === "repin" ? 1 : 2);
 
+/**
+ * Сверка собранных топ-пинов с нашими пинами → поля PrjTopPin.our* (для страницы «Аналитика»). Берёт только ещё не сверенные строки
+ * (ourCheck = null); `all` — пересверить всё. Возвращает число обновлённых строк.
+ */
+export async function matchTopPins(all = false): Promise<number> {
+  if (all) await prisma.prjTopPin.updateMany({ where: { ourCheck: { not: null } }, data: { ourCheck: null } });
+  const sites = await prisma.prjTopPin.groupBy({ by: ["pinSiteId"], where: { ourCheck: null } });
+  let n = 0;
+  for (const s of sites) {
+    const rows = await prisma.prjTopPin.findMany({ where: { pinSiteId: s.pinSiteId, ourCheck: null }, select: { pinId: true, title: true, pinCreatedAt: true }, distinct: ["pinId"] });
+    const ours = await ourPins(s.pinSiteId, rows.map((r) => r.title));
+    const groups = new Map<string, { data: { ourCheck: string; ourEngine: string | null; ourStyle: string | null; ourLink: string | null; ourBoard: string | null; ourAt: Date | null }; ids: string[] }>();
+    for (const r of rows) {
+      const c = ours.get(norm(r.title)), t = r.pinCreatedAt?.getTime() ?? null;
+      const f = c?.length ? c.map((o) => ({ o, check: checkOf(o, t) })).sort((a, b) => rank(a.check) - rank(b.check))[0] : null;
+      const at = f ? f.o.sched ?? f.o.uploaded : null;
+      const data = f
+        ? { ourCheck: f.check as string, ourEngine: f.o.engine, ourStyle: (f.o.styleId || f.o.pinType || "").slice(0, 120), ourLink: f.o.targetLink.slice(0, 700), ourBoard: f.o.boardName.slice(0, 191), ourAt: at ? new Date(at) : null }
+        : { ourCheck: "no", ourEngine: null, ourStyle: null, ourLink: null, ourBoard: null, ourAt: null };
+      const k = JSON.stringify(data);
+      (groups.get(k) ?? groups.set(k, { data, ids: [] }).get(k)!).ids.push(r.pinId);
+    }
+    for (const g of groups.values()) for (let i = 0; i < g.ids.length; i += 500) n += (await prisma.prjTopPin.updateMany({ where: { pinSiteId: s.pinSiteId, ourCheck: null, pinId: { in: g.ids.slice(i, i + 500) } }, data: g.data })).count;
+  }
+  return n;
+}
+
 type Built = { top: Cell[][]; types: Cell[][]; sites: number; matched: number; total: number };
 
 /** Строки обеих вкладок для команды; null — сборов ещё нет. */
@@ -189,6 +216,7 @@ const lastHash = new Map<string, string>();
 let running = false;
 
 export async function topPinsTabTick(force = false): Promise<{ written: string[]; errors: string[] }> {
+  await matchTopPins().catch((e) => console.error("[toppins] сверка", e));
   if (running) return { written: [], errors: [] };
   running = true;
   const written: string[] = [], errors: string[] = [];

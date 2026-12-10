@@ -4,7 +4,7 @@
  * `… reparse` — заново разобрать сырьё UplCapture с метками «…:top» (после правки разбора).
  */
 import { prisma } from "@/lib/db";
-import { buildTopTabs, saveTopPins, topPinsTabTick } from "@/lib/projects/toppins";
+import { buildTopTabs, matchTopPins, saveTopPins, topPinsTabTick } from "@/lib/projects/toppins";
 
 (async () => {
   if (process.argv[2] === "reparse") {
@@ -12,6 +12,7 @@ import { buildTopTabs, saveTopPins, topPinsTabTick } from "@/lib/projects/toppin
     for (const c of caps) console.log(c.pinSiteId.slice(0, 8), c.label, await saveTopPins(c.pinSiteId, c.label, c.body));
     return;
   }
+  if (process.argv[2] === "match") { console.log("сверено строк:", await matchTopPins(process.argv[3] === "all")); return; }
   if (process.argv[2] === "dry") {
     const b = await buildTopTabs(process.argv[3] || "zewex");
     if (!b) { console.log("нет данных"); return; }
