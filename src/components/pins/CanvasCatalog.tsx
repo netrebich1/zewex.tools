@@ -5,15 +5,19 @@ import { SubmitButton } from "@/components/ui/SubmitButton";
 import { Card, Field } from "@/components/ui";
 import { buildCanvasCatalog, decideCanvasStyle, saveCanvasSet, toggleStyleHidden } from "@/actions/pins";
 
-export type CatalogRow = { id: string; name: string; tags: string[]; counts: number[]; previewUrl: string | null; status: "pending" | "approved" | "rejected"; hidden: boolean; sourceCount: number };
+export type CatalogRow = { id: string; name: string; tags: string[]; counts: number[]; previewUrl: string | null; status: "pending" | "approved" | "rejected"; hidden: boolean; sourceCount: number; aud?: string };
 type SetRow = { id: string; name: string; styleIds: string[] };
 
 /**
  * Каталог Canvas-стилей: отбор кандидатов по превью (A — принять, R — отклонить, ← → листать),
  * утверждённые стили, наборы сайта и скрытие стиля для сайта.
  */
-export function CanvasCatalog({ siteId, teamId, rows, sets, jobLabel, canDecide }: { siteId: string; teamId: string; rows: CatalogRow[]; sets: SetRow[]; jobLabel: string | null; canDecide: boolean }) {
-  const [view, setView] = useState<"pending" | "approved" | "rejected">(rows.some((r) => r.status === "pending") ? "pending" : "approved");
+export function CanvasCatalog({ siteId, teamId, rows: allRows, sets, jobLabel, canDecide, niches }: { siteId: string; teamId: string; rows: CatalogRow[]; sets: SetRow[]; jobLabel: string | null; canDecide: boolean; niches?: Array<{ key: string; label: string }> }) {
+  // Вкладка «Canvas New»: фильтр по нише (тег aud:*) и по числу фото.
+  const [niche, setNiche] = useState("");
+  const [photoN, setPhotoN] = useState(0);
+  const rows = useMemo(() => allRows.filter((r) => (!niche || r.aud === niche) && (!photoN || r.counts.includes(photoN))), [allRows, niche, photoN]);
+  const [view, setView] = useState<"pending" | "approved" | "rejected">(allRows.some((r) => r.status === "pending") ? "pending" : "approved");
   const [cursor, setCursor] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editSet, setEditSet] = useState("");
@@ -49,12 +53,25 @@ export function CanvasCatalog({ siteId, teamId, rows, sets, jobLabel, canDecide 
 
   return (
     <div className="space-y-4">
-      <Card title="Каталог Canvas-стилей" description="Кандидаты собираются из старых шаблонов: один спокойный вариант на стиль. Утверждённые стили используются в прогонах." actions={canDecide ? (
+      <Card title={niches ? "Canvas New" : "Каталог Canvas-стилей"} description={niches ? "Новые шаблоны на 1 и 4 фото по нишам. Система сама ставит странице шаблоны её ниши: женские, детские, мужские, тату, свадьба, декор. Утверждённые используются в прогонах на всех сайтах, кроме тех, где шаблон скрыт." : "Кандидаты собираются из старых шаблонов: один спокойный вариант на стиль. Утверждённые стили используются в прогонах."} actions={canDecide ? (
         <ActionForm action={buildCanvasCatalog} className="inline" hidden={{ teamId }}>
-          <SubmitButton className="btn-ghost btn-sm" pendingText="Запускаю…">{rows.length ? "Обновить превью" : "Собрать каталог"}</SubmitButton>
+          <SubmitButton className="btn-ghost btn-sm" pendingText="Запускаю…">{allRows.length ? "Обновить превью" : "Собрать каталог"}</SubmitButton>
         </ActionForm>
       ) : undefined}>
         {jobLabel && <p className="help mb-3">Идёт сборка: {jobLabel}</p>}
+        {niches && (
+          <div className="flex flex-wrap items-center gap-1.5 mb-3">
+            {[{ key: "", label: "Все ниши" }, ...niches].map((n) => (
+              <button key={n.key} type="button" className={`badge px-3 py-1 max-sm:!py-1.5 max-sm:min-h-8 ${niche === n.key ? "bg-ink text-bg" : "bg-ink/5 hover:bg-ink/10"}`} onClick={() => { setNiche(n.key); setCursor(0); }}>
+                {n.label} · {allRows.filter((r) => !n.key || r.aud === n.key).length}
+              </button>
+            ))}
+            <span className="mx-1 text-muted">|</span>
+            {[[0, "Любое число фото"], [1, "1 фото"], [4, "4 фото"]].map(([n, l]) => (
+              <button key={n} type="button" className={`badge px-3 py-1 max-sm:!py-1.5 max-sm:min-h-8 ${photoN === n ? "bg-ink text-bg" : "bg-ink/5 hover:bg-ink/10"}`} onClick={() => { setPhotoN(n as number); setCursor(0); }}>{l}</button>
+            ))}
+          </div>
+        )}
         <div className="flex flex-wrap gap-1.5 mb-3">
           {(["pending", "approved", "rejected"] as const).map((v) => (
             <button key={v} type="button" className={`tab ${view === v ? "active" : ""}`} onClick={() => { setView(v); setCursor(0); }}>
@@ -65,7 +82,7 @@ export function CanvasCatalog({ siteId, teamId, rows, sets, jobLabel, canDecide 
         </div>
 
         {list.length === 0 ? (
-          <p className="help">{rows.length === 0 ? "Каталог ещё не собран. Нажмите «Собрать каталог»: кандидаты и превью появятся через несколько минут." : "Пусто."}</p>
+          <p className="help">{allRows.length === 0 ? "Каталог ещё не собран. Нажмите «Собрать каталог»: кандидаты и превью появятся через несколько минут." : "Пусто."}</p>
         ) : (
           <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
             {list.map((r, i) => {

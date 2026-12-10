@@ -12,6 +12,7 @@ import { publicUrl } from "@/lib/pins/storage";
 import { AiStylePicker } from "@/components/pins/AiStylePicker";
 import { CanvasCatalog } from "@/components/pins/CanvasCatalog";
 import { CATALOG_LIB } from "@/lib/pins/canvas/catalog";
+import { CANVAS_NEW_TAG, styleAudience } from "@/lib/pins/canvas/studioStyles";
 import { StylesSiteSwitch } from "@/components/pins/StylesSiteSwitch";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +24,7 @@ export default async function StylesPage({ searchParams }: { searchParams: Promi
   const sites = await prisma.pinSite.findMany({ where: { ...(await pinSiteWhere(me)), isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true, teamId: true, niche: true } });
   const siteId = sp(p, "site") ?? sites[0]?.id ?? "";
   const site = sites.find((s) => s.id === siteId) ?? sites[0];
-  const tabs = [["ai", "ИИ-стили и наборы"], ["canvas", "Canvas-стили"], ["pinora", "Pinora"]];
+  const tabs = [["ai", "ИИ-стили и наборы"], ["canvas", "Canvas-стили"], ["canvasnew", "Canvas New"], ["pinora", "Pinora"]];
   const qs = (t: string) => `/pinterest/pins/styles?tab=${t}&site=${site?.id ?? ""}`;
 
   return (
@@ -34,7 +35,7 @@ export default async function StylesPage({ searchParams }: { searchParams: Promi
         {site && <StylesSiteSwitch tab={tab} siteId={site.id} sites={sites.map((s) => ({ id: s.id, name: s.name }))} />}
       </div>
       {/* key={site.id}: при смене сайта галерея и выбор создаются заново, без остатков от прошлого сайта */}
-      {!site ? <Empty title="Сайтов нет" /> : tab === "ai" ? <AiTab key={site.id} siteId={site.id} siteName={site.name} teamId={site.teamId} edit={sp(p, "edit")} /> : tab === "canvas" ? <CanvasTab key={site.id} siteId={site.id} teamId={site.teamId} canDecide={canManageTeam(me, site.teamId)} /> : <PinoraTab />}
+      {!site ? <Empty title="Сайтов нет" /> : tab === "ai" ? <AiTab key={site.id} siteId={site.id} siteName={site.name} teamId={site.teamId} edit={sp(p, "edit")} /> : tab === "canvas" || tab === "canvasnew" ? <CanvasTab key={`${site.id}:${tab}`} pack={tab === "canvasnew" ? "new" : "old"} siteId={site.id} teamId={site.teamId} canDecide={canManageTeam(me, site.teamId)} /> : <PinoraTab />}
     </>
   );
 }
@@ -88,7 +89,10 @@ async function AiTab({ siteId, siteName, teamId, edit }: { siteId: string; siteN
   );
 }
 
-async function CanvasTab({ siteId, teamId, canDecide }: { siteId: string; teamId: string; canDecide: boolean }) {
+/** Ниши вкладки «Canvas New»: по тегу aud:* стиля (см. studioStyles.ts). */
+const NEW_NICHES = [{ key: "women", label: "Женские" }, { key: "kids", label: "Детские" }, { key: "men", label: "Мужские" }, { key: "tattoo", label: "Тату" }, { key: "wedding", label: "Свадьба" }, { key: "interior", label: "Декор" }];
+
+async function CanvasTab({ siteId, teamId, canDecide, pack }: { siteId: string; teamId: string; canDecide: boolean; pack: "old" | "new" }) {
   const [rows, hidden, sets, job] = await Promise.all([
     prisma.pinCanvasStyle.findMany({ where: { libraryId: CATALOG_LIB }, orderBy: [{ isApproved: "desc" }, { sortOrder: "asc" }] }),
     prisma.pinStyleExclusion.findMany({ where: { siteId, topic: "", kind: "canvas" }, select: { styleId: true } }),
@@ -96,15 +100,17 @@ async function CanvasTab({ siteId, teamId, canDecide }: { siteId: string; teamId
     prisma.pinJob.findFirst({ where: { teamId, stage: "previews", status: { in: ["PENDING", "RUNNING"] } }, orderBy: { createdAt: "desc" } }),
   ]);
   const hiddenSet = new Set(hidden.map((h) => h.styleId));
-  const catalog = rows.map((r) => {
+  // «Canvas New» — пачка с тегом canvas-new; остальные стили каталога остаются во вкладке «Canvas-стили».
+  const catalog = rows.filter((r) => ((r.data as { tags?: string[] }).tags ?? []).includes(CANVAS_NEW_TAG) === (pack === "new")).map((r) => {
     const spec = r.data as { tags?: string[]; counts?: number[]; sourceIds?: string[] };
     return {
+      aud: styleAudience(spec.tags) ?? "",
       id: r.id, name: r.name, tags: spec.tags ?? [], counts: spec.counts ?? [], previewUrl: r.previewPath ? publicUrl(r.previewPath) : null,
       status: (r.isApproved ? "approved" : r.isActive ? "pending" : "rejected") as "pending" | "approved" | "rejected",
       hidden: hiddenSet.has(r.id), sourceCount: spec.sourceIds?.length ?? 0,
     };
   });
-  return <CanvasCatalog siteId={siteId} teamId={teamId} rows={catalog} sets={sets.map((s) => ({ id: s.id, name: s.name, styleIds: s.styleIds as string[] }))} jobLabel={job ? `${job.label || job.stage} ${job.done}/${job.total}` : null} canDecide={canDecide} />;
+  return <CanvasCatalog siteId={siteId} teamId={teamId} rows={catalog} sets={sets.map((s) => ({ id: s.id, name: s.name, styleIds: s.styleIds as string[] }))} jobLabel={job ? `${job.label || job.stage} ${job.done}/${job.total}` : null} canDecide={canDecide} niches={pack === "new" ? NEW_NICHES : undefined} />;
 }
 
 function PinoraTab() {
