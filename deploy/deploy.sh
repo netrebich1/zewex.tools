@@ -19,14 +19,15 @@ if [ -n "$CRLF" ]; then
 fi
 # Two deploys at once break node_modules and .next (2026-10-22, 2026-10-24: a parallel npm ci under another build ended in a dead portal).
 # So the whole server part (upload, rsync, install, build, restart) runs in ONE ssh session under one server-side lock,
-# shared with /root/zewex-rebuild.sh: a second deploy waits for the first one, or gives up with exit 2 after 15 min.
+# shared with /root/zewex-rebuild.sh: a second deploy waits for the first one, or gives up with exit 2 after 45 min
+# (a deploy with a fresh database dump takes 20-25 min, and several chats deploy on the same day).
 # The script goes as a bash -c argument because stdin carries the tar stream.
 REMOTE_SCRIPT=$(cat <<REMOTE
 set -euo pipefail
 exec 9>$LOCK
 if ! flock -n 9; then
-  echo "[\$(date +%T)] Идёт другой деплой: жду окончания другого деплоя… (до 15 мин)"
-  flock -w 900 9 || { echo "Другой деплой не закончился за 15 мин, выхожу."; exit 2; }
+  echo "[\$(date +%T)] Идёт другой деплой: жду окончания другого деплоя… (до 45 мин)"
+  flock -w 2700 9 || { echo "Другой деплой не закончился за 45 мин, выхожу."; exit 2; }
   echo "[\$(date +%T)] Другой деплой закончился, продолжаю."
 fi
 # A deploy from an older deploy.sh (no lock) may still be running: wait for it too. bash -c lines are skipped: they hold this script's own text.

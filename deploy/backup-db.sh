@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Dump the zewex_tools database to /var/backups/zewex-tools: daily dumps kept 7 days, predeploy dumps 48 hours.
+# Dump the zewex_tools database to /var/backups/zewex-tools: daily dumps kept 7 days, predeploy dumps — only the newest 3.
+# (2026-12-10: 13 predeploy dumps of 6.7 GB each, kept for 48 hours, filled the disk to 99% in two days of frequent deploys.)
 # Installed on the server by deploy/deploy.sh; also run before every schema push.
 # Runs as root: uses MariaDB unix-socket auth, falls back to the app credentials from .env.
 # Usage: backup-db.sh [label]
@@ -7,9 +8,8 @@ set -euo pipefail
 APP=/var/www/zewex_tools_usr/data/app
 DEST=/var/backups/zewex-tools
 KEEP_DAYS=7
-PREDEPLOY_HOURS=48
-PREDEPLOY_MIN=3
-PREDEPLOY_GAP_MIN=20
+PREDEPLOY_KEEP=3
+PREDEPLOY_GAP_MIN=60
 LABEL=${1:-daily}
 
 # Several deploys in a row: one fresh predeploy dump covers them all.
@@ -31,16 +31,18 @@ chmod 700 "$DEST"
 OUT="$DEST/${DB_NAME}-$(date +%Y%m%d-%H%M%S)-${LABEL}.sql.gz"
 OPTS=(--single-transaction --quick --routines --triggers)
 if "$CLIENT" -e "select 1" >/dev/null 2>&1; then
-  "$DUMP" "${OPTS[@]}" "$DB_NAME" | gzip -6 > "$OUT"
+  "$DUMP" "${OPTS[@]}" "$DB_NAME" | gzip -6 > "$OUT.part"
 else
-  MYSQL_PWD="$DB_PASS" "$DUMP" "${OPTS[@]}" --protocol=tcp -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" "$DB_NAME" | gzip -6 > "$OUT"
+  MYSQL_PWD="$DB_PASS" "$DUMP" "${OPTS[@]}" --protocol=tcp -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" "$DB_NAME" | gzip -6 > "$OUT.part"
 fi
-chmod 600 "$OUT"
+chmod 600 "$OUT.part"
+# The dump is written under a .part name and renamed when complete: a half-written file never counts as a backup
+# and is never caught by a cleanup of *.sql.gz. Leftovers of dumps that died are removed after 3 hours.
+mv "$OUT.part" "$OUT"
+find "$DEST" -name '*.sql.gz.part' -mmin +180 -delete
 # A dump of a real database is never tiny; refuse to count an empty file as a backup.
 [ "$(stat -c %s "$OUT")" -gt 200 ] || { echo "backup looks empty: $OUT" >&2; exit 1; }
-# Retention: daily dumps for KEEP_DAYS days; predeploy dumps for PREDEPLOY_HOURS, but never fewer than the newest PREDEPLOY_MIN.
+# Retention: daily dumps for KEEP_DAYS days; predeploy dumps — the newest PREDEPLOY_KEEP, whatever their age.
 find "$DEST" -name "${DB_NAME}-*-daily.sql.gz" -mtime +$((KEEP_DAYS - 1)) -delete
-ls -1t "$DEST"/"${DB_NAME}"-*-predeploy.sql.gz 2>/dev/null | tail -n +$((PREDEPLOY_MIN + 1)) | while read -r f; do
-  if [ -n "$(find "$f" -mmin +$((PREDEPLOY_HOURS * 60)))" ]; then rm -f "$f"; fi
-done
+ls -1t "$DEST"/"${DB_NAME}"-*-predeploy.sql.gz 2>/dev/null | tail -n +$((PREDEPLOY_KEEP + 1)) | while read -r f; do rm -f "$f"; done
 echo "backup: $OUT ($(du -h "$OUT" | cut -f1))"
