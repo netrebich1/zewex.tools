@@ -75,12 +75,14 @@ export async function buildUrlTabs(teamSlug: string): Promise<Built | null> {
       const drop = w.prev7 >= DROP_MIN && w.visits7 <= w.prev7 * DROP_TO;
       const grow = !drop && w.visits7 >= DROP_MIN && w.visits7 >= w.prev7 * GROW_TO;
       const stale = p ? days(p.last) : null;
-      const rec = drop ? `обновить пины${p ? (stale != null && stale >= 14 ? ` · последний ${stale} дн назад` : "") : " · наших пинов нет"}` : grow ? "растёт" : "";
-      if (drop) refresh++;
+      // Главная, рубрики, страницы списков — не статьи: пины на них не льём, рекомендацию «обновить пины» не даём.
+      const service = !a && !p && (path === "/" || /^\/(category|tag|page|author)(\/|$)/.test(path) || /\/page\/\d+$/.test(path));
+      const rec = drop ? (service ? "упал · не статья" : `обновить пины${p ? (stale != null && stale >= 14 ? ` · последний ${stale} дн назад` : "") : " · наших пинов нет"}`) : grow ? "растёт" : "";
+      if (drop && !service) refresh++;
       sv += w.visits7; sp += w.prev7; sd += w.day1; spd += w.prevDay;
       rows.push({
         cells: [site, `https://${site}${path === "/" ? "/" : `${path}/`}`, a?.type ?? "", a?.keyword ?? "", a?.at ?? "", a ? days(a.at) : "", w.visits7, w.prev7, w.visits7 - w.prev7, w.prev7 ? Math.round(((w.visits7 - w.prev7) / w.prev7) * 1000) / 1000 : "", w.day1, w.prevDay, p?.n ?? 0, p?.last ?? "", rec],
-        rank: drop ? 0 : 1, lost: w.prev7 - w.visits7, v7: w.visits7,
+        rank: drop && !service ? 0 : 1, lost: w.prev7 - w.visits7, v7: w.visits7,
       });
     }
   }
