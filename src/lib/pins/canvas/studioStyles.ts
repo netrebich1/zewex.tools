@@ -491,3 +491,12 @@ export function stylesForAudience<T extends { spec: { tags?: string[] } }>(style
   const list = [...common, ...own];
   return list.length ? list : styles;
 }
+
+/**
+ * Наборы пачки «3» (название дал владелец 10.12.2026): по одному Canvas-набору на нишу у каждого сайта.
+ * Набор в рецепт не включается: без наборов сайт берёт все утверждённые стили и сам делит их по нишам страниц.
+ */
+export const STUDIO_SET_NAMES: Record<StyleAudience, string> = { women: "Женские 3", kids: "Детские 3", men: "Мужские 3", tattoo: "Тату 3", wedding: "Свадьба 3", interior: "Декор 3" };
+export function studioSets(): Array<{ name: string; styleIds: string[] }> {
+  return STYLE_AUDIENCES.map((a) => ({ name: STUDIO_SET_NAMES[a], styleIds: STUDIO_STYLES.filter((c) => styleAudience(c.spec.tags) === a).map((c) => c.id) }));
+}

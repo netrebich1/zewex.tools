@@ -12,7 +12,8 @@ import type { ModerationMode } from "@/lib/pins/types";
 import { parseBoardLine } from "@/lib/pins/boards";
 import { ARTICLE_KINDS, ARTICLE_KIND_LABELS, type ArticleInfo, type ArticleKind } from "@/lib/pins/articleKind";
 import { Prisma } from "@prisma/client";
-import { listAiStyles, KIDS_AI_CATEGORY, MEN_AI_CATEGORY } from "@/lib/pins/prompts/aiStyles";
+import { listAiStyles, KIDS_AI_CATEGORY, MEN_AI_CATEGORY, TATTOO_AI_CATEGORY, WEDDING_AI_CATEGORY } from "@/lib/pins/prompts/aiStyles";
+import { studioSets } from "@/lib/pins/canvas/studioStyles";
 
 export type FormState = { error?: string; ok?: string };
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -202,10 +203,12 @@ export async function enablePinsForSite(_p: FormState, f: FormData): Promise<For
     const recipe = mergeRecipe({ publishing: { wpConnectionId: accessId, linkDomain: access.linkDomain ?? "", photoLinkPercent: 40 } });
     const site = await prisma.pinSite.create({ data: { teamId: access.teamId, name: access.name, slug, recipe, wpConnectionId: accessId, createdById: me.id } });
     // шаблоны «Мужские» и «Детские» есть у каждого сайта (в рецепт не включается — выбирается в прогоне под мужские статьи)
-    for (const [name, category] of [["Мужские", MEN_AI_CATEGORY], ["Детские", KIDS_AI_CATEGORY]] as const) {
+    for (const [name, category] of [["Мужские", MEN_AI_CATEGORY], ["Детские", KIDS_AI_CATEGORY], ["Тату 3", TATTOO_AI_CATEGORY], ["Свадьба 3", WEDDING_AI_CATEGORY]] as const) {
       const ids = listAiStyles(category).map((s) => s.id);
       if (ids.length) await prisma.pinSet.create({ data: { siteId: site.id, name, topic: "", setKind: "ai", styleIds: ids, pinCount: ids.length } });
     }
+    // Canvas-наборы пачки «3» по нишам («Женские 3», «Детские 3»…): тоже у каждого сайта, в рецепт не включаются.
+    for (const set of studioSets()) await prisma.pinSet.create({ data: { siteId: site.id, name: set.name, topic: "", setKind: "canvas", styleIds: set.styleIds, pinCount: set.styleIds.length } });
   } catch (e) { return fail(e); }
   revalidatePath(`/sites/${accessId}`);
   revalidatePath("/sites");
