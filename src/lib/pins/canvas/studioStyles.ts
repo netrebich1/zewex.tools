@@ -16,9 +16,9 @@ import type { StyleSpec } from "./styleSpec";
 export const AUDIENCE_TAG_PREFIX = "aud:";
 /** Метка пачки «Новый Canvas» — по ней стили пачки отличаются от старых общих. */
 export const CANVAS_NEW_TAG = "canvas-new";
-export const STYLE_AUDIENCES = ["women", "kids", "men", "tattoo", "wedding"] as const;
+export const STYLE_AUDIENCES = ["women", "kids", "men", "tattoo", "wedding", "interior"] as const;
 export type StyleAudience = (typeof STYLE_AUDIENCES)[number];
-const AUD_NAME: Record<StyleAudience, string> = { women: "Женские", kids: "Детские", men: "Мужские", tattoo: "Тату", wedding: "Свадьба" };
+const AUD_NAME: Record<StyleAudience, string> = { women: "Женские", kids: "Детские", men: "Мужские", tattoo: "Тату", wedding: "Свадьба", interior: "Интерьер" };
 
 const P = (id: string, name: string, bg: string, fg: string, accent: string, soft: string, onAccent: string, accent2?: string): CanvasPalette =>
   ({ id, name, bg, fg, accent, soft, onAccent, ...(accent2 ? { accent2 } : {}) });
@@ -227,6 +227,40 @@ const WP2 = {
   sandolive: P("st-w-sand-olive", "Sand + olive", "#EFE9DC", "#2E3022", "#6B6F3A", "#E0D8C4", "#FFFFFF"),
   aubergine: P("st-w-aubergine", "Aubergine", "#3A2340", "#F4ECF5", "#CDA7D8", "#48304F", "#3A2340"),
 };
+/** Сочные женские: насыщенный фон с белым текстом и светлый фон с ярким акцентом. Идут вперемешку со спокойными. */
+const WP3 = {
+  fuchsia: P("st-w-fuchsia", "Fuchsia", "#D81B60", "#FFFFFF", "#FFE1EC", "#E03A76", "#7A0F36"),
+  cobalt: P("st-w-cobalt", "Cobalt + sun", "#1F4FD8", "#FFFFFF", "#FFD84D", "#3562E0", "#12307F"),
+  orange: P("st-w-orange", "Burnt orange", "#C84B00", "#FFFFFF", "#FFE9C7", "#D65F1A", "#6B2800"),
+  emerald: P("st-w-emerald", "Emerald", "#0B7A4B", "#FFFFFF", "#FFE08A", "#16895A", "#064A2D"),
+  red: P("st-w-red", "Red", "#C81E2B", "#FFFFFF", "#FFD9C9", "#D43442", "#6E0D14"),
+  violet: P("st-w-violet", "Violet + sun", "#6A2BD9", "#FFFFFF", "#FFD166", "#7B43E0", "#3A1480"),
+  sunny: P("st-w-sunny", "Sunny + magenta", "#FFD23F", "#1E1A0A", "#B0124F", "#FFE27A", "#FFFFFF"),
+  teal: P("st-w-teal", "Teal", "#007480", "#FFFFFF", "#FFE0B2", "#16858F", "#00464D"),
+  blackpink: P("st-w-black-pink", "Black + hot pink", "#111111", "#FFFFFF", "#FF4F9A", "#222222", "#111111"),
+  whitered: P("st-w-white-red", "White + red", "#FFFFFF", "#161616", "#E11D2E", "#F2F2F2", "#FFFFFF"),
+  creamcobalt: P("st-w-cream-cobalt", "Cream + cobalt", "#FAF6EE", "#141B3A", "#1F4FD8", "#ECE6D8", "#FFFFFF"),
+  blushfuchsia: P("st-w-blush-fuchsia", "Blush + fuchsia", "#FFE9F0", "#3A0F22", "#D81B60", "#FFD2E0", "#FFFFFF"),
+  mintemerald: P("st-w-mint-emerald", "Mint + emerald", "#E6F6EE", "#0E2F21", "#0B7A4B", "#CFEBDD", "#FFFFFF"),
+  peachorange: P("st-w-peach-orange", "Peach + orange", "#FFEBDD", "#3A1A08", "#D9480F", "#FFD6BC", "#FFFFFF"),
+};
+/** Интерьер: тёплые нейтральные, глина, шалфей, плюс тёмные с латунью и пара сочных. */
+const IP = {
+  white: P("st-i-warm-white", "Warm white + terracotta", "#FBF8F3", "#2B2622", "#B5623C", "#EFE8DD", "#FFFFFF"),
+  greige: P("st-i-greige", "Greige", "#E9E3D9", "#2E2A25", "#7A6A55", "#DCD4C6", "#FFFFFF"),
+  sage: P("st-i-sage", "Sage", "#E7ECE2", "#27322A", "#5E7A62", "#D6DECF", "#FFFFFF"),
+  clay: P("st-i-clay", "Clay", "#A4542F", "#FFF8F0", "#FFE3CC", "#B36642", "#5E2C16"),
+  charcoal: P("st-i-charcoal-brass", "Charcoal + brass", "#24272B", "#F4EFE6", "#D2A85A", "#32363B", "#24272B"),
+  navy: P("st-i-navy-brass", "Navy + brass", "#1C2B45", "#F6F1E7", "#D8B26A", "#283A58", "#1C2B45"),
+  olive: P("st-i-olive", "Olive", "#4A5236", "#F6F2E4", "#E3CC96", "#586142", "#2E341F"),
+  sand: P("st-i-sand", "Sand + black", "#F1E9DA", "#1B1B1B", "#1B1B1B", "#E3D8C3", "#FFFFFF"),
+  forest: P("st-i-forest", "Forest", "#1F4336", "#F5F0E3", "#E2C48A", "#2A5445", "#122B22"),
+  blue: P("st-i-dusty-blue", "Dusty blue", "#E3EBF1", "#1F2D3A", "#4A7391", "#D0DCE6", "#FFFFFF"),
+  rust: P("st-i-cream-rust", "Cream + rust", "#FAF1E4", "#33200F", "#C2501C", "#F0E0CA", "#FFFFFF"),
+  mustard: P("st-i-mustard", "Mustard", "#E2A72E", "#231A05", "#231A05", "#EBBB58", "#FFFFFF"),
+  plum: P("st-i-plum", "Plum", "#4B2440", "#F8EDF1", "#E6B8C8", "#5A304E", "#2E1427"),
+  teal: P("st-i-deep-teal", "Deep teal", "#0F4C55", "#F2F5EE", "#F0C98A", "#1A5C66", "#082E34"),
+};
 const KP2 = {
   lime: P("st-k-lime", "Lemon lime", "#F4F8D0", "#2D3A1A", "#56861A", "#E6EFAE", "#FFFFFF", "#FF8A5B"),
   coral: P("st-k-coral", "Coral", "#FFE3DA", "#4A2A22", "#F0603F", "#FFCDBD", "#FFFFFF", "#3BB3A5"),
@@ -325,6 +359,19 @@ const PAIRS: Record<StyleAudience, Pair[]> = {
     { slug: "yeseva", name: "Yeseva One", title: "Yeseva One", sans: "Jost", kind: "serif", weight: 400, k: 0.96 },
     { slug: "oswald", name: "Oswald", title: "Oswald", sans: "Inter", kind: "cond", weight: 600 },
   ],
+  interior: [
+    { slug: "playfair", name: "Playfair Display", title: "Playfair Display", sans: "Inter", kind: "serif", weight: 600 },
+    { slug: "jost-caps", name: "Jost, капс", title: "Jost", sans: "Jost", kind: "caps", weight: 500 },
+    { slug: "instrument", name: "Instrument Serif", title: "Instrument Serif", sans: "Inter", kind: "serif", weight: 400, k: 1.12 },
+    { slug: "manrope", name: "Manrope", title: "Manrope", sans: "Manrope", kind: "sans", weight: 800 },
+    { slug: "cormorant", name: "Cormorant Garamond", title: "Cormorant Garamond", sans: "Montserrat", kind: "serif", weight: 700, k: 1.14 },
+    { slug: "tenor-caps", name: "Tenor Sans, капс", title: "Tenor Sans", sans: "Jost", kind: "caps", weight: 400 },
+    { slug: "bricolage", name: "Bricolage Grotesque", title: "Bricolage Grotesque", sans: "Inter", kind: "sans", weight: 700 },
+    { slug: "lora", name: "Lora", title: "Lora", sans: "Nunito Sans", kind: "serif", weight: 600 },
+    { slug: "raleway-caps", name: "Raleway, капс", title: "Raleway", sans: "Raleway", kind: "caps", weight: 700 },
+    { slug: "spectral", name: "Spectral", title: "Spectral", sans: "Inter", kind: "serif", weight: 600 },
+    { slug: "oswald", name: "Oswald, капс", title: "Oswald", sans: "Inter", kind: "cond", weight: 500 },
+  ],
   wedding: [
     { slug: "cormorant", name: "Cormorant Garamond", title: "Cormorant Garamond", sans: "Montserrat", kind: "serif", weight: 600, k: 1.14 },
     { slug: "tenor-caps", name: "Tenor Sans, капс", title: "Tenor Sans", sans: "Montserrat", kind: "caps", weight: 400 },
@@ -349,6 +396,7 @@ const FLAVOR: Record<StyleAudience, Flavor> = {
   men: { d1: "bar", d2: "corners", r: 0, card: 0, shape: null, left: true },
   tattoo: { d1: "diamond", d2: "frame", d3: "corners", r: 0, card: 0, shape: null, left: false },
   wedding: { d1: "diamond", d2: "frame", r: 0, card: 0, shape: "arch", left: false },
+  interior: { d1: "diamond", d2: "frame", d3: "bar", r: 0, card: 0, shape: "arch", left: false },
 };
 type Preset = { key: string; name: string; base: number; make: (fl: Flavor) => Omit<StudioSpec, "fonts" | "title"> | null };
 const al = (fl: Flavor) => (fl.left ? { align: "left" as const } : {});
@@ -376,7 +424,7 @@ const PRESETS: Preset[] = [
   { key: "windows", name: "Четыре окна", base: 70, make: (fl) => (fl.shape ? { layout: "windows", shape: fl.shape, radius: 56, cta: "text", ...(fl.r ? { decor: "stars" as const } : {}) } : null) },
 ];
 
-function generate(aud: StyleAudience, prefix: string, count: number, palettes: CanvasPalette[]): Array<{ id: string; category: string; spec: StyleSpec }> {
+function generate(aud: StyleAudience, prefix: string, count: number, palettes: CanvasPalette[], bold: CanvasPalette[] = []): Array<{ id: string; category: string; spec: StyleSpec }> {
   const fl = FLAVOR[aud], pairs = PAIRS[aud], out: Array<{ id: string; category: string; spec: StyleSpec }> = [];
   const presets = PRESETS.filter((p) => p.make(fl));
   for (let j = 0; out.length < count && j < count * 3; j++) {
@@ -384,7 +432,8 @@ function generate(aud: StyleAudience, prefix: string, count: number, palettes: C
     const id = `${prefix}:g-${preset.key}-${pair.slug}`;
     if (out.some((x) => x.id === id)) continue;
     const base = preset.make(fl)!;
-    const pal = [0, 1, 2, 3].map((n) => palettes[(j * 3 + n * 2) % palettes.length]).filter((x, i, arr) => arr.indexOf(x) === i);
+    // Сочные палитры (если заданы) идут через одну со спокойными: у каждого шаблона есть и яркие, и тихие варианты.
+    const pal = [0, 1, 2, 3].map((n) => (bold.length && n % 2 ? bold[(j * 2 + (n >> 1)) % bold.length] : palettes[(j * 3 + n * 2) % palettes.length])).filter((x, i, arr) => arr.indexOf(x) === i);
     const studio: StudioSpec = { ...base, fonts: { title: pair.title, sans: pair.sans }, title: mkTitle(pair, preset.base) };
     out.push(style(aud, id, `${preset.name}, ${pair.name}`, studio, pal));
   }
@@ -393,11 +442,12 @@ function generate(aud: StyleAudience, prefix: string, count: number, palettes: C
 
 export const STUDIO_STYLES: Array<{ id: string; category: string; spec: StyleSpec }> = [
   ...BASE_STYLES,
-  ...generate("women", "zxw", 36, [...Object.values(WP2), ...Object.values(WP)]),
+  ...generate("women", "zxw", 36, [...Object.values(WP2), ...Object.values(WP)], Object.values(WP3)),
   ...generate("kids", "zxk", 32, [...Object.values(KP2), ...Object.values(KP)]),
   ...generate("men", "zxm", 24, [...Object.values(MP2), ...Object.values(MP)]),
   ...generate("tattoo", "zxt", 20, [...Object.values(TP2), ...Object.values(TP)]),
   ...generate("wedding", "zxd", 24, [...Object.values(DP2), ...Object.values(DP)]),
+  ...generate("interior", "zxi", 36, Object.values(IP)),
 ];
 
 /** Аудитория стиля по тегу `aud:*`; null — стиль общий. */
@@ -409,17 +459,19 @@ export function styleAudience(tags: string[] | undefined): StyleAudience | null 
 
 const TATTOO_RE = /\b(tattoos?|tatt?oo\w*|inked?)\b|\bтату\w*/i;
 const WEDDING_RE = /\b(wedding\w*|brid(e|es|al)|bridesmaids?|grooms?(men)?|engagement|honeymoon|elopement)\b|\b(свадеб\w*|свадьб\w*|невест\w*)\b/i;
+const INTERIOR_RE = /\b((living|dining|bed|bath|laundry|mud|play|guest|family|powder|sun)\s?rooms?|bedrooms?|bathrooms?|kitchens?|nursery|interiors?|(home|room|wall|table|porch|patio|balcony|mantel|shelf|christmas|fall|spring|easter|halloween|holiday) decor\w*|decor(ating)? ideas|home (office|design|ideas|makeover)|apartments?|furniture|sofas?|couch(es)?|wallpapers?|paint colors?|cabinets?|backsplash|fireplaces?|entryway|hallway|pantry|closet (organization|design|ideas)|patio|porch|backyard|farmhouse|tablescapes?|centerpieces?|wreaths?|curtains?|rugs?|headboards?)\b|\b(интерьер\w*|декор\w*|гостин\w*|спальн\w*|кухн\w*)\b/i;
 const KIDS_RE = /\b(kids?|child(ren)?|toddlers?|baby (girl|boy)s?|boys?|tweens?|kindergarten|preschool|daughters?|newborns?|infants?|little (girl|boy)s?|school girls?)\b|\b(дет(и|ей|ям|ск\w*)|малыш\w*|девоч\w*|мальчик\w*|школ\w*|подрост\w*)\b/i;
 const MEN_RE = /\b(men'?s?|mens|guys?|beards?|male|gentlemen|boyfriend|husband)\b|\b(мужск\w*|мужчин\w*|бород\w*)\b/i;
 
 /**
- * Аудитория страницы для Canvas по словам ключа/заголовка/подниши: тату → свадьба → детская → мужская
+ * Аудитория страницы для Canvas по словам ключа/заголовка/подниши: тату → свадьба → интерьер → детская → мужская
  * (ещё и по аудитории прогона) → иначе женская. «mix» считается женской (общие женские сайты).
  */
 export function pageAudience(runAudience: string | undefined, ...text: Array<string | null | undefined>): StyleAudience {
   const s = text.filter(Boolean).join(" ").replace(/[-_]/g, " ");
   if (TATTOO_RE.test(s)) return "tattoo";
   if (WEDDING_RE.test(s)) return "wedding";
+  if (INTERIOR_RE.test(s)) return "interior";
   if (KIDS_RE.test(s)) return "kids";
   if (runAudience === "men" || MEN_RE.test(s)) return "men";
   return "women";

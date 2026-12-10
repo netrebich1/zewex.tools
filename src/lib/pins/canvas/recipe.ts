@@ -91,6 +91,8 @@ export interface CanvasRecipe {
   fx?: CanvasFx;
   /** Studio (2026-12): готовая композиция; если задана — пин рисует canvas/studio.ts, остальные поля рецепта не читаются. */
   studio?: StudioSpec;
+  /** Все палитры Studio-стиля: рендер выбирает из них ближайшую к цвету фото. */
+  studioPalettes?: CanvasPalette[];
   /** Письменность текста пина (latin | cyrillic) — для запасных шрифтов Studio. */
   script?: string;
 }

@@ -19,6 +19,7 @@ import { fontSupports, familyWeights, loadFontFamilies } from "./fonts";
 import { roundRect } from "./decor";
 import { getHost, type Ctx2D, type HostImage } from "./host";
 import type { CanvasPalette } from "./recipe";
+import { dominantColors, hexToRgb, rgbToHsl } from "./palette";
 
 export type StudioLayout =
   | "panel" | "overlay" | "card" | "window" | "label" | "band" | "matte" | "highlight"
@@ -60,6 +61,8 @@ export interface StudioSpec {
 export interface StudioArgs {
   studio: StudioSpec;
   palette: CanvasPalette;
+  /** Все палитры стиля: если заданы, берётся ближайшая по тону к фото (см. matchPalette). */
+  palettes?: CanvasPalette[];
   photos: HostImage[];
   subjects?: Array<SubjectRect | null | undefined>;
   accent?: string;
@@ -107,6 +110,41 @@ function readable(color: string, bg: string, ink: string, min = 3): string {
 function toneOf(p: CanvasPalette, invert?: boolean): Tone {
   if (invert) return { bg: p.accent, ink: p.onAccent, accent: p.onAccent, onAccent: p.accent, soft: mix(p.accent, p.onAccent, 0.18) };
   return { bg: p.bg, ink: p.fg, accent: readable(p.accent, p.bg, p.fg), onAccent: p.onAccent, soft: p.soft };
+}
+
+/* ---------- палитра под фото ---------- */
+
+const hueOf = (hex: string) => rgbToHsl(hexToRgb(hex));
+const hueDist = (a: number, b: number) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
+
+/**
+ * Палитра, которая смотрится цельно с фото. Берём главный цветной тон фото (самый весомый из насыщенных
+ * доминант всех кадров) и оцениваем палитры стиля: «характерный» цвет палитры (более насыщенный из фона и
+ * акцента) должен быть близок по тону (соседние цвета) — либо палитра нейтральная. Из двух лучших выбирает
+ * seed, чтобы пины одного шаблона не были одинаковыми. У бесцветных фото выбор остаётся за seed.
+ */
+export function matchPalette(photos: HostImage[], palettes: CanvasPalette[] | undefined, fallback: CanvasPalette, seed: number): CanvasPalette {
+  if (!palettes || palettes.length < 2) return fallback;
+  let hx = 0, hy = 0, weight = 0;
+  for (const img of photos.slice(0, 4)) {
+    dominantColors(img).forEach((c, i) => {
+      const { h, s, l } = hueOf(c);
+      if (s < 0.22 || l < 0.15 || l > 0.88) return;
+      const w = s * (1 - i * 0.12);
+      hx += Math.cos((h * Math.PI) / 180) * w; hy += Math.sin((h * Math.PI) / 180) * w; weight += w;
+    });
+  }
+  if (weight < 0.25) return fallback;
+  const photoHue = ((Math.atan2(hy, hx) * 180) / Math.PI + 360) % 360;
+  const scored = palettes.map((p, i) => {
+    const b = hueOf(p.bg), ac = hueOf(p.accent);
+    const main = b.s * (1 - Math.abs(b.l - 0.5)) >= ac.s * (1 - Math.abs(ac.l - 0.5)) * 0.8 ? b : ac;
+    // Нейтральная палитра подходит к любому фото, но хуже точного попадания в тон.
+    const score = main.s < 0.18 ? 55 : hueDist(main.h, photoHue);
+    return { p, score, i };
+  }).sort((x, y) => x.score - y.score || x.i - y.i);
+  const top = scored.filter((x) => x.score <= scored[0].score + 25).slice(0, 2);
+  return top[(seed >>> 3) % top.length].p;
 }
 
 /* ---------- текст ---------- */
@@ -644,6 +682,7 @@ export async function renderStudioPin(a: StudioArgs): Promise<{ jpeg: Buffer; is
   const ok = (fam: string | undefined, fb: string) => (fam && fontSupports(fam, script) ? fam : fb);
   const f = { title: ok(a.studio.fonts.title, FALLBACK.title), sans: ok(a.studio.fonts.sans, FALLBACK.sans), script: ok(a.studio.fonts.script, FALLBACK.script) };
   loadFontFamilies([f.title, f.sans, f.script]);
+  a = { ...a, palette: matchPalette(a.photos, a.palettes, a.palette, a.seed || 0) };
   const host = getHost();
   const canvas = host.createCanvas(W, H);
   const ctx = canvas.getContext("2d");

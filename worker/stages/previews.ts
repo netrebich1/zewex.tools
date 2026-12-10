@@ -12,7 +12,7 @@ import type { StageHandler } from "./index";
  * Этап previews: (опционально) собрать кандидатов каталога и отрисовать превью
  * каждого стиля на 1, 2 и 4 фото. Рендер по одному: 2 ядра.
  */
-const PREVIEW_TITLE = { kids: "Cute Little Girl Hairstyles", women: "Chic Fall Outfit Ideas", men: "Casual Fall Outfits For Men", tattoo: "Small Tattoo Ideas", wedding: "Elegant Wedding Hairstyles" } as const;
+const PREVIEW_TITLE = { kids: "Cute Little Girl Hairstyles", women: "Chic Fall Outfit Ideas", men: "Casual Fall Outfits For Men", tattoo: "Small Tattoo Ideas", wedding: "Elegant Wedding Hairstyles", interior: "Cozy Living Room Ideas" } as const;
 
 export const previews: StageHandler = async (ctx) => {
   const opts = (ctx.job.options as { harvest?: boolean; force?: boolean } | null) ?? {};

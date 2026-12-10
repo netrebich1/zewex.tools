@@ -967,7 +967,7 @@ export async function renderCanvasPinDetailed(args: RenderCanvasArgs): Promise<R
   const r = args.recipe;
   // Studio-стили рисует отдельный рендер (canvas/studio.ts).
   if (r.studio) {
-    return renderStudioPin({ studio: r.studio, palette: r.palette, photos: args.photos, subjects: args.subjects, accent: r.accent, text: args.text, domain: args.domain, ideaCount: r.numberMode === "none" ? undefined : args.ideaCount, seed: args.seed, script: r.script });
+    return renderStudioPin({ studio: r.studio, palette: r.palette, palettes: r.studioPalettes, photos: args.photos, subjects: args.subjects, accent: r.accent, text: args.text, domain: args.domain, ideaCount: r.numberMode === "none" ? undefined : args.ideaCount, seed: args.seed, script: r.script });
   }
   loadFontFamilies([r.fonts.display, r.fonts.sans, r.fonts.body, r.fonts.script,
     r.roleFonts?.kicker, r.roleFonts?.number, r.roleFonts?.cta, r.roleFonts?.subtext]);

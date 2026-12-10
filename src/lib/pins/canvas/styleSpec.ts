@@ -522,7 +522,7 @@ export function toRecipe(spec: StyleSpec, seed: number, photoCount: number, opts
     domainBar: false,
     scriptKicker,
     ...(spec.title.tracking !== undefined ? { titleTracking: spec.title.tracking } : {}),
-    ...(spec.studio ? { studio: spec.studio, ...(opts.script ? { script: opts.script } : {}) } : {}),
+    ...(spec.studio ? { studio: spec.studio, studioPalettes: spec.palettes, ...(opts.script ? { script: opts.script } : {}) } : {}),
   };
 }
 
