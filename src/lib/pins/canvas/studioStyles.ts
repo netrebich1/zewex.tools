@@ -459,9 +459,9 @@ export function styleAudience(tags: string[] | undefined): StyleAudience | null 
 
 const TATTOO_RE = /\b(tattoos?|tatt?oo\w*|inked?)\b|\bтату\w*/i;
 const WEDDING_RE = /\b(wedding\w*|brid(e|es|al)|bridesmaids?|grooms?(men)?|engagement|honeymoon|elopement)\b|\b(свадеб\w*|свадьб\w*|невест\w*)\b/i;
-const INTERIOR_RE = /\b((living|dining|bed|bath|laundry|mud|play|guest|family|powder|sun)\s?rooms?|bedrooms?|bathrooms?|kitchens?|nursery|interiors?|(home|room|wall|table|porch|patio|balcony|mantel|shelf|christmas|fall|spring|easter|halloween|holiday) decor\w*|decor(ating)? ideas|home (office|design|ideas|makeover)|apartments?|furniture|sofas?|couch(es)?|wallpapers?|paint colors?|cabinets?|backsplash|fireplaces?|entryway|hallway|pantry|closet (organization|design|ideas)|patio|porch|backyard|farmhouse|tablescapes?|centerpieces?|wreaths?|curtains?|rugs?|headboards?)\b|\b(интерьер\w*|декор\w*|гостин\w*|спальн\w*|кухн\w*)\b/i;
+const INTERIOR_RE = /\b(rooms?|bedrooms?|bathrooms?|kitchens?|nursery|interiors?|decor\w*|home (office|design|ideas|makeover|styling|renovation)|apartments?|furniture|sofas?|couch(es)?|wallpapers?|paint colors?|cabinets?|countertops?|backsplash|tiles?|flooring|fireplaces?|mantels?|entryway|foyer|hallway|stair\w*|pantry|closet (organization|design|ideas)|basements?|attic|garage|patio|porch|deck|pergola|backyard|front yard|yard|garden (ideas|design|fence|beds?|path\w*|decor\w*|landscap\w*)|gardening|landscap\w*|walkway|driveway|fence|farmhouse|tablescapes?|centerpieces?|wreaths?|curtains?|rugs?|headboards?|bunk beds?|bed frames?|shel(f|ves)|bookshelf|vanity|gallery wall|accent wall|wall (ideas|art|panel\w*|colors?)|house (exterior|plans?|design)|exterior|tiny house)\b|\b(интерьер\w*|декор\w*|гостин\w*|спальн\w*|кухн\w*)\b/i;
 const KIDS_RE = /\b(kids?|child(ren)?|toddlers?|baby (girl|boy)s?|boys?|tweens?|kindergarten|preschool|daughters?|newborns?|infants?|little (girl|boy)s?|school girls?)\b|\b(дет(и|ей|ям|ск\w*)|малыш\w*|девоч\w*|мальчик\w*|школ\w*|подрост\w*)\b/i;
-const MEN_RE = /\b(men'?s?|mens|guys?|beards?|male|gentlemen|boyfriend|husband)\b|\b(мужск\w*|мужчин\w*|бород\w*)\b/i;
+const MEN_RE = /\b(men'?s?|mens|guys?|beards?|male|gentlemen|husband)\b|\b(мужск\w*|мужчин\w*|бород\w*)\b/i;
 
 /**
  * Аудитория страницы для Canvas по словам ключа/заголовка/подниши: тату → свадьба → интерьер → детская → мужская
@@ -471,7 +471,8 @@ export function pageAudience(runAudience: string | undefined, ...text: Array<str
   const s = text.filter(Boolean).join(" ").replace(/[-_]/g, " ");
   if (TATTOO_RE.test(s)) return "tattoo";
   if (WEDDING_RE.test(s)) return "wedding";
-  if (INTERIOR_RE.test(s)) return "interior";
+  // Слова моды и бьюти сильнее: «garden party dress», «vanity nails» — не интерьер.
+  if (INTERIOR_RE.test(s) && !/\b(outfits?|dress(es)?|nails?|manicure|hair\w*|haircuts?|makeup|braids?|shoes|jeans|skirts?)\b/i.test(s)) return "interior";
   if (KIDS_RE.test(s)) return "kids";
   if (runAudience === "men" || MEN_RE.test(s)) return "men";
   return "women";

@@ -37,6 +37,8 @@ export interface CanvasHook {
   title: string;
   kicker?: string;
   cta?: string;
+  /** 1–2 слова подряд из title — главная конкретика темы; шаблон выделяет их акцентным цветом. */
+  focus?: string;
 }
 
 export interface GenerateHooksOptions {
@@ -80,7 +82,8 @@ function clean(s: unknown, max: number): string {
   // Режем по границе слова и снимаем повисший предлог, чтобы не оставлять обрубков фразы.
   const cut = base.slice(0, max + 1);
   const sp = cut.lastIndexOf(" ");
-  return stripDangling((sp > max * 0.5 ? cut.slice(0, sp) : base.slice(0, max)).replace(/[\s,:;—–-]+$/, "").trim());
+  // Слово посреди не режем никогда («Fine Hair Transformati»): лучше короче на слово.
+  return stripDangling((sp > 0 ? cut.slice(0, sp) : base.slice(0, max)).replace(/[\s,:;—–-]+$/, "").trim());
 }
 
 /** Слова сезонов на языках пинов. Сезон на пине — только если он есть в ключе страницы. */
@@ -101,8 +104,27 @@ export function seasonSafeHook(h: CanvasHook, keepSeason: boolean): CanvasHook {
   const title = stripSeason(h.title);
   const kicker = h.kicker ? stripSeason(h.kicker) : "";
   const cta = h.cta ? stripSeason(h.cta) : "";
-  return { title: title.split(" ").length >= 2 ? title : h.title, ...(kicker ? { kicker } : {}), ...(cta ? { cta } : {}) };
+  const t = title.split(" ").length >= 2 ? title : h.title;
+  const focus = h.focus && focusIn(t, h.focus) ? h.focus : "";
+  return { title: t, ...(kicker ? { kicker } : {}), ...(cta ? { cta } : {}), ...(focus ? { focus } : {}) };
 }
+
+/** focus годится, если это 1–2 слова подряд из заголовка и не весь заголовок. */
+export function focusIn(title: string, focus: string): boolean {
+  const norm = (x: string) => x.toLocaleLowerCase().replace(/[^\p{L}\p{N}\s'-]/gu, "").split(/\s+/).filter(Boolean);
+  const t = norm(title), f = norm(focus);
+  if (!f.length || f.length > 2 || f.length >= t.length) return false;
+  for (let i = 0; i + f.length <= t.length; i++) if (f.every((w, j) => t[i + j] === w)) return true;
+  return false;
+}
+
+/**
+ * Заголовок, который плохо читается на шаблоне: после цифры («25 Elevate Your…») и как подпись к фото.
+ * Начало с глагола-призыва, двоеточие, обращение к читателю. Такие варианты идут в хвост списка.
+ */
+const WEAK_TITLE_RE = /^(?:get|try|elevate|transform|discover|find|make|create|explore|upgrade|rock|shop|master|style|embrace|unlock|steal|say|meet|go|add|give|wear|keep|let)\b|:|\byou(?:r|'ll|’ll)?\b/i;
+/** Слова в призыве, которые обещают то, чего на странице нет (покупка, урок) или звучат как реклама. */
+const BAD_CTA_RE = /\b(?:click|tap|shop|buy|tutorial|order|subscribe|sign up|download)\b/i;
 
 /** Пришлось ли резать текст (длиннее лимита). */
 function wasCut(s: unknown, max: number): boolean {
@@ -145,17 +167,29 @@ function systemPrompt(language: string, audience: string, perPage: number): stri
     "Не додавай фактів, яких немає в keyword/title (бренди, імена, конкретні техніки, ціни, локації).",
     "Варіанти різняться формулюванням і акцентом, а не темою.",
     "Правила форми:",
-    `- title: 3-6 слів, СУВОРО до ${HOOK_TITLE_MAX - 4} знаків разом із пробілами (читається у 2-3 короткі рядки), закінчена фраза, чіпляючий хук; БЕЗ крапки в кінці, без лапок. Довші за ліміт варіанти будуть відкинуті — краще коротше.`,
+    `- title: 3-5 слів, ідеально до 32 знаків, СУВОРО до ${HOOK_TITLE_MAX - 4} знаків разом із пробілами (читається у 2-3 короткі рядки), закінчена фраза; БЕЗ крапки в кінці, без лапок і двокрапок. Довші за ліміт варіанти будуть відкинуті — краще коротше.`,
+    "- title — це НАЗИВНА фраза (про що добірка), яка природно читається після числа: «25 <title>» і як підпис до фото.",
+    "  НЕ починай із дієслова чи заклику (Get, Try, Elevate, Transform, Discover, Find, Rock), не звертайся до читача",
+    "  (you, your, you'll love) і не додавай порожніх хвостів (for women, for you, for any look, to try), якщо їх немає в keyword.",
+    "- Ключову фразу зберігай ЦІЛОЮ і в тому ж порядку слів; додавай 1-2 слова до або після неї. Не замінюй слова ключа синонімами.",
+    "  Якщо ключ уже закінчується на Ideas / Designs / Inspiration / Styles / Looks — додавай слово лише ПЕРЕД ключем, без ще одного іменника в кінці (не «Deck Ideas Inspiration», не «Design Ideas Layouts»).",
+    "- Перше слово у варіантів однієї сторінки має бути РІЗНИМ. Затерті прикметники (Chic, Stylish, Elegant, Stunning, Trendy,",
+    "  Modern, Beautiful, Gorgeous) — не більше ОДНОГО на сторінку. Інші варіанти будуй так: сам ключ + Ideas / Inspiration / Looks;",
+    "  або ключ + конкретне слово ніші, яке не звужує тему (Easy, Simple, Everyday, Classy, Cozy, Bold, Minimal, Cute, Best, Fresh).",
+    "- Усі значущі слова title — з великої літери (Title Case).",
     "- Жодних емодзі та спецсимволів у жодному полі.",
     "- СУВОРО ЗАБОРОНЕНО використовувати будь-які цифри та роки в title, kicker, cta",
     "  (кількість ідей і рік підставляє шаблон автоматично). Не пиши «7 ідей», «2025» тощо.",
     "- ВИНЯТОК: цифри, що вже є в keyword/title сторінки (вік «Over 40», розмір, номер моделі),",
     "  ЗБЕРІГАЙ у title обов'язково — це частина теми, а не лічильник ідей.",
-    `- kicker: коротка плашка до ${HOOK_KICKER_MAX} знаків (рубрика; сезон — лише якщо season непорожнє), теж у межах теми, без цифр.`,
-    `- cta: до ${HOOK_CTA_MAX} знаків, дієслово-заклик.`,
+    `- kicker: рубрика з 1-2 ЦІЛИХ слів, до ${HOOK_KICKER_MAX - 4} знаків (сезон — лише якщо season непорожнє), теж у межах теми, без цифр; не повторює title дослівно.`,
+    `- cta: 2-3 слова, до ${HOOK_CTA_MAX} знаків: заклик подивитися добірку. У варіантів однієї сторінки cta РІЗНІ; частину прив'язуй до теми (See The Nails, View Hairstyles, Browse The Rooms, More Outfit Ideas), частину бери загальні (Get Inspired, See All Ideas, Save For Later).`,
+    "  Заборонено в cta: click, tap, shop, buy, tutorial, download — сторінка нічого не продає і не є уроком.",
+    "- focus: 1-2 слова ПІДРЯД із title (точно як у title), які несуть головну конкретику теми — колір, форму, предмет, стиль",
+    "  («Cherry Red», «French Tip», «Farmhouse», «Fine Line»). Не загальні слова (Ideas, Looks, Chic, Best) і не весь ключ цілком, якщо в ньому більше двох слів. Шаблон виділить їх кольором.",
     "- Не повторювати назву бренду або домен у тексті.",
     "- Не дублювати однакові заголовки між варіантами.",
-    'Формат відповіді — суворо JSON: {"results":[{"id":"<id сторінки>","hooks":[{"title":"","kicker":"","cta":""}]}]}',
+    'Формат відповіді — суворо JSON: {"results":[{"id":"<id сторінки>","hooks":[{"title":"","kicker":"","cta":"","focus":""}]}]}',
   ].filter(Boolean).join("\n");
 }
 
@@ -173,7 +207,7 @@ function userPayload(chunk: HookPageInput[]): string {
 
 /* ---------- разбор ответа ---------- */
 
-type RawHook = { title?: unknown; kicker?: unknown; cta?: unknown };
+type RawHook = { title?: unknown; kicker?: unknown; cta?: unknown; focus?: unknown };
 type RawRow = { id?: unknown; hooks?: unknown };
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -199,8 +233,15 @@ function toHooks(row: RawRow, src: HookPageInput): CanvasHook[] {
     if (!title || title.split(" ").length < 2 || seen.has(title.toLowerCase())) continue;
     seen.add(title.toLowerCase());
     const kicker = noSeason(stripDigits(clean(h.kicker, HOOK_KICKER_MAX), allow));
-    const cta = stripDigits(clean(h.cta, HOOK_CTA_MAX), allow);
-    out.push({ title, ...(kicker ? { kicker } : {}), ...(cta ? { cta } : {}), cut: wasCut(h.title, HOOK_TITLE_MAX) });
+    const ctaRaw = stripDigits(clean(h.cta, HOOK_CTA_MAX), allow);
+    // Призыв «купить/кликнуть/урок» допустим, только если это слово есть в самом ключе страницы.
+    const badCta = BAD_CTA_RE.exec(ctaRaw);
+    const cta = badCta && !new RegExp(`\\b${badCta[0]}`, "i").test(`${src.keyword} ${src.title}`) ? "" : ctaRaw;
+    const focusRaw = clean(h.focus, 24);
+    const focus = focusRaw && focusIn(title, focusRaw) ? focusRaw : "";
+    // Слабый заголовок (призыв, двоеточие, обращение), которого нет в самом ключе, — в хвост, как и резаный.
+    const weak = WEAK_TITLE_RE.test(title) && !WEAK_TITLE_RE.test(src.keyword);
+    out.push({ title, ...(kicker ? { kicker } : {}), ...(cta ? { cta } : {}), ...(focus ? { focus } : {}), cut: wasCut(h.title, HOOK_TITLE_MAX) || weak });
   }
   // Целые хуки вперёд, резаные — в хвост (их возьмут, только если целых не хватило).
   return out.sort((a, b) => Number(a.cut) - Number(b.cut)).map(({ cut: _c, ...h }) => h);

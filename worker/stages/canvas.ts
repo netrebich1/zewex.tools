@@ -153,7 +153,7 @@ export const canvasStage: StageHandler = async (ctx) => {
       assessed += loaded.length;
       const cands = loaded.map((c) => {
         const r = ranks.get(c.url);
-        return { url: c.url, index: c.index, score: r?.score ?? 5, bad: !!r?.flags.some((f) => BAD_PHOTO_FLAGS.has(f) || f === "duplicate") };
+        return { url: c.url, index: c.index, score: r?.score ?? 5, bad: !!r?.flags.some((f) => BAD_PHOTO_FLAGS.has(f) || f === "duplicate"), hard: !!r?.flags.some((f) => f === "text" || f === "collage") };
       });
       const lists = assignPhotos(cands, rows.map((r) => r.photoCount));
       return { byRow: new Map(rows.map((r, k) => [r.sortOrder, lists[k] ?? []])), ranks };
@@ -203,7 +203,7 @@ export const canvasStage: StageHandler = async (ctx) => {
       const kicker = blogKind ? [kindKicker(blogKind, rc.recipe.text.language), yearTxt].filter(Boolean).join(" ") : kickerParts.length ? kickerParts.join(" ") : hook.kicker;
       // Наборы шрифтов отбираются по письменности языка пина (латинские наборы не идут на кириллицу).
       const recipe = { ...toRecipe(style.spec, seed, photos.length, { script: scriptForLanguage(lang) }), accent };
-      const r = await renderPin({ recipe, photos, subjects, texts: { title: hook.title, kicker, cta: tags.cta ? hook.cta : undefined, domain: tags.siteName ? (rc.recipe.text.siteName.trim() || domainFor(page.finalUrl || page.url)) : undefined, number: showNumber ? String(ideaCount) : undefined }, seed });
+      const r = await renderPin({ recipe, photos, subjects, texts: { title: hook.title, focus: hook.focus, kicker, cta: tags.cta ? hook.cta : undefined, domain: tags.siteName ? (rc.recipe.text.siteName.trim() || domainFor(page.finalUrl || page.url)) : undefined, number: showNumber ? String(ideaCount) : undefined }, seed });
       const item = await prisma.pinRunItem.create({
         data: { runId: rc.run.id, pageId: page.id, siteId: rc.site.id, kind: "pin", engine: "CANVAS", styleId: row.styleId, sourceImageUrl: chosen[0] ?? "", sortOrder: 2000 + row.sortOrder, status: "PENDING", title: "", styleParams: { hook, tags, ideaCount, photos: photoUrls, photoScores: photoUrls.map((u) => choice.ranks.get(u)?.score ?? null), photoCount: photos.length, issues: r.issues } as object },
       });

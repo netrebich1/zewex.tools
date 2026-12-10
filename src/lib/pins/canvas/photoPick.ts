@@ -18,7 +18,8 @@ export function spreadIndices(n: number, k: number): number[] {
   return [...out];
 }
 
-export type PickCandidate = { url: string; index: number; score: number; bad: boolean };
+/** hard — чужой текст на фото или готовый коллаж: на пин не идёт, пока обычных фото хватает хотя бы на один пин. */
+export type PickCandidate = { url: string; index: number; score: number; bad: boolean; hard?: boolean };
 
 /**
  * Раздаёт фото пинам статьи. `needs` — сколько фото у каждого пина (в порядке пинов).
@@ -26,7 +27,10 @@ export type PickCandidate = { url: string; index: number; score: number; bad: bo
  * использованные фото, избегая соседних по статье кадров; когда уникальные кончились — берёт наименее использованные.
  */
 export function assignPhotos(cands: PickCandidate[], needs: number[]): string[][] {
-  const ranked = [...cands].sort((a, b) => Number(a.bad) - Number(b.bad) || b.score - a.score || a.index - b.index);
+  const all = [...cands].sort((a, b) => Number(a.bad) - Number(b.bad) || b.score - a.score || a.index - b.index);
+  // Картинки с чужим текстом и коллажи: лучше повторить хорошее фото в другом пине, чем поставить такую.
+  const clean = all.filter((c) => !c.hard);
+  const ranked = clean.length >= Math.max(1, ...needs) ? clean : all;
   // Плохие берём, только если без них не хватает на все пины.
   const total = needs.reduce((s, n) => s + n, 0);
   const good = ranked.filter((c) => !c.bad);

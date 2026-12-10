@@ -38,6 +38,8 @@ export interface RenderPinTexts {
   number?: string;
   cta?: string;
   domain?: string;
+  /** Слова заголовка для цветового акцента (Studio). */
+  focus?: string;
 }
 
 export interface RenderPinOptions {
@@ -99,7 +101,7 @@ export async function renderPin(args: RenderPinArgs): Promise<RenderPinResult> {
     recipe,
     photos: images,
     subjects: args.subjects,
-    text: { title: args.texts.title, kicker: args.texts.kicker, cta: args.texts.cta },
+    text: { title: args.texts.title, kicker: args.texts.kicker, cta: args.texts.cta, focus: args.texts.focus },
     domain: args.texts.domain,
     seed: args.seed,
     ideaCount: parseIdeaCount(args.texts.number),

@@ -66,7 +66,7 @@ export interface StudioArgs {
   photos: HostImage[];
   subjects?: Array<SubjectRect | null | undefined>;
   accent?: string;
-  text: { title: string; kicker?: string; cta?: string };
+  text: { title: string; kicker?: string; cta?: string; focus?: string };
   domain?: string;
   ideaCount?: number;
   seed?: number;
@@ -259,7 +259,21 @@ function buildBlock(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>,
     // Высоту цифры берём по самому шрифту: у узких гротесков цифры выше, чем у антиквы.
     setFont(ctx, f.title, s.title.weight, size);
     const asc = Math.max(size * 0.7, ctx.measureText(num).actualBoundingBoxAscent || 0);
-    items.push({ h: asc, gap: items.length ? 26 * k : 0, draw: (x, w, top, al) => {
+    // На половине пинов цифра акцентнее: в залитом круге цветом акцента (медальон), а не просто крупным набором.
+    const medal = ((a.seed || 0) >>> 2) % 2 === 0 && ratio(tone.accent, tone.bg) >= 2.2;
+    if (medal) {
+      const R = Math.min(118, Math.max(84, asc * 0.62)) * (k < 1 ? Math.max(k, 0.8) : 1);
+      items.push({ h: R * 2, gap: items.length ? 24 * k : 0, draw: (x, w, top, al) => {
+        const cx = al === "left" ? x + R : x + w / 2, cy = top + R;
+        ctx.fillStyle = tone.accent; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = rgba(tone.accent, 0.45); ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, R + 11, 0, Math.PI * 2); ctx.stroke();
+        let fs = R * 1.15; setFont(ctx, f.title, s.title.weight, fs);
+        while (fs > 30 && ctx.measureText(num).width > R * 1.36) { fs -= 4; setFont(ctx, f.title, s.title.weight, fs); }
+        const m = ctx.measureText(num);
+        ctx.fillStyle = ratio(tone.onAccent, tone.accent) >= 3 ? tone.onAccent : tone.bg; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+        ctx.fillText(num, cx - (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2 - m.actualBoundingBoxLeft, cy + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+      } });
+    } else items.push({ h: asc, gap: items.length ? 26 * k : 0, draw: (x, w, top, al) => {
       setFont(ctx, f.title, s.title.weight, size); ctx.fillStyle = tone.accent;
       drawLine(ctx, num, x, w, top + asc, 0, al);
     } });
@@ -268,17 +282,39 @@ function buildBlock(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>,
   // Заголовок; последнее слово может уйти в рукописную строку.
   const words = a.text.title.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
   const last = words[words.length - 1] || "";
-  const useScript = !!s.title.scriptLast && words.length >= 3 && words.length <= 7 && last.length >= 4 && last.length <= 12 && !/\d/.test(last);
+  const useScript = !!s.title.scriptLast && words.join(" ").length <= 28 && words.length >= 3 && words.length <= 7 && last.length >= 4 && last.length <= 12 && !/\d/.test(last);
   const mainRaw = useScript ? words.slice(0, -1).join(" ") : words.join(" ");
   const fixedH = items.reduce((sum, it) => sum + it.h + it.gap, 0) + (cta ? 112 * k : 0) + (domain ? 54 * k : 0);
   const scriptRoom = useScript ? s.title.max * 1.3 * k : 0;
   const fit = fitTitle(ctx, titleText(mainRaw, s.title.case), f.title, s.title.weight,
     { ...s.title, max: s.title.max * k, min: s.title.min * k }, o.maxW, Math.max(120, o.maxH - fixedH - scriptRoom - 40));
   const lh = fit.size * s.title.leading;
+  // Акцент: 1–2 слова заголовка (focus из текста пина) цветом акцента. Только на плашке/панели, где акцент
+  // читается (контраст к фону ≥ 3.4), не вместе с рукописным словом и не на каждом пине (на половине).
+  const norm = (x: string) => x.toLocaleLowerCase().replace(/[^\p{L}\p{N}'-]/gu, "");
+  const fw = (a.text.focus || "").split(/\s+/).map(norm).filter(Boolean);
+  const flat = fit.lines.flatMap((line) => line.split(" "));
+  let hot = new Set<number>();
+  if (fw.length && fw.length < flat.length && !useScript && !o.onPhoto && ((a.seed || 0) >>> 1) % 2 === 0 && ratio(tone.accent, tone.bg) >= 3.4) {
+    for (let i = 0; i + fw.length <= flat.length; i++) if (fw.every((wd, j) => norm(flat[i + j]) === wd)) { hot = new Set(fw.map((_, j) => i + j)); break; }
+  }
   items.push({ h: fit.lines.length * lh - (lh - fit.size) * 0.5, gap: items.length ? (num ? 34 : 30) * k : 0, draw: (x, w, top, al) => {
     ctx.fillStyle = tone.ink;
     if (o.onPhoto) { ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = fit.size * 0.25; ctx.shadowOffsetY = 2; }
-    fit.lines.forEach((line, i) => { setFont(ctx, f.title, s.title.weight, fit.size); drawLine(ctx, line, x, w, top + fit.size * 0.84 + i * lh, fit.tracking, al); });
+    let wi = 0;
+    fit.lines.forEach((line, i) => {
+      setFont(ctx, f.title, s.title.weight, fit.size);
+      const base = top + fit.size * 0.84 + i * lh, parts = line.split(" ");
+      if (!hot.size) { drawLine(ctx, line, x, w, base, fit.tracking, al); wi += parts.length; return; }
+      // По словам: ширина строки та же, что у drawLine, слова акцента красим отдельно.
+      let cx = al === "left" ? x : x + (w - trackedWidth(ctx, line, fit.tracking)) / 2;
+      const space = ctx.measureText(" ").width + fit.tracking * 2;
+      for (const part of parts) {
+        ctx.fillStyle = hot.has(wi++) ? tone.accent : tone.ink;
+        drawTracked(ctx, part, cx, base, fit.tracking);
+        cx += trackedWidth(ctx, part, fit.tracking) + space;
+      }
+    });
     ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
   } });
   if (useScript) {
@@ -414,9 +450,12 @@ function scallop(ctx: Ctx2D, y: number, color: string, up: boolean) {
   ctx.fill(); ctx.restore();
 }
 
-function badge(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, cx: number, cy: number, R: number) {
+function badge(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, cx: number, cy: number, R0: number) {
   const p = a.palette, text = String(a.ideaCount);
+  // На половине пинов значок крупнее и с белой обводкой — цифра читается первой.
+  const big = ((a.seed || 0) >>> 2) % 2 === 0, R = big ? R0 * 1.22 : R0;
   ctx.save();
+  if (big) { ctx.fillStyle = "#FFFFFF"; ctx.shadowColor = "rgba(0,0,0,.25)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 6; ctx.beginPath(); ctx.arc(cx, cy, R + 9, 0, Math.PI * 2); ctx.fill(); }
   ctx.shadowColor = "rgba(0,0,0,.22)"; ctx.shadowBlur = 22; ctx.shadowOffsetY = 6;
   ctx.fillStyle = p.accent; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
   ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;

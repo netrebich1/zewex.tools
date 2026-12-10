@@ -45,7 +45,7 @@ function plateColors(plate: PlateKind, p: CanvasPalette) {
   }
 }
 
-export interface PinText { title: string; kicker?: string; subtitle?: string; cta?: string }
+export interface PinText { title: string; kicker?: string; subtitle?: string; cta?: string; focus?: string }
 export interface RenderCanvasArgs {
   recipe: CanvasRecipe;
   photos: HostImage[];
