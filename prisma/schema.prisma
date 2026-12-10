@@ -3003,11 +3003,40 @@ model UplAccount {
   statsTail    String?   @db.Text
   /// Тест 10.12.2026: в визите за аналитикой снимать ещё «Top Pins» аккаунта (агент 0.1.17+) → UplCapture
   topPins      Boolean   @default(false)
+  /// Когда «Top Pins» сняты последний раз (сбор не чаще раза в 6,5 дня)
+  topPinsAt    DateTime?
   updatedAt    DateTime  @updatedAt
 }
 
-/// Сырой кусок страницы аналитики Pinterest от агента (тест «Top Pins», 10.12.2026): label = «<срез>:net|dom|error».
-/// Разбор формата — после первого сбора; старше 14 дней можно удалять.
+/// Лучшие пины аккаунта Pinterest из его аналитики (src/lib/projects/toppins.ts): день сбора × срез × метрика × место.
+/// variant: 7d | 30d | 90d | 30d-new (созданные за 30 дней); metric: outboundClick | impression | save | pinClick | engagement.
+model PrjTopPin {
+  id             String    @id @default(uuid()) @db.Char(36)
+  teamId         String    @db.VarChar(191)
+  site           String    @db.VarChar(190)
+  pinSiteId      String    @db.Char(36)
+  day            String    @db.VarChar(10)
+  variant        String    @db.VarChar(12)
+  metric         String    @db.VarChar(16)
+  rank           Int
+  pinId          String    @db.VarChar(40)
+  title          String    @db.VarChar(255)
+  description    String    @db.Text
+  pinCreatedAt   DateTime?
+  image          String    @db.VarChar(500)
+  value          Int       @default(0)
+  impressions    Int?
+  engagements    Int?
+  pinClicks      Int?
+  outboundClicks Int?
+  saves          Int?
+
+  @@index([teamId, day])
+  @@index([pinSiteId, day, variant, metric])
+}
+
+/// Сырой ответ аналитики Pinterest от агента («Top Pins»): хранится, только если разбор в PrjTopPin не удался или это ошибка
+/// (label «<срез>:top…» / «…:error») — чтобы поправить разбор. Старше 14 дней можно удалять.
 model UplCapture {
   id        String   @id @default(uuid()) @db.Char(36)
   pinSiteId String   @db.Char(36)

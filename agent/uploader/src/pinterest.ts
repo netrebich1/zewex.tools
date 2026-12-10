@@ -1,5 +1,5 @@
 /** Действия на Pinterest: проверка входа и имени, массовая загрузка CSV, пины в расписании на вкладке Created. */
-import type { Page, Request, Response } from "playwright-core";
+import type { Page, Request } from "playwright-core";
 import { AgentError } from "./errors";
 import { browseFeed, humanClick, pause, rand, sleep } from "./humanize";
 import { log } from "./log";
@@ -298,64 +298,76 @@ export async function readAnalytics(page: Page, h: UplHumanize, onStep: (s: stri
 }
 
 /**
- * Тест 10.12.2026: «Top Pins» со страницы аналитики по срезам `S.topVariants`. Формат ответа Pinterest заранее не известен, поэтому
- * порталу уходит сырьё: ответы страницы с пинами (`<срез>:net`) и строки таблицы, как их видно на экране (`<срез>:dom`).
- * Разбор — на портале. Сбой среза остальные не останавливает. Возвращает число отправленных кусков.
+ * «Top Pins» аккаунта (0.1.18, формат проверен 10.12.2026): страница аналитики сама шлёт POST /_/graphql/ с запросом лучших пинов
+ * (variables.numOfPins = 50, sortByMetrics, startDate/endDate, createdInLastNDays). Ловим его и повторяем по срезам `S.topVariants`
+ * (7 / 30 / 90 дней и «созданные за 30 дней»), прося сразу все метрики; если Pinterest так не отдаёт — по одной метрике.
+ * Порталу уходит ответ как есть (`<срез>:top`, для одиночных — `<срез>:top:<МЕТРИКА>`), разбор — на портале. Возвращает число отправленных ответов.
  */
 export async function captureTopPins(page: Page, h: UplHumanize, onStep: (s: string) => Promise<void>, send: (c: TopCapture) => Promise<void>): Promise<number> {
-  let sent = 0;
-  for (const v of S.topVariants) {
-    const u = new URL(S.analytics);
-    for (const [k, val] of Object.entries(v.params)) u.searchParams.set(k, val);
-    const got: Array<{ url: string; req: string | null; body: string }> = [];
-    const waits: Array<Promise<void>> = [];
-    const onRes = (res: Response) => {
-      const url = res.url();
-      if (!/\/_\/graphql|\/resource\//.test(url)) return;
-      waits.push((async () => {
-        try {
-          const body = await res.text();
-          if (body.length < 1500 || !/pin/i.test(body)) return;
-          got.push({ url: url.slice(0, 900), req: (res.request().postData() ?? "").slice(0, 6000) || null, body });
-        } catch { /* ответ уже недоступен */ }
-      })());
-    };
-    page.on("response", onRes);
+  await onStep("топ пинов: открываю аналитику");
+  const cap: { body: string | null; headers: Record<string, string> } = { body: null, headers: {} };
+  const onReq = (req: Request) => {
     try {
-      await onStep(`топ пинов: ${v.label}`);
-      await page.goto(u.toString(), { waitUntil: "domcontentloaded", timeout: 60000 });
-      await pause(h.afterOpen);
-      // Таблица лучших пинов внизу страницы и подгружается при прокрутке.
-      for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, rand(500, 900)).catch(() => {}); await sleep(rand(1200, 2500)); }
-      await sleep(rand(4000, 7000));
-      await Promise.allSettled(waits);
-      const rows = await page.evaluate(() => {
-        const out: Array<{ href: string; text: string; img: string | null }> = [];
-        const seen = new Set<string>();
-        for (const a of Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/pin/"]'))) {
-          const href = a.href;
-          if (seen.has(href)) continue;
-          seen.add(href);
-          let row: HTMLElement = a;
-          for (let i = 0; i < 6 && row.parentElement; i++) { row = row.parentElement; if (row.matches('tr,[role="row"]')) break; }
-          out.push({ href, text: (row.innerText || "").replace(/\s+/g, " ").slice(0, 400), img: row.querySelector("img")?.getAttribute("src") ?? null });
-          if (out.length >= 150) break;
-        }
-        return out;
-      }).catch(() => []);
-      const pageUrl = page.url();
-      await send({ label: `${v.label}:dom`, url: pageUrl, req: null, body: JSON.stringify(rows) }); sent++;
-      for (const g of got.sort((a, b) => b.body.length - a.body.length).slice(0, 8)) {
-        await send({ label: `${v.label}:net`, url: g.url, req: g.req, body: g.body.slice(0, 700_000) }); sent++;
+      if (req.method() !== "POST" || !req.url().includes("/_/graphql")) return;
+      const body = req.postData();
+      if (body && body.includes('"numOfPins"') && body.includes('"sortByMetrics"')) { cap.body = body; cap.headers = req.headers(); }
+    } catch { /* не тот запрос */ }
+  };
+  page.on("request", onReq);
+  try {
+    await page.goto(S.analytics, { waitUntil: "domcontentloaded", timeout: 60000 });
+    await pause(h.afterOpen);
+    // Таблица лучших пинов внизу страницы: запрос уходит при прокрутке.
+    const until = Date.now() + 40_000;
+    while (!cap.body && Date.now() < until) { await page.mouse.wheel(0, rand(500, 900)).catch(() => {}); await sleep(rand(1200, 2500)); }
+    if (!cap.body) { await send({ label: "top:error", url: page.url(), req: null, body: "страница аналитики не запросила лучшие пины" }); return 0; }
+    const q = JSON.parse(cap.body) as { queryHash?: string; variables?: Record<string, unknown> };
+    const pv: Record<string, unknown> = { ...(q.variables ?? {}) };
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    for (const [k, val] of Object.entries(cap.headers)) if (/^(x-|accept$)/i.test(k)) headers[k] = val;
+    const ask = (vars: Record<string, unknown>) => page.evaluate(async (a: { body: string; headers: Record<string, string> }) => {
+      if (!Object.keys(a.headers).some((k) => k.toLowerCase() === "x-csrftoken")) {
+        const m = /(?:^|;\s*)csrftoken=([^;]+)/.exec(document.cookie);
+        if (m) a.headers["x-csrftoken"] = decodeURIComponent(m[1]);
       }
-    } catch (e) {
-      await send({ label: `${v.label}:error`, url: page.url(), req: null, body: String(e instanceof Error ? e.message : e).slice(0, 2000) }).catch(() => {});
-    } finally {
-      page.off("response", onRes);
+      const r = await fetch("/_/graphql/", { method: "POST", credentials: "include", headers: a.headers, body: a.body });
+      return { status: r.status, text: await r.text() };
+    }, { body: JSON.stringify({ ...q, variables: vars }), headers });
+    const end = typeof pv.endDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(pv.endDate) ? pv.endDate : new Date().toISOString().slice(0, 10);
+    const flags = (on: string[]) => ({ isImpression: on.includes("IMPRESSION"), isEngagement: on.includes("ENGAGEMENT"), isPinClick: on.includes("PIN_CLICK"), isOutboundClick: on.includes("OUTBOUND_CLICK"), isSave: on.includes("SAVE") });
+    const lists = (text: string): number => {
+      try {
+        const j = JSON.parse(text) as { data?: Record<string, { data?: Record<string, unknown> } | null> };
+        const d = Object.values(j.data ?? {})[0]?.data ?? {};
+        return Object.values(d).filter((v) => Array.isArray(v) && v.length > 0).length;
+      } catch { return 0; }
+    };
+    let sent = 0, combined = true;
+    for (const v of S.topVariants) {
+      await onStep(`топ пинов: ${v.label}`);
+      const startMs = Date.parse(`${end}T00:00:00Z`) - v.days * 86_400_000;
+      const base = { ...pv, startDate: new Date(startMs).toISOString().slice(0, 10), endDate: end, startTimestamp: Math.round(startMs / 1000), createdInLastNDays: v.createdInLastNDays, numOfPins: 50 };
+      let got = 0;
+      if (combined) {
+        const r = await ask({ ...base, sortByMetrics: S.topMetrics, metricTypes: S.analyticsMetrics, ...flags(S.topMetrics) });
+        got = lists(r.text);
+        if (got >= 2) { await send({ label: `${v.label}:top`, url: null, req: JSON.stringify(base).slice(0, 4000), body: r.text.slice(0, 780_000) }); sent++; }
+        else combined = false;
+      }
+      if (!combined) {
+        for (const m of S.topMetrics) {
+          await sleep(rand(1500, 4000));
+          const r = await ask({ ...base, sortByMetrics: [m], metricTypes: S.analyticsMetrics, ...flags([m]) });
+          if (lists(r.text) >= 1) { await send({ label: `${v.label}:top:${m}`, url: null, req: JSON.stringify(base).slice(0, 4000), body: r.text.slice(0, 780_000) }); sent++; }
+          else await send({ label: `${v.label}:error`, url: null, req: m, body: `HTTP ${r.status}: ${r.text.slice(0, 1500)}` });
+        }
+      }
+      await sleep(rand(2500, 6000));
     }
-    await sleep(rand(3000, 8000));
+    return sent;
+  } finally {
+    page.off("request", onReq);
   }
-  return sent;
 }
 
 /** Последние 10 дней ответа аналитики как есть (обрезано до 4000 символов); не разобрали — начало ответа. */

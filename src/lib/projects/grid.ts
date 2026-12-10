@@ -27,7 +27,7 @@ import { buildRevenueTab } from "./revenue";
 type Target = { team: string; sheet: string; dropOld?: boolean; suffix?: string };
 const ZEWEX_SHEET = "1XNNsdYRlPYkEGZ63XosMLECA7tsRbogCAvRZ9gRLZaA";
 const PINORA_SHEET = "1jM5YH8tK4tmTzwagPCYNvH2eaXFa_o2Y1GZpnE73sT8";
-const TARGETS: Target[] = process.env.PRJ_GRID_TARGETS
+export const GRID_TARGETS: Target[] = process.env.PRJ_GRID_TARGETS
   ? process.env.PRJ_GRID_TARGETS.split(",").map((x) => x.trim().split("=")).filter((x) => x[0] && x[1]).map(([team, sheet]) => ({ team, sheet }))
   : [
       { team: "zewex", sheet: ZEWEX_SHEET, dropOld: true },
@@ -379,7 +379,7 @@ export async function prjGridTick(force = false): Promise<{ written: boolean; si
   running = true;
   try {
     let written = false, total = 0; const errors: string[] = [];
-    for (const t of TARGETS) {
+    for (const t of GRID_TARGETS) {
       try { const r = await writeGrid(t, force); written ||= r.written; total += r.sites; }
       catch (e) { errors.push(`${t.team}: ${e instanceof Error ? e.message.slice(0, 200) : String(e)}`); }
     }

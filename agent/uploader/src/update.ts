@@ -8,13 +8,20 @@
  * Работает только в собранной версии на Windows (dist/*.js); в режиме разработки (tsx) и на других системах — пропуск.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { log } from "./log";
 import { dataDir } from "./paths";
 import { AGENT_VERSION } from "./protocol";
 
 export const UPDATE_EXIT_CODE = 75;
+
+function sameFile(a: string, b: string): boolean {
+  if (statSync(a).size !== statSync(b).size) return false;
+  const sha = (f: string) => createHash("sha1").update(readFileSync(f)).digest("hex");
+  return sha(a) === sha(b);
+}
 const tried = new Set<string>();
 
 function olderVersion(a: string, b: string): boolean {
@@ -73,6 +80,9 @@ export async function maybeUpdate(latest: string | undefined, latestUrl: string 
     if (!existsSync(join(root, "dist", "index.js")) || !existsSync(join(root, "node.exe"))) throw new Error("в архиве нет dist/index.js или node.exe");
     // Сам запускатель не перезаписываем: он выполняется в этот момент (cmd читает файл по ходу).
     rmSync(join(root, "ZewexUploader.cmd"), { force: true });
+    // 10.12.2026: xcopy запускателя обрывается на первом занятом файле, а node.exe занят, пока открыт любой процесс из этой папки
+    // (на ПК владельца висело лишнее окно node.exe — обновление до 0.1.17 не скопировалось). Тот же самый node.exe не копируем вовсе.
+    try { if (sameFile(join(root, "node.exe"), process.execPath)) rmSync(join(root, "node.exe"), { force: true }); } catch { /* копируем как есть */ }
     // Отметку попытки и pending.txt пишем ДО копирования: 28.11.2026 агент 0.1.11 молча падал внутри cpSync, отметка не успевала
     // записаться, и он с утра качал 35 МБ каждые 20 секунд по кругу. Теперь падение при копировании = одна попытка раз в 6 часов.
     writeFileSync(mark, String(Date.now()), "utf8");

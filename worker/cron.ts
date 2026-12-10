@@ -26,6 +26,8 @@ import { prjGridTick } from "@/lib/projects/grid";
 import { metrikaTick } from "@/lib/projects/stats";
 import { revenueTick } from "@/lib/projects/revenue";
 import { oldUrlsTick } from "@/lib/projects/oldurls";
+import { urlTabTick } from "@/lib/projects/urltab";
+import { topPinsTabTick } from "@/lib/projects/toppins";
 import { teamUrlSheetTick } from "@/lib/projects/urlsheet";
 import { recurringTick } from "@/lib/finance/recurring";
 
@@ -121,6 +123,11 @@ ${r.note}`); }).catch((e) => log.warn("copy auto failed", e)), 60_000));
   // Проекты: учёт всех URL статей команды в её таблице CRM (PinOraReport: вкладка = домен сайта, строка = опубликованная статья с типом) — раз в 5 минут, только дописывает.
   const urlSheet = () => teamUrlSheetTick().then((r) => { if (r.written || r.tabs) log.info(`team url sheet: +${r.written} rows, ${r.tabs} new tabs`); if (r.errors.length) log.warn(`team url sheet errors: ${r.errors.join("; ")}`); }).catch((e) => log.warn("team url sheet failed", e));
   timers.push(setTimeout(urlSheet, 7 * 60_000), setInterval(urlSheet, 5 * 60_000));
+  // «Проекты»: вкладки «URL» и «Возраст» (все страницы с трафиком, рекомендации «обновить пины») и «Топ пинов» / «Типы пинов».
+  const urlTab = () => urlTabTick().then((r) => { if (r.written.length) log.info(`url tab: ${r.written.join("; ")}`); if (r.errors.length) log.warn(`url tab errors: ${r.errors.join("; ")}`); }).catch((e) => log.warn("url tab failed", e));
+  timers.push(setTimeout(urlTab, 9 * 60_000), setInterval(urlTab, 30 * 60_000));
+  const topPins = () => topPinsTabTick().then((r) => { if (r.written.length) log.info(`top pins tab: ${r.written.join("; ")}`); if (r.errors.length) log.warn(`top pins tab errors: ${r.errors.join("; ")}`); }).catch((e) => log.warn("top pins tab failed", e));
+  timers.push(setTimeout(topPins, 11 * 60_000), setInterval(topPins, 30 * 60_000));
   // Проекты, вкладка «Трафик»: Яндекс Метрика по токенам команд — новый токен сразу, дальше раз в сутки после 03:00 по Киеву.
   const metrika = () => metrikaTick().then((r) => { if (r.synced.length) log.info(`metrika synced: ${r.synced.join("; ")}`); if (r.errors.length) log.warn(`metrika errors: ${r.errors.join("; ")}`); }).catch((e) => log.warn("metrika tick failed", e));
   timers.push(setTimeout(metrika, 5 * 60_000), setInterval(metrika, 10 * 60_000));

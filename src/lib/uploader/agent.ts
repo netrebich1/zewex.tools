@@ -12,6 +12,7 @@ import { eventText, logEventByPinSite } from "@/lib/projects/events";
 import { matchScore } from "./match";
 import { agentTeamId, teamDolphinToken } from "./teams";
 import { savePinStats } from "@/lib/projects/stats";
+import { saveTopPins } from "@/lib/projects/toppins";
 import { markDayUploaded, markPinsUploaded } from "@/lib/pins/export/uploaded";
 import { STATS_WITH_UPLOAD_MS } from "./stats";
 import { afterReject, canHandleReject, partStep, settleParts } from "./reject";
@@ -48,6 +49,8 @@ export async function authAgent(req: Request): Promise<Ctx> {
 }
 
 type Body = Record<string, unknown>;
+/** «Top Pins» аккаунта снимаем не чаще раза в 6,5 дня (владелец 10.12.2026: «такие анализы можно делать раз в неделю»). */
+const TOP_PINS_EVERY_MS = 6.5 * 86_400_000;
 const str = (v: unknown, max = 190) => (typeof v === "string" ? v.slice(0, max) : null);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : null);
 
@@ -100,10 +103,10 @@ export async function profiles(ctx: Ctx, b: Body) {
 async function toAgentTask(t: UplTask): Promise<AgentTask> {
   const [site, acc] = await Promise.all([
     prisma.pinSite.findUnique({ where: { id: t.pinSiteId }, select: { id: true, name: true } }),
-    prisma.uplAccount.findUnique({ where: { pinSiteId: t.pinSiteId }, select: { profileName: true, pinUsername: true, statsAt: true, topPins: true } }),
+    prisma.uplAccount.findUnique({ where: { pinSiteId: t.pinSiteId }, select: { profileName: true, pinUsername: true, statsAt: true, topPins: true, topPinsAt: true } }),
   ]);
   return {
-    id: t.id, runId: t.runId, phase: t.phase as "upload" | "verify" | "stats", topPins: !!acc?.topPins,
+    id: t.id, runId: t.runId, phase: t.phase as "upload" | "verify" | "stats", topPins: !!acc?.topPins && (!acc.topPinsAt || Date.now() - acc.topPinsAt.getTime() > TOP_PINS_EVERY_MS),
     stats: (t.phase === "upload" || t.phase === "verify") && (!acc?.statsAt || Date.now() - acc.statsAt.getTime() > STATS_WITH_UPLOAD_MS), steps: (t.steps as Step[]) ?? [],
     site: { id: t.pinSiteId, name: site?.name ?? "сайт" }, profileId: t.profileId, profileName: acc?.profileName ?? null, day: t.day,
     fileName: t.fileName, rows: t.rows, fileUrl: t.phase === "upload" ? `/api/uploader/file?task=${t.id}` : null,
@@ -331,8 +334,9 @@ export async function stats(ctx: Ctx, b: Body) {
 }
 
 /**
- * Сырой кусок страницы аналитики («Top Pins», агент 0.1.17+): только для аккаунтов с UplAccount.topPins, до 60 кусков на задание.
- * Хранится как есть в UplCapture — формат Pinterest разбираем после первого сбора.
+ * Ответ аналитики «Top Pins» от агента 0.1.18+ (label «<срез>:top» или «<срез>:top:<МЕТРИКА>»): только для аккаунтов с UplAccount.topPins,
+ * до 60 кусков на задание. Разбор — saveTopPins (src/lib/projects/toppins.ts) → PrjTopPin; сырьё в UplCapture остаётся, только если
+ * разобрать не вышло или агент прислал ошибку.
  */
 export async function capture(ctx: Ctx, b: Body) {
   await touch(ctx, b, "busy");
@@ -341,9 +345,12 @@ export async function capture(ctx: Ctx, b: Body) {
   const acc = await prisma.uplAccount.findUnique({ where: { pinSiteId: t.pinSiteId }, select: { topPins: true } });
   const body = str(b.body, 800_000);
   if (!acc?.topPins || !body) return { ok: true, saved: false };
-  if ((await prisma.uplCapture.count({ where: { taskId: t.id } })) >= 60) return { ok: true, saved: false };
-  await prisma.uplCapture.create({ data: { pinSiteId: t.pinSiteId, taskId: t.id, label: str(b.label, 60) ?? "?", url: str(b.url, 1000), req: str(b.req, 8000), body } });
+  const label = str(b.label, 60) ?? "?";
+  const parsed = await saveTopPins(t.pinSiteId, label, body).catch((e) => { console.error("[uploader] top pins", e); return 0; });
   if (t.status === "LEASED") await prisma.uplTask.update({ where: { id: t.id }, data: { leaseUntil: leaseUntil() } });
+  if (parsed) { await event(t.pinSiteId, t.id, "check", "ok", `топ пинов ${label}: ${parsed} строк`); return { ok: true, saved: true, rows: parsed }; }
+  if ((await prisma.uplCapture.count({ where: { taskId: t.id } })) >= 60) return { ok: true, saved: false };
+  await prisma.uplCapture.create({ data: { pinSiteId: t.pinSiteId, taskId: t.id, label, url: str(b.url, 1000), req: str(b.req, 8000), body } });
   return { ok: true, saved: true };
 }
 
