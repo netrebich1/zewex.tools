@@ -3038,9 +3038,31 @@ model PrjTopPin {
   ourLink        String?   @db.VarChar(700)
   ourBoard       String?   @db.VarChar(191)
   ourAt          DateTime?
+  /// Топик и ниша статьи, на которую ведёт наш пин (refreshTplData): «Подборки 2027», «Christmas», «Блог»…; hair / nails / outfits…
+  ourTopic       String?   @db.VarChar(40)
+  ourNiche       String?   @db.VarChar(40)
 
   @@index([teamId, day])
   @@index([pinSiteId, day, variant, metric])
+}
+
+/// «Аналитика Pinterest → Шаблоны пинов»: сколько наших пинов сделано (опубликовано) на сайте по шаблону, топику и нише статьи.
+/// Пересчитывается целиком по сайту (refreshTplData в lib/projects/tplmade.ts). made30 — опубликованные за последние 30 дней.
+model PrjTplMade {
+  id        String @id @default(uuid()) @db.Char(36)
+  teamId    String @db.VarChar(191)
+  pinSiteId String @db.Char(36)
+  site      String @db.VarChar(190)
+  kind      String @db.VarChar(40)
+  topic     String @db.VarChar(40)
+  niche     String @db.VarChar(40)
+  engine    String @db.VarChar(16)
+  style     String @db.VarChar(120)
+  made      Int    @default(0)
+  made30    Int    @default(0)
+
+  @@index([pinSiteId])
+  @@index([teamId])
 }
 
 /// Сырой ответ аналитики Pinterest от агента («Top Pins»): хранится, только если разбор в PrjTopPin не удался или это ошибка

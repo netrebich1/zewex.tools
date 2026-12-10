@@ -72,9 +72,9 @@ export function TemplateTable({ rows, unit, sitesTotal, avgPer100 }: { rows: Tpl
         <thead><tr>
           <th>Пример</th>
           <th>Шаблон</th>
-          <Th k="made" hint="Сколько пинов этого шаблона опубликовано на проверенных сайтах">Сделано</Th>
-          <Th k="top" hint="Сколько пинов шаблона сейчас стоит в топ-50 аккаунтов">В топ-50</Th>
-          <Th k="hit" hint="Доля сделанных пинов шаблона, которые попали в топ-50">% в топе</Th>
+          <Th k="made" hint="Сколько пинов этого шаблона опубликовано на проверенных сайтах, штук">Сделано, шт</Th>
+          <Th k="top" hint="Сколько пинов шаблона стоит в топ-50 пинов аккаунтов, штук (сумма по сайтам)">В топ-50, шт</Th>
+          <Th k="hit" hint="Доля сделанных пинов шаблона, которые попали в топ-50: «в топ-50, шт» ÷ «сделано, шт»">Доля в топе</Th>
           <Th k="sites" hint="На скольких сайтах шаблон попал в топ-50 / на скольких сайтах он вообще использовался">Сайтов</Th>
           <Th k="value" hint={`Сумма ${unit} у пинов шаблона в топ-50`}>Всего</Th>
           <Th k="avg" hint={`Среднее ${unit} на один пин шаблона, попавший в топ-50`}>На пин в топе</Th>
@@ -123,13 +123,15 @@ export function TemplateTable({ rows, unit, sitesTotal, avgPer100 }: { rows: Tpl
                         </div>
                       )}
                       <table className="table !text-[13px]">
-                        <thead><tr><th>Сайт</th><th className="text-right">Сделано</th><th className="text-right">В топ-50</th><th className="text-right">% в топе</th><th className="text-right">Всего {unit}</th><th className="text-right">На пин в топе</th><th className="text-right">На 100 сделанных</th><th>Вывод</th></tr></thead>
+                        <thead><tr><th>Сайт</th><th>Ниша</th><th className="text-right">Сделано, шт</th><th className="text-right">В топ-50, шт</th><th className="text-right">Мест топа сайта</th><th className="text-right">Доля в топе</th><th className="text-right">Всего {unit}</th><th className="text-right">На пин в топе</th><th className="text-right">На 100 сделанных</th><th>Вывод</th></tr></thead>
                         <tbody>
                           {r.sites.map((s) => (
                             <tr key={s.site}>
                               <td>{s.site}</td>
+                              <td className="text-muted">{s.kind}</td>
                               <td className="text-right tabular-nums">{nf(s.made)}</td>
                               <td className="text-right tabular-nums font-semibold">{s.top}</td>
+                              <td className="text-right tabular-nums">{s.top ? `${s.top * 2}%` : "—"}</td>
                               <td className="text-right tabular-nums">{s.made ? `${f1((s.top / s.made) * 100)}%` : "—"}</td>
                               <td className="text-right tabular-nums">{nf(s.value)}</td>
                               <td className="text-right tabular-nums">{s.top ? f1(s.value / s.top) : "—"}</td>

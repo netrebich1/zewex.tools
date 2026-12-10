@@ -16,6 +16,7 @@
  * Воркер: topPinsTabTick раз в 30 минут (пишет только при изменениях); вручную — `npx tsx scripts/projects/toppins.ts`.
  */
 import { createHash } from "node:crypto";
+import { refreshTplData } from "./tplmade";
 import { prisma } from "@/lib/db";
 import { GRID_TARGETS } from "./grid";
 import { pinSiteDomain } from "./stats";
@@ -217,6 +218,7 @@ let running = false;
 
 export async function topPinsTabTick(force = false): Promise<{ written: string[]; errors: string[] }> {
   await matchTopPins().catch((e) => console.error("[toppins] сверка", e));
+  await refreshTplData().catch((e) => console.error("[toppins] шаблоны", e));
   if (running) return { written: [], errors: [] };
   running = true;
   const written: string[] = [], errors: string[] = [];

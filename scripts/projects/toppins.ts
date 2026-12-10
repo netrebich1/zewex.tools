@@ -5,6 +5,7 @@
  */
 import { prisma } from "@/lib/db";
 import { buildTopTabs, matchTopPins, saveTopPins, topPinsTabTick } from "@/lib/projects/toppins";
+import { refreshTplData } from "@/lib/projects/tplmade";
 
 (async () => {
   if (process.argv[2] === "reparse") {
@@ -13,6 +14,7 @@ import { buildTopTabs, matchTopPins, saveTopPins, topPinsTabTick } from "@/lib/p
     return;
   }
   if (process.argv[2] === "match") { console.log("сверено строк:", await matchTopPins(process.argv[3] === "all")); return; }
+  if (process.argv[2] === "made") { console.log("сайтов пересчитано:", await refreshTplData(true)); return; }
   if (process.argv[2] === "dry") {
     const b = await buildTopTabs(process.argv[3] || "zewex");
     if (!b) { console.log("нет данных"); return; }
