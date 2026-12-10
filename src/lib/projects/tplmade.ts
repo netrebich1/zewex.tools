@@ -24,7 +24,7 @@ const HOLIDAYS: Array<[string, RegExp]> = [
 ];
 export const OLD_TOPIC = "Старые статьи";
 /** Ниша сайта по нише статьи (код сценария): детские статьи нишу сайта не определяют — они пишутся на женских сайтах. */
-const kindOfNiche = (n: string): string | null =>
+export const kindOfNiche = (n: string): string | null =>
   /^mens-/.test(n) ? "Мужские" : /^kids-/.test(n) ? null : /hair|nail|outfit|beauty|makeup|wedding|tattoo/.test(n) ? "Женские" : /interior|decor|home|garden/.test(n) ? "Декор" : /cook|food|recipe/.test(n) ? "Кулинария" : null;
 
 export function topicOf(type: string, keyword: string): string {
@@ -34,6 +34,9 @@ export function topicOf(type: string, keyword: string): string {
   const year = Math.max(0, ...(keyword.match(/20\d\d/g) ?? []).map(Number));
   return year ? `Подборки ${year}` : "Подборки";
 }
+
+/** Топик страницы, которой нет среди статей портала: праздник или сезон по адресу, иначе «Старые статьи». */
+export const pathTopic = (path: string): string => HOLIDAYS.find(([, re]) => re.test(path.replace(/-/g, " ")))?.[0] ?? OLD_TOPIC;
 
 let lastRun = 0;
 /** Пересчёт; `force` — не смотреть на «раз в 3 часа». Возвращает число сайтов. */

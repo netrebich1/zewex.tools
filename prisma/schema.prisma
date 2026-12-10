@@ -3046,6 +3046,35 @@ model PrjTopPin {
   @@index([pinSiteId, day, variant, metric])
 }
 
+/// «Аналитика Pinterest → URL»: страницы от порога визитов за 7 дней (статьи моложе 7 дней и страницы вне сезона не входят).
+/// Пересчитывается целиком по команде вместе с вкладками таблицы (urlTabTick в lib/projects/urltab.ts).
+model PrjUrlRow {
+  id        String @id @default(uuid()) @db.Char(36)
+  teamId    String @db.VarChar(191)
+  site      String @db.VarChar(190)
+  kind      String @db.VarChar(40)
+  url       String @db.VarChar(900)
+  type      String @db.VarChar(40)
+  keyword   String @db.VarChar(255)
+  topic     String @db.VarChar(40)
+  niche     String @db.VarChar(40)
+  published String @db.VarChar(10)
+  age       Int?
+  v7        Int    @default(0)
+  p7        Int    @default(0)
+  d1        Int    @default(0)
+  pd        Int    @default(0)
+  pins      Int    @default(0)
+  lastPin   String @db.VarChar(10)
+  season    String @db.VarChar(160)
+  /// up — выросла, down — упала (в работу), "" — без резкого изменения
+  state     String @db.VarChar(8)
+  rec       String @db.VarChar(160)
+  asOf      String @db.VarChar(10)
+
+  @@index([teamId])
+}
+
 /// «Аналитика Pinterest → Шаблоны пинов»: сколько наших пинов сделано (опубликовано) на сайте по шаблону, топику и нише статьи.
 /// Пересчитывается целиком по сайту (refreshTplData в lib/projects/tplmade.ts). made30 — опубликованные за последние 30 дней.
 model PrjTplMade {

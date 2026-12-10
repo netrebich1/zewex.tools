@@ -5,7 +5,8 @@
  * «видеть все статьи за 60–90 дней и все 90+».
  *
  * Вкладки (строка 1 — итоги, строка 2 — шапка с фильтром):
- *   «URL»              — страницы, у которых ≥ MIN_VISITS визитов за последние 7 дней или за предыдущие 7 (Яндекс Метрика, PrjUrlWeek);
+ *   «URL»              — страницы, у которых ≥ MIN_VISITS (35) визитов за последние 7 дней или за предыдущие 7 (Яндекс Метрика, PrjUrlWeek);
+ *                        статьи моложе YOUNG_DAYS (7) дней не берём — на них ходит наш бот; эти же строки пишутся в PrjUrlRow для портала;
  *                        страницы вне сезона (праздник прошёл / сезон кончается / не сезон), которые не растут, не выводятся вовсе;
  *   «Упали»            — было ≥ MIN_VISITS и стало ≤ 70%, без сезонных спадов и служебных страниц — их берём в работу (обновить пины);
  *   «Выросли»          — стало ≥ MIN_VISITS и ≥ 130% от предыдущих 7 дней — в работу в первую очередь;
@@ -25,6 +26,7 @@ import { GRID_TARGETS } from "./grid";
 import { seasonOf } from "./season";
 import { urlPath, urlWeeks } from "./stats";
 import { collectTeamUrls } from "./urlsheet";
+import { kindOfNiche, pathTopic, topicOf } from "./tplmade";
 
 export const URL_TAB = "URL";
 export const DOWN_TAB = "Упали";
@@ -33,7 +35,9 @@ export const AGE60_TAB = "Статьи 60–90 дн";
 export const AGE90_TAB = "Статьи 90+";
 export const AGE_TAB = "Возраст";
 /** Порог «с этой страницей стоит работать» (визитов за 7 дней) и доли изменения. */
-const MIN_VISITS = 40, DROP_TO = 0.7, GROW_TO = 1.3;
+const MIN_VISITS = 35, DROP_TO = 0.7, GROW_TO = 1.3;
+/** Статьи моложе стольких дней не берём: первые дни на них ходит наш же бот и прямые заходы (владелец 10.12.2026). */
+const YOUNG_DAYS = 7;
 const TZ = process.env.SHEETS_TZ || "Europe/Kyiv";
 const HEADER = ["Сайт", "URL", "Тип", "Ключ", "Опубликована", "Возраст, дн", "Визиты 7 дн", "Пред. 7 дн", "Изменение", "Изменение, %", "День", "Тот же день нед. назад", "Пинов залито", "Последний пин", "Сезон / праздник", "Рекомендация"];
 const WIDTHS = [170, 430, 90, 260, 105, 80, 85, 85, 85, 90, 70, 100, 85, 105, 250, 250];
@@ -47,7 +51,8 @@ const rgb = (r: number, g: number, b: number) => ({ red: r / 255, green: g / 255
 const share = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 1000 : "");
 
 export type Cell = string | number;
-type Built = { tabs: Array<{ title: string; values: Cell[][] }>; age: Cell[][]; down: number; up: number; asOf: string | null };
+export type UrlDbRow = { site: string; kind: string; url: string; type: string; keyword: string; topic: string; niche: string; published: string; age: number | null; v7: number; p7: number; d1: number; pd: number; pins: number; lastPin: string; season: string; state: string; rec: string; asOf: string };
+type Built = { tabs: Array<{ title: string; values: Cell[][] }>; age: Cell[][]; down: number; up: number; asOf: string | null; rows: UrlDbRow[] };
 type Meta = { sheets?: Array<{ properties?: { sheetId?: number; title?: string }; conditionalFormats?: unknown[]; basicFilter?: unknown }> };
 
 /**
@@ -94,8 +99,16 @@ export async function buildUrlTabs(teamSlug: string, sync = true): Promise<Built
   if (sync) await syncPostDates(sites, today).catch((e) => console.error("[urltab] даты записей", e));
 
   // Статьи портала: домен|путь → тип, ключ, дата публикации.
-  const info = new Map<string, { type: string; keyword: string; at: string }>();
-  for (const [d, rows] of await collectTeamUrls(teamSlug)) for (const r of rows) info.set(`${d}|${urlPath(r.url)}`, { type: r.type, keyword: r.keyword, at: dayOf(r.at) });
+  const info = new Map<string, { type: string; keyword: string; niche: string; at: string }>();
+  const siteKinds = new Map<string, Map<string, number>>();
+  for (const [d, rows] of await collectTeamUrls(teamSlug)) for (const r of rows) {
+    info.set(`${d}|${urlPath(r.url)}`, { type: r.type, keyword: r.keyword, niche: r.niche || "", at: dayOf(r.at) });
+    const k = kindOfNiche(r.niche || "");
+    if (k && k !== "Мужские") { const m = siteKinds.get(d) ?? siteKinds.set(d, new Map()).get(d)!; m.set(k, (m.get(k) ?? 0) + 1); }
+  }
+  // Ниша сайта: по нишам его статей, иначе как посчитано для «Шаблонов пинов» (PrjTplMade), иначе «Другое».
+  const madeKind = new Map((await prisma.prjTplMade.groupBy({ by: ["site", "kind"] })).map((x) => [x.site, x.kind]));
+  const kindOfSite = (d: string) => [...(siteKinds.get(d) ?? [])].sort((a, b) => b[1] - a[1])[0]?.[0] ?? madeKind.get(d) ?? "Другое";
   // Даты записей WordPress (все статьи сайта, в том числе написанные до портала).
   const wpDate = new Map<string, string>();
   for (let i = 0; i < sites.length; i += 20) {
@@ -117,7 +130,7 @@ export async function buildUrlTabs(teamSlug: string, sync = true): Promise<Built
 
   let asOf: string | null = null;
   for (const m of weeks.values()) for (const w of m.values()) { if (!asOf || w.asOf > asOf) asOf = w.asOf; break; }
-  type Row = { cells: Cell[]; v7: number; p7: number; d1: number; pd: number; age: number | null; drop: boolean; grow: boolean; work: boolean; hidden: boolean };
+  type Row = { cells: Cell[]; v7: number; p7: number; d1: number; pd: number; age: number | null; drop: boolean; grow: boolean; work: boolean; hidden: boolean; db: UrlDbRow };
   const all: Row[] = [];
   const keys = new Set<string>();
   for (const [site, m] of weeks) for (const path of m.keys()) keys.add(`${site}|${path}`);
@@ -133,8 +146,9 @@ export async function buildUrlTabs(teamSlug: string, sync = true): Promise<Built
     if (!v7 && !p7 && (age == null || age < 60)) continue;
     const service = !a && !p && SERVICE.test(path);
     const season = seasonOf(`${path} ${a?.keyword ?? ""}`, today);
-    const drop = p7 >= MIN_VISITS && v7 <= p7 * DROP_TO;
-    const grow = !drop && !service && v7 >= MIN_VISITS && v7 >= p7 * GROW_TO;
+    const young = age != null && age < YOUNG_DAYS;
+    const drop = !young && p7 >= MIN_VISITS && v7 <= p7 * DROP_TO;
+    const grow = !young && !drop && !service && v7 >= MIN_VISITS && v7 >= p7 * GROW_TO;
     const seasonal = !!season && season.state !== "in";
     const stale = p ? days(p.last) : null;
     const work = drop && !service && !seasonal;
@@ -145,7 +159,8 @@ export async function buildUrlTabs(teamSlug: string, sync = true): Promise<Built
       cells: [site, `https://${site}${path === "/" ? "/" : `${path}/`}`, a?.type ?? "", a?.keyword ?? "", pub, age ?? "", v7, p7, v7 - p7, share(v7 - p7, p7), w?.day1 ?? 0, w?.prevDay ?? 0, p?.n ?? 0, p?.last ?? "", season?.note ?? "", rec],
       v7, p7, d1: w?.day1 ?? 0, pd: w?.prevDay ?? 0, age, drop, grow, work,
       // Владелец 10.12.2026: страницы вне сезона, которые не растут, в выгрузку не брать вовсе — «пины туда ничего не поменяют».
-      hidden: service || (seasonal && !grow),
+      hidden: young || service || (seasonal && !grow),
+      db: { site, kind: kindOfSite(site), url: `https://${site}${path === "/" ? "/" : `${path}/`}`.slice(0, 900), type: a?.type ?? "", keyword: (a?.keyword ?? "").slice(0, 255), topic: a ? topicOf(a.type, a.keyword) : pathTopic(path), niche: (a?.niche ?? "").slice(0, 40), published: pub, age, v7, p7, d1: w?.day1 ?? 0, pd: w?.prevDay ?? 0, pins: p?.n ?? 0, lastPin: p?.last ?? "", season: (season?.note ?? "").slice(0, 160), state: work ? "down" : grow ? "up" : "", rec: rec.slice(0, 160), asOf: asOf ?? "" },
     });
   }
   if (!all.length) return null;
@@ -162,7 +177,7 @@ export async function buildUrlTabs(teamSlug: string, sync = true): Promise<Built
   const down = all.filter((r) => r.work), up = all.filter((r) => r.grow);
   const byV = (a: Row, b: Row) => b.v7 - a.v7 || b.p7 - a.p7;
   const tabs = [
-    tab(URL_TAB, active, `Страницы от ${MIN_VISITS} визитов за 7 дней (сейчас или неделей раньше), без страниц вне сезона. Фильтры — в шапке ниже`, byV, `упали: ${down.length} · выросли: ${up.length} · скрыто вне сезона: ${hiddenN}`),
+    tab(URL_TAB, active, `Страницы от ${MIN_VISITS} визитов за 7 дней (сейчас или неделей раньше), без статей моложе ${YOUNG_DAYS} дней и страниц вне сезона. Фильтры — в шапке ниже`, byV, `упали: ${down.length} · выросли: ${up.length} · скрыто вне сезона: ${hiddenN}`),
     tab(DOWN_TAB, down, `Было от ${MIN_VISITS} визитов и упало на 30% и больше. Сезонные спады и служебные страницы сюда не попадают`, (a, b) => (b.p7 - b.v7) - (a.p7 - a.v7), "обновить пины"),
     tab(UP_TAB, up, `Стало от ${MIN_VISITS} визитов и выросло на 30% и больше — в работу в первую очередь`, (a, b) => (b.v7 - b.p7) - (a.v7 - a.p7), "добавить пинов / похожие статьи"),
     tab(AGE60_TAB, all.filter((r) => r.age != null && r.age >= 60 && r.age <= 90), "Все статьи возрастом 60–90 дней (по дате публикации), с трафиком и без", byV, ""),
@@ -181,7 +196,15 @@ export async function buildUrlTabs(teamSlug: string, sync = true): Promise<Built
       age.push([t, label, part.length, live, share(live, part.length), v, Math.round((v / part.length) * 100) / 100, pv, share(v - pv, pv)]);
     }
   }
-  return { tabs, age, down: down.length, up: up.length, asOf };
+  return { tabs, age, down: down.length, up: up.length, asOf, rows: active.map((r) => r.db) };
+}
+
+/** Строки вкладки «URL» → PrjUrlRow (страница /pinterest/analytics/urls читает их оттуда). Команда переписывается целиком. */
+async function saveUrlRows(teamSlug: string, rows: UrlDbRow[]): Promise<void> {
+  const team = await prisma.team.findUnique({ where: { slug: teamSlug }, select: { id: true } });
+  if (!team) return;
+  await prisma.prjUrlRow.deleteMany({ where: { teamId: team.id } });
+  for (let i = 0; i < rows.length; i += 500) await prisma.prjUrlRow.createMany({ data: rows.slice(i, i + 500).map((r) => ({ teamId: team.id, ...r })) });
 }
 
 const lastHash = new Map<string, string>();
@@ -240,6 +263,7 @@ export async function urlTabTick(force = false): Promise<{ written: string[]; er
       try {
         const b = await buildUrlTabs(t.team);
         if (!b) continue;
+        await saveUrlRows(t.team, b.rows).catch((e) => console.error("[urltab] строки для портала", e));
         const key = `${t.sheet}|${t.team}`;
         const hash = createHash("sha1").update(JSON.stringify([b.tabs, b.age])).digest("hex");
         if (!force && lastHash.get(key) === hash) continue;
