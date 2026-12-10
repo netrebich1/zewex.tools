@@ -21,8 +21,8 @@ import { getHost, type Ctx2D, type HostImage } from "./host";
 import type { CanvasPalette } from "./recipe";
 
 export type StudioLayout =
-  | "panel" | "overlay" | "card" | "window" | "label" | "band" | "matte"
-  | "grid-label" | "header-grid" | "footer-grid" | "hero-row" | "band-middle" | "hero-side" | "windows";
+  | "panel" | "overlay" | "card" | "window" | "label" | "band" | "matte" | "highlight"
+  | "grid-label" | "grid-highlight" | "strips" | "header-grid" | "footer-grid" | "hero-row" | "band-middle" | "hero-side" | "windows";
 
 export interface StudioSpec {
   layout: StudioLayout;
@@ -45,6 +45,8 @@ export interface StudioSpec {
   cta?: "pill" | "outline" | "text";
   /** Украшение блока: линия с ромбом, точки-конфетти, звёздочки, фестончатый край панели. */
   decor?: "diamond" | "dots" | "stars" | "scallop" | "frame" | "bar" | "corners";
+  /** panel: фото с отступом от краёв и скруглёнными углами (вид «карточки»). */
+  inset?: boolean;
   /** hero-side: большое фото справa, три слева. */
   flip?: boolean;
   /** Форма окна фото (window / windows). */
@@ -289,6 +291,43 @@ function buildBlock(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>,
   } };
 }
 
+/**
+ * Заголовок «маркером»: каждая строка на своей плашке (highlight / grid-highlight). Надзаголовок —
+ * маленькая плашка акцентом, кнопка — пилюля. Читается на любом фото без затемнения.
+ */
+function highlightBlock(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, tone: Tone, maxW: number, maxH: number): Block {
+  const s = a.studio, r = s.radius ?? 0;
+  const kicker = (a.text.kicker || "").trim().toLocaleUpperCase(), cta = (a.text.cta || "").trim().toLocaleUpperCase();
+  const padX = 30, kh = kicker ? 54 + 12 : 0, ch = cta ? 74 + 26 : 0;
+  const fit = fitTitle(ctx, titleText(a.text.title, s.title.case), f.title, s.title.weight, s.title, maxW - padX * 2, (maxH - kh - ch) / 1.34);
+  const bh = Math.round(fit.size * 1.26), step = bh + 10;
+  const h = kh + fit.lines.length * step - 10 + ch;
+  const accentInk = ratio(tone.onAccent, tone.accent) >= 3 ? tone.onAccent : tone.bg;
+  return { h, draw: (x, w, top, align = s.align ?? "left") => {
+    let y = top;
+    ctx.save();
+    if (kicker) {
+      setFont(ctx, f.sans, 700, 26); const tw = trackedWidth(ctx, kicker, 6), bw = tw + 44, bx = align === "left" ? x : x + (w - bw) / 2;
+      ctx.fillStyle = tone.accent; roundRect(ctx, bx, y, bw, 54, Math.min(r, 27)); ctx.fill();
+      ctx.fillStyle = accentInk; drawTracked(ctx, kicker, bx + 22 + 3, y + 36, 6);
+      y += kh;
+    }
+    for (const line of fit.lines) {
+      setFont(ctx, f.title, s.title.weight, fit.size);
+      const tw = trackedWidth(ctx, line, fit.tracking), bw = tw + padX * 2, bx = align === "left" ? x : x + (w - bw) / 2;
+      ctx.fillStyle = tone.bg; roundRect(ctx, bx, y, bw, bh, Math.min(r, bh / 2)); ctx.fill();
+      ctx.fillStyle = tone.ink; drawTracked(ctx, line, bx + padX, y + bh / 2 + fit.size * 0.35, fit.tracking);
+      y += step;
+    }
+    if (cta) {
+      y += 16; setFont(ctx, f.sans, 700, 27); const tw = trackedWidth(ctx, cta, 5), bw = tw + 92, bx = align === "left" ? x : x + (w - bw) / 2;
+      ctx.fillStyle = tone.accent; roundRect(ctx, bx, y, bw, 74, 37); ctx.fill();
+      ctx.fillStyle = accentInk; drawTracked(ctx, cta, bx + 46 + 2.5, y + 37 + 27 * 0.36, 5);
+    }
+    ctx.restore();
+  } };
+}
+
 /* ---------- фото и украшения ---------- */
 
 function shapePath(ctx: Ctx2D, b: Box, shape: "rect" | "arch" | "round", radius: number) {
@@ -377,9 +416,12 @@ const LAYOUTS: Record<StudioLayout, Draw> = {
     const block = buildBlock(ctx, a, f, { maxW: W - M * 2, maxH: 620, tone });
     const ph = clamp(block.h + 130, 360, 740);
     const panel: Box = top ? { x: 0, y: 0, w: W, h: ph } : { x: 0, y: H - ph, w: W, h: ph };
-    photo(ctx, a, 0, top ? { x: 0, y: ph, w: W, h: H - ph } : { x: 0, y: 0, w: W, h: H - ph });
-    ctx.fillStyle = tone.bg; ctx.fillRect(panel.x, panel.y, panel.w, panel.h);
-    if (s.decor === "scallop") scallop(ctx, top ? ph : H - ph, tone.bg, !top);
+    if (s.inset) {
+      const m = 36; ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
+      photo(ctx, a, 0, top ? { x: m, y: ph, w: W - m * 2, h: H - ph - m } : { x: m, y: m, w: W - m * 2, h: H - ph - m }, "round", s.radius ?? 0);
+    } else photo(ctx, a, 0, top ? { x: 0, y: ph, w: W, h: H - ph } : { x: 0, y: 0, w: W, h: H - ph });
+    if (!s.inset) { ctx.fillStyle = tone.bg; ctx.fillRect(panel.x, panel.y, panel.w, panel.h); }
+    if (s.decor === "scallop" && !s.inset) scallop(ctx, top ? ph : H - ph, tone.bg, !top);
     const by = panel.y + (ph - block.h) / 2;
     decorPanel(ctx, a, panel, tone, { x: M, y: by, w: W - M * 2, h: block.h });
     block.draw(M, W - M * 2, by);
@@ -462,7 +504,36 @@ const LAYOUTS: Record<StudioLayout, Draw> = {
     block.draw(M, W - M * 2, by);
     if (wantBadge(a)) badge(ctx, a, f, box.x + box.w - 110, box.y + ph - 6, 88);
   },
+  highlight(ctx, a, f) {
+    const s = a.studio, tone = toneOf(a.palette, s.invert);
+    photo(ctx, a, 0, { x: 0, y: 0, w: W, h: H });
+    const block = highlightBlock(ctx, a, f, tone, W - M * 2, 560);
+    block.draw(M, W - M * 2, H - 120 - block.h);
+    if (a.domain) { setFont(ctx, f.sans, 600, 24); ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = 8; drawLine(ctx, a.domain.toLocaleLowerCase(), M, W - M * 2, H - 56, 3, s.align ?? "left"); ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; }
+    if (wantBadge(a)) badge(ctx, a, f, W - 140, 140, 92);
+  },
 
+  "grid-highlight"(ctx, a, f) {
+    const s = a.studio, tone = toneOf(a.palette, s.invert), g = s.gutter ?? 8;
+    ctx.fillStyle = a.palette.bg; ctx.fillRect(0, 0, W, H);
+    const cw = (W - g) / 2, chh = (H - g) / 2;
+    [[0, 0], [cw + g, 0], [0, chh + g], [cw + g, chh + g]].forEach(([x, y], i) => photo(ctx, a, i, { x, y, w: cw, h: chh }));
+    const block = highlightBlock(ctx, a, f, tone, W - M * 2, 520);
+    block.draw(M, W - M * 2, (H - block.h) / 2, "center");
+    if (wantBadge(a)) badge(ctx, a, f, W - 130, 130, 86);
+  },
+  strips(ctx, a, f) {
+    // Четыре вертикальные полосы-фото и панель с заголовком снизу: высокие кадры хорошо держат образ в рост.
+    const s = a.studio, tone = toneOf(a.palette, s.invert), g = s.gutter ?? 8, r = s.radius ?? 0, side = r ? 36 : 0;
+    ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
+    const block = buildBlock(ctx, a, f, { maxW: W - M * 2, maxH: 470, tone });
+    const ph = clamp(block.h + 110, 320, 570), sw = (W - side * 2 - g * 3) / 4;
+    for (let i = 0; i < 4; i++) photo(ctx, a, i, { x: side + i * (sw + g), y: side, w: sw, h: H - ph - side }, r ? "round" : "rect", r);
+    const panel: Box = { x: 0, y: H - ph, w: W, h: ph }, by = panel.y + (ph - block.h) / 2;
+    decorPanel(ctx, a, panel, tone, { x: M, y: by, w: W - M * 2, h: block.h });
+    block.draw(M, W - M * 2, by);
+    if (wantBadge(a)) badge(ctx, a, f, W - 130, panel.y - 6, 84);
+  },
   "grid-label"(ctx, a, f) {
     const s = a.studio, tone = toneOf(a.palette, s.invert), g = s.gutter ?? 10, r = s.radius ?? 0;
     ctx.fillStyle = a.palette.bg; ctx.fillRect(0, 0, W, H);
@@ -563,7 +634,7 @@ const LAYOUTS: Record<StudioLayout, Draw> = {
 
 export const STUDIO_LAYOUTS = Object.keys(LAYOUTS) as StudioLayout[];
 /** Сколько фото нужно раскладке. */
-export const studioPhotoCount = (layout: StudioLayout): 1 | 4 => (["panel", "overlay", "card", "window", "label", "band", "matte"].includes(layout) ? 1 : 4);
+export const studioPhotoCount = (layout: StudioLayout): 1 | 4 => (["panel", "overlay", "card", "window", "label", "band", "matte", "highlight"].includes(layout) ? 1 : 4);
 
 export async function renderStudioPin(a: StudioArgs): Promise<{ jpeg: Buffer; issues: string[] }> {
   if (!a.photos.length) throw new Error("Нет фото для рендера");

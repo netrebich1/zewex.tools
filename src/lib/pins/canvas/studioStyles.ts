@@ -119,7 +119,7 @@ const m = (id: string, name: string, studio: StudioSpec, ...p: CanvasPalette[]) 
 const t = (id: string, name: string, studio: StudioSpec, ...p: CanvasPalette[]) => style("tattoo", `zxt:${id}`, name, studio, p);
 const d = (id: string, name: string, studio: StudioSpec, ...p: CanvasPalette[]) => style("wedding", `zxd:${id}`, name, studio, p);
 
-export const STUDIO_STYLES: Array<{ id: string; category: string; spec: StyleSpec }> = [
+const BASE_STYLES: Array<{ id: string; category: string; spec: StyleSpec }> = [
   /* ====================== Женские · 1 фото ====================== */
   w("panel-serif", "Панель, антиква", { layout: "panel", pos: "bottom", fonts: { title: "Playfair Display", sans: "Jost" }, title: serif(96), decor: "diamond", cta: "text", number: "above" }, WP.ivory, WP.blush, WP.sage, WP.mocha),
   w("panel-script", "Панель, рукописное слово", { layout: "panel", pos: "bottom", fonts: { title: "Cormorant Garamond", sans: "Montserrat", script: "Great Vibes" }, title: caps(84, 600, 4, { scriptLast: true }), cta: "outline" }, WP.blush, WP.ivory, WP.lilac, WP.terra),
@@ -210,6 +210,194 @@ export const STUDIO_STYLES: Array<{ id: string; category: string; spec: StyleSpe
   d("footer-garamond", "Сетка и подпись", { layout: "footer-grid", gutter: 10, fonts: { title: "Cormorant Garamond", sans: "Montserrat" }, title: serif(100, 600), decor: "diamond", cta: "text", number: "badge" }, DP.gold, DP.eucalyptus, DP.mauve, DP.blue),
   d("hero-row", "Большое фото и ряд", { layout: "hero-row", gutter: 8, fonts: { title: "Prata", sans: "Montserrat" }, title: serif(82, 400, { leading: 1.14 }), decor: "diamond", cta: "text" }, DP.champagne, DP.gold, DP.rose, DP.eucalyptus),
   d("band-tenor", "Лента по центру", { layout: "band-middle", gutter: 8, fonts: { title: "Tenor Sans", sans: "Montserrat" }, title: caps(72, 400, 5), cta: "outline", number: "badge" }, DP.gold, DP.blacktie, DP.eucalyptus, DP.rose),
+];
+
+/* ====================== Расширение пачки (2026-12-10): раскладка × шрифтовая пара × палитры ====================== */
+
+/** Дополнительные палитры: тренды 2026 (тёплые земляные, масляно-жёлтый, вишня, матча, шоколад) и контрастные. */
+const WP2 = {
+  mono: P("st-w-mono", "Cream + black", "#F5F0E8", "#111111", "#111111", "#E8E0D2", "#FFFFFF"),
+  espresso: P("st-w-espresso", "Espresso", "#3B2A22", "#F5EBDD", "#D8B892", "#4A362C", "#3B2A22"),
+  butter: P("st-w-butter", "Butter yellow", "#FBF3D0", "#3A3320", "#B58A1E", "#F3E7B0", "#FFFFFF"),
+  cherry: P("st-w-cherry", "Cherry", "#7A0F1F", "#FCEEEA", "#F3C6B8", "#8C1C2D", "#4A0812"),
+  matcha: P("st-w-matcha", "Matcha", "#E4EDD3", "#2A3A1E", "#5F8C3A", "#D3E0BC", "#FFFFFF"),
+  sky: P("st-w-sky", "Sky blue", "#DCEBF7", "#1D2F45", "#2F6FA8", "#C6DCEF", "#FFFFFF"),
+  pink: P("st-w-pink", "Soft pink + magenta", "#FCE4EC", "#3D1F2B", "#D6336C", "#F8CADA", "#FFFFFF"),
+  choco: P("st-w-choco-pink", "Chocolate + pink", "#4A2C2A", "#FCE8E6", "#F2B5B0", "#5A3836", "#4A2C2A"),
+  sandolive: P("st-w-sand-olive", "Sand + olive", "#EFE9DC", "#2E3022", "#6B6F3A", "#E0D8C4", "#FFFFFF"),
+  aubergine: P("st-w-aubergine", "Aubergine", "#3A2340", "#F4ECF5", "#CDA7D8", "#48304F", "#3A2340"),
+};
+const KP2 = {
+  lime: P("st-k-lime", "Lemon lime", "#F4F8D0", "#2D3A1A", "#56861A", "#E6EFAE", "#FFFFFF", "#FF8A5B"),
+  coral: P("st-k-coral", "Coral", "#FFE3DA", "#4A2A22", "#F0603F", "#FFCDBD", "#FFFFFF", "#3BB3A5"),
+  aqua: P("st-k-aqua", "Aqua", "#DDF5F7", "#17414A", "#1697A6", "#C2EBEF", "#FFFFFF", "#FFB03A"),
+  sun: P("st-k-sunshine", "Sunshine", "#FFD95A", "#2B2A4C", "#2B2A4C", "#FFE78F", "#FFFFFF", "#EA5455"),
+  grape: P("st-k-grape", "Grape", "#5B3FA8", "#FFFFFF", "#FFD166", "#6B4FB8", "#3A2470", "#FFFFFF"),
+  candy: P("st-k-candy", "Candy", "#FDE2F3", "#3F2A56", "#9D4EDD", "#F7CBEA", "#FFFFFF", "#FF9F1C"),
+  tomato: P("st-k-tomato", "Tomato", "#C93A24", "#FFFFFF", "#FFE8A3", "#D54C36", "#7A1E12", "#FFFFFF"),
+};
+const MP2 = {
+  khaki: P("st-m-khaki", "Khaki + olive", "#D9D4BE", "#22241A", "#565B2E", "#C9C3A8", "#FFFFFF"),
+  denim: P("st-m-denim", "Denim", "#DCE4EE", "#172536", "#2B4C7E", "#C9D5E3", "#FFFFFF"),
+  burgundy: P("st-m-burgundy", "Burgundy", "#4A1620", "#F4EAE0", "#D9B08C", "#5A2029", "#4A1620"),
+  stone: P("st-m-stone", "Stone + black", "#F2F0EB", "#1A1A1A", "#1A1A1A", "#E3E0D8", "#FFFFFF"),
+  rust: P("st-m-rust", "Rust", "#B4532A", "#FFF7EE", "#FFE0C2", "#C2623A", "#5C2610"),
+  midnight: P("st-m-midnight", "Midnight", "#0F1B2D", "#EAF0F7", "#6FB1E8", "#1A2940", "#0F1B2D"),
+  espresso: P("st-m-espresso", "Espresso", "#2E211B", "#F3E9DC", "#D2A679", "#3B2B23", "#2E211B"),
+};
+const TP2 = {
+  blackred: P("st-t-black-red", "Black + red", "#0E0E0E", "#F4F1EC", "#C22B2B", "#1C1C1C", "#FFFFFF"),
+  ash: P("st-t-ash", "Ash", "#D9D6D0", "#151515", "#151515", "#C9C5BD", "#F4F1EC"),
+  sepia: P("st-t-sepia", "Sepia", "#3A2A1E", "#F0E3CE", "#D1A56A", "#48362A", "#3A2A1E"),
+  teal: P("st-t-teal-ink", "Teal ink", "#12303A", "#EAF1EF", "#8FC7C0", "#1B3F4A", "#0B1F26"),
+  blush: P("st-t-blush-ink", "Blush + ink", "#F1E3DC", "#1E1716", "#8A3B3B", "#E6D2C8", "#FFFFFF"),
+};
+const DP2 = {
+  pearl: P("st-d-pearl", "Pearl", "#F7F5F0", "#2B2B2B", "#9A8F78", "#ECE8DE", "#FFFFFF"),
+  terra: P("st-d-terracotta", "Terracotta", "#F6E7DC", "#3B241B", "#B8683F", "#EDD5C3", "#FFFFFF"),
+  lavender: P("st-d-lavender", "Lavender", "#EEEAF6", "#2E2940", "#7D6BB0", "#DED8EE", "#FFFFFF"),
+  emerald: P("st-d-emerald", "Emerald + gold", "#143D33", "#F5EFE2", "#D9BE8A", "#1C4B40", "#0E2A23"),
+  burgundy: P("st-d-burgundy", "Burgundy + gold", "#5A1626", "#FBEFE8", "#E6C79C", "#6A2233", "#3A0C17"),
+  peach: P("st-d-peach", "Peach", "#FBE8DD", "#3D2A22", "#B96A44", "#F4D5C3", "#FFFFFF"),
+};
+
+type Kind = "serif" | "caps" | "cond" | "round" | "sans";
+/** Шрифтовая пара: заголовок + мелкий текст. k — поправка кегля под ширину букв. */
+type Pair = { slug: string; name: string; title: string; sans: string; kind: Kind; weight: number; k?: number; script?: string };
+const mkTitle = (p: Pair, base: number): Title => {
+  const size = base * (p.k ?? 1);
+  if (p.kind === "caps") return caps(size * 0.86, p.weight, 3.5);
+  if (p.kind === "cond") return cond(size, p.weight, 1.5);
+  if (p.kind === "round") return round(size, p.weight);
+  if (p.kind === "sans") return serif(size * 0.94, p.weight, { leading: 1.06 });
+  return serif(size, p.weight);
+};
+const PAIRS: Record<StyleAudience, Pair[]> = {
+  women: [
+    { slug: "instrument", name: "Instrument Serif", title: "Instrument Serif", sans: "Inter", kind: "serif", weight: 400, k: 1.12 },
+    { slug: "bricolage", name: "Bricolage Grotesque", title: "Bricolage Grotesque", sans: "Inter", kind: "sans", weight: 800 },
+    { slug: "playfair", name: "Playfair Display", title: "Playfair Display", sans: "Inter", kind: "serif", weight: 700 },
+    { slug: "syne", name: "Syne", title: "Syne", sans: "Inter", kind: "sans", weight: 800, k: 0.9 },
+    { slug: "cormorant", name: "Cormorant Garamond", title: "Cormorant Garamond", sans: "Montserrat", kind: "serif", weight: 700, k: 1.14 },
+    { slug: "manrope", name: "Manrope", title: "Manrope", sans: "Manrope", kind: "sans", weight: 800 },
+    { slug: "lora", name: "Lora", title: "Lora", sans: "Nunito Sans", kind: "serif", weight: 600 },
+    { slug: "raleway-caps", name: "Raleway, капс", title: "Raleway", sans: "Raleway", kind: "caps", weight: 700 },
+    { slug: "yeseva", name: "Yeseva One", title: "Yeseva One", sans: "Mulish", kind: "serif", weight: 400, k: 0.96 },
+    { slug: "oswald", name: "Oswald, капс", title: "Oswald", sans: "Inter", kind: "cond", weight: 600 },
+    { slug: "spectral", name: "Spectral", title: "Spectral", sans: "Inter", kind: "serif", weight: 600 },
+    { slug: "unbounded", name: "Unbounded", title: "Unbounded", sans: "Manrope", kind: "sans", weight: 700, k: 0.74 },
+    { slug: "noto-display", name: "Noto Serif Display", title: "Noto Serif Display", sans: "Inter", kind: "serif", weight: 600, k: 1.04 },
+  ],
+  kids: [
+    { slug: "baloo", name: "Baloo 2", title: "Baloo 2", sans: "Nunito", kind: "round", weight: 800 },
+    { slug: "nunito", name: "Nunito", title: "Nunito", sans: "Nunito", kind: "round", weight: 900 },
+    { slug: "rubik", name: "Rubik", title: "Rubik", sans: "Rubik", kind: "round", weight: 800, k: 0.96 },
+    { slug: "shantell", name: "Shantell Sans", title: "Shantell Sans", sans: "Nunito", kind: "round", weight: 800, k: 0.94 },
+    { slug: "mplus", name: "M PLUS Rounded", title: "M PLUS Rounded 1c", sans: "Nunito", kind: "round", weight: 800 },
+    { slug: "balsamiq", name: "Balsamiq Sans", title: "Balsamiq Sans", sans: "Nunito", kind: "round", weight: 700 },
+    { slug: "bricolage", name: "Bricolage Grotesque", title: "Bricolage Grotesque", sans: "Nunito", kind: "round", weight: 800 },
+    { slug: "comfortaa", name: "Comfortaa", title: "Comfortaa", sans: "Nunito", kind: "round", weight: 700, k: 0.88 },
+    { slug: "alternates", name: "Montserrat Alternates", title: "Montserrat Alternates", sans: "Nunito", kind: "round", weight: 800, k: 0.9 },
+    { slug: "pangolin", name: "Pangolin", title: "Pangolin", sans: "Nunito", kind: "round", weight: 400, k: 1.04 },
+    { slug: "zenmaru", name: "Zen Maru Gothic", title: "Zen Maru Gothic", sans: "Nunito", kind: "round", weight: 900 },
+  ],
+  men: [
+    { slug: "oswald", name: "Oswald", title: "Oswald", sans: "Inter", kind: "cond", weight: 700 },
+    { slug: "inter-tight", name: "Inter Tight", title: "Inter Tight", sans: "Inter", kind: "sans", weight: 800 },
+    { slug: "bebas", name: "Bebas Neue", title: "Bebas Neue", sans: "Inter", kind: "cond", weight: 400, k: 1.12 },
+    { slug: "bitter", name: "Bitter", title: "Bitter", sans: "Inter", kind: "serif", weight: 700, k: 0.92 },
+    { slug: "archivo-narrow", name: "Archivo Narrow", title: "Archivo Narrow", sans: "Archivo", kind: "cond", weight: 700, k: 0.92 },
+    { slug: "space", name: "Space Grotesk", title: "Space Grotesk", sans: "Inter", kind: "sans", weight: 700 },
+    { slug: "sofia-cond", name: "Sofia Sans Condensed", title: "Sofia Sans Extra Condensed", sans: "Sofia Sans", kind: "cond", weight: 800, k: 1.16 },
+    { slug: "archivo-black", name: "Archivo Black", title: "Archivo Black", sans: "Inter", kind: "caps", weight: 400, k: 0.9 },
+    { slug: "plex-cond", name: "IBM Plex Sans Condensed", title: "IBM Plex Sans Condensed", sans: "IBM Plex Sans", kind: "cond", weight: 700, k: 0.86 },
+    { slug: "kanit", name: "Kanit", title: "Kanit", sans: "Inter", kind: "sans", weight: 700 },
+    { slug: "roboto-slab", name: "Roboto Slab", title: "Roboto Slab", sans: "Roboto", kind: "serif", weight: 800, k: 0.9 },
+  ],
+  tattoo: [
+    { slug: "bebas", name: "Bebas Neue", title: "Bebas Neue", sans: "Inter", kind: "cond", weight: 400, k: 1.12 },
+    { slug: "playfair-sc", name: "Playfair Display SC", title: "Playfair Display SC", sans: "Jost", kind: "serif", weight: 700, k: 0.86 },
+    { slug: "anton", name: "Anton", title: "Anton", sans: "Inter", kind: "cond", weight: 400 },
+    { slug: "old-standard", name: "Old Standard", title: "Old Standard TT", sans: "Jost", kind: "serif", weight: 700 },
+    { slug: "syne", name: "Syne", title: "Syne", sans: "Inter", kind: "sans", weight: 800, k: 0.9 },
+    { slug: "spectral-sc", name: "Spectral SC", title: "Spectral SC", sans: "Jost", kind: "serif", weight: 700, k: 0.88 },
+    { slug: "plex-mono", name: "IBM Plex Mono", title: "IBM Plex Mono", sans: "IBM Plex Mono", kind: "caps", weight: 700, k: 0.8 },
+    { slug: "yeseva", name: "Yeseva One", title: "Yeseva One", sans: "Jost", kind: "serif", weight: 400, k: 0.96 },
+    { slug: "oswald", name: "Oswald", title: "Oswald", sans: "Inter", kind: "cond", weight: 600 },
+  ],
+  wedding: [
+    { slug: "cormorant", name: "Cormorant Garamond", title: "Cormorant Garamond", sans: "Montserrat", kind: "serif", weight: 600, k: 1.14 },
+    { slug: "tenor-caps", name: "Tenor Sans, капс", title: "Tenor Sans", sans: "Montserrat", kind: "caps", weight: 400 },
+    { slug: "playfair", name: "Playfair Display", title: "Playfair Display", sans: "Montserrat", kind: "serif", weight: 500 },
+    { slug: "instrument", name: "Instrument Serif", title: "Instrument Serif", sans: "Inter", kind: "serif", weight: 400, k: 1.12 },
+    { slug: "ebgaramond", name: "EB Garamond", title: "EB Garamond", sans: "Montserrat", kind: "serif", weight: 600, k: 1.08 },
+    { slug: "forum-caps", name: "Forum, капс", title: "Forum", sans: "Jost", kind: "caps", weight: 400, k: 1.06 },
+    { slug: "prata", name: "Prata", title: "Prata", sans: "Jost", kind: "serif", weight: 400, k: 0.94 },
+    { slug: "cormorant-sc", name: "Cormorant SC", title: "Cormorant SC", sans: "Montserrat", kind: "serif", weight: 600, k: 1.0 },
+    { slug: "noto-display", name: "Noto Serif Display", title: "Noto Serif Display", sans: "Inter", kind: "serif", weight: 500, k: 1.04 },
+    { slug: "bellota", name: "Bellota", title: "Bellota", sans: "Bellota Text", kind: "serif", weight: 700 },
+    { slug: "lora", name: "Lora", title: "Lora", sans: "Montserrat", kind: "serif", weight: 500 },
+  ],
+};
+
+type Decor = NonNullable<StudioSpec["decor"]>;
+/** Вкус аудитории: украшения, скругления, выравнивание. */
+type Flavor = { d1: Decor; d2: Decor; d3?: Decor; r: number; card: number; shape: "arch" | "round" | null; left: boolean };
+const FLAVOR: Record<StyleAudience, Flavor> = {
+  women: { d1: "diamond", d2: "frame", d3: "bar", r: 0, card: 26, shape: "arch", left: false },
+  kids: { d1: "dots", d2: "stars", d3: "scallop", r: 40, card: 52, shape: "round", left: false },
+  men: { d1: "bar", d2: "corners", r: 0, card: 0, shape: null, left: true },
+  tattoo: { d1: "diamond", d2: "frame", d3: "corners", r: 0, card: 0, shape: null, left: false },
+  wedding: { d1: "diamond", d2: "frame", r: 0, card: 0, shape: "arch", left: false },
+};
+type Preset = { key: string; name: string; base: number; make: (fl: Flavor) => Omit<StudioSpec, "fonts" | "title"> | null };
+const al = (fl: Flavor) => (fl.left ? { align: "left" as const } : {});
+/** Раскладки вперемешку: на 1 фото и на 4 фото по очереди. */
+const PRESETS: Preset[] = [
+  { key: "panel", name: "Панель", base: 96, make: (fl) => ({ layout: "panel", pos: "bottom", decor: fl.d1, cta: "text", number: "above", ...al(fl) }) },
+  { key: "grid-label", name: "Сетка и ярлык", base: 80, make: (fl) => ({ layout: "grid-label", gutter: 8, radius: fl.card, decor: fl.d2, cta: "text", number: "above" }) },
+  { key: "panel-card", name: "Фото-карточка", base: 92, make: (fl) => ({ layout: "panel", pos: "bottom", inset: true, radius: fl.r ? 44 : 28, cta: "pill", number: "badge", ...al(fl) }) },
+  { key: "strips", name: "Четыре полосы", base: 88, make: (fl) => ({ layout: "strips", gutter: 8, radius: fl.r ? 30 : 0, decor: fl.d3 === "scallop" ? "dots" : fl.d1, cta: "pill", number: "badge", ...al(fl) }) },
+  { key: "marker", name: "Заголовок маркером", base: 84, make: (fl) => ({ layout: "highlight", radius: fl.r ? 22 : 0, cta: "pill", number: "badge", align: fl.shape === "arch" ? "center" : "left" }) },
+  { key: "footer", name: "Сетка и подпись", base: 88, make: (fl) => ({ layout: "footer-grid", gutter: fl.r ? 14 : 10, radius: fl.r ? 34 : 0, decor: fl.d1, cta: "pill", number: "badge", ...al(fl) }) },
+  { key: "top-color", name: "Цветная шапка", base: 92, make: (fl) => ({ layout: "panel", pos: "top", invert: true, cta: "outline", number: "above", ...(fl.d3 === "scallop" ? { decor: "scallop" as const } : {}) }) },
+  { key: "grid-marker", name: "Сетка с маркером", base: 76, make: (fl) => ({ layout: "grid-highlight", gutter: 8, radius: fl.r ? 22 : 0, cta: "pill", number: "badge" }) },
+  { key: "overlay", name: "Текст на фото", base: 100, make: (fl) => ({ layout: "overlay", cta: "pill", number: "badge", ...al(fl) }) },
+  { key: "hero-row", name: "Большое фото и ряд", base: 82, make: (fl) => ({ layout: "hero-row", gutter: 8, decor: fl.d1, cta: "text", ...al(fl) }) },
+  { key: "card", name: "Карточка на фото", base: 88, make: (fl) => ({ layout: "card", radius: fl.card, decor: fl.d2, cta: "pill", number: "badge", ...al(fl) }) },
+  { key: "band-color", name: "Цветная лента по центру", base: 80, make: (fl) => ({ layout: "band-middle", invert: true, gutter: 8, cta: "outline", number: "badge", ...(fl.d3 === "scallop" ? { decor: "scallop" as const } : {}) }) },
+  { key: "band", name: "Лента на фото", base: 96, make: (fl) => ({ layout: "band", decor: fl.d2 === "corners" ? "bar" : fl.d2, cta: "text", number: "badge" }) },
+  { key: "side", name: "Большое слева, три справа", base: 86, make: (fl) => ({ layout: "hero-side", gutter: 8, cta: "pill", number: "badge", ...(fl.d3 === "scallop" ? { decor: "scallop" as const } : { decor: fl.d1 }), ...al(fl) }) },
+  { key: "matte", name: "Фото в паспарту", base: 88, make: (fl) => ({ layout: "matte", radius: fl.r ? 44 : 0, decor: fl.d1, cta: "text", number: "badge", ...al(fl) }) },
+  { key: "side-color", name: "Три слева, большое справа, цвет", base: 86, make: (fl) => ({ layout: "hero-side", flip: true, invert: true, gutter: 8, cta: "outline", number: "badge", ...al(fl) }) },
+  { key: "label", name: "Ярлык на фото", base: 72, make: (fl) => ({ layout: "label", radius: fl.r ? 30 : 0, decor: fl.d1, cta: "text", number: "badge" }) },
+  { key: "header", name: "Шапка и сетка", base: 80, make: (fl) => ({ layout: "header-grid", radius: fl.r ? 40 : 0, gutter: 12, decor: fl.d1 === "diamond" ? undefined : fl.d1, number: "badge" }) },
+  { key: "window", name: "Окно", base: 80, make: (fl) => (fl.shape ? { layout: "window", shape: fl.shape, radius: 80, cta: "pill", ...(fl.r ? { decor: "dots" as const } : {}) } : null) },
+  { key: "windows", name: "Четыре окна", base: 70, make: (fl) => (fl.shape ? { layout: "windows", shape: fl.shape, radius: 56, cta: "text", ...(fl.r ? { decor: "stars" as const } : {}) } : null) },
+];
+
+function generate(aud: StyleAudience, prefix: string, count: number, palettes: CanvasPalette[]): Array<{ id: string; category: string; spec: StyleSpec }> {
+  const fl = FLAVOR[aud], pairs = PAIRS[aud], out: Array<{ id: string; category: string; spec: StyleSpec }> = [];
+  const presets = PRESETS.filter((p) => p.make(fl));
+  for (let j = 0; out.length < count && j < count * 3; j++) {
+    const preset = presets[j % presets.length], pair = pairs[(j + Math.floor(j / presets.length) * 3) % pairs.length];
+    const id = `${prefix}:g-${preset.key}-${pair.slug}`;
+    if (out.some((x) => x.id === id)) continue;
+    const base = preset.make(fl)!;
+    const pal = [0, 1, 2, 3].map((n) => palettes[(j * 3 + n * 2) % palettes.length]).filter((x, i, arr) => arr.indexOf(x) === i);
+    const studio: StudioSpec = { ...base, fonts: { title: pair.title, sans: pair.sans }, title: mkTitle(pair, preset.base) };
+    out.push(style(aud, id, `${preset.name}, ${pair.name}`, studio, pal));
+  }
+  return out;
+}
+
+export const STUDIO_STYLES: Array<{ id: string; category: string; spec: StyleSpec }> = [
+  ...BASE_STYLES,
+  ...generate("women", "zxw", 36, [...Object.values(WP2), ...Object.values(WP)]),
+  ...generate("kids", "zxk", 32, [...Object.values(KP2), ...Object.values(KP)]),
+  ...generate("men", "zxm", 24, [...Object.values(MP2), ...Object.values(MP)]),
+  ...generate("tattoo", "zxt", 20, [...Object.values(TP2), ...Object.values(TP)]),
+  ...generate("wedding", "zxd", 24, [...Object.values(DP2), ...Object.values(DP)]),
 ];
 
 /** Аудитория стиля по тегу `aud:*`; null — стиль общий. */
