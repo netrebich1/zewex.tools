@@ -63,8 +63,8 @@ export async function refreshTplData(force = false): Promise<number> {
       // Статей портала нет — по нишам страниц в прогонах пинов (как вкладки сетки CRM).
       for (const p of await prisma.pinRunPage.groupBy({ by: ["niche"], where: { run: { siteId: s.pinSiteId } }, _count: { _all: true } })) { const k = kindOfNiche(p.niche); if (k === "Мужские") mens += p._count._all; else if (k) kinds.set(k, (kinds.get(k) ?? 0) + p._count._all); }
     }
-    // Мужские статьи пишутся и на женских сайтах: «Мужские» — только когда других ниш на сайте нет вовсе.
-    if (!kinds.size && mens) kinds.set("Мужские", mens);
+    // Мужские статьи пишутся и на женских сайтах: «Мужские» — только когда мужских статей больше, чем всех остальных вместе.
+    if (mens > [...kinds.values()].reduce((a, b) => a + b, 0)) kinds.set("Мужские", mens * 1000);
     const kind = [...kinds].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "Другое";
     // Страница не из портала: праздник или сезон узнаём по адресу, иначе «Старые статьи».
     const info = (link: string | null) => {

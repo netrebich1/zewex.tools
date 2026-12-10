@@ -50,7 +50,16 @@ export async function authAgent(req: Request): Promise<Ctx> {
 
 type Body = Record<string, unknown>;
 /** «Top Pins» аккаунта снимаем не чаще раза в 6,5 дня (владелец 10.12.2026: «такие анализы можно делать раз в неделю»). */
-const TOP_PINS_EVERY_MS = 6.5 * 86_400_000;
+/**
+ * «Top Pins» снимаем раз в неделю, в ночь на субботу по Киеву (владелец 10.12.2026): в субботу — если прошлый сбор старше 2 дней;
+ * в другой день — только первый сбор аккаунта или догон, когда субботу пропустили (ПК был выключен) и сбору больше 8 дней.
+ */
+export function topPinsDue(at: Date | null, now = new Date()): boolean {
+  if (!at) return true;
+  const age = now.getTime() - at.getTime();
+  const saturday = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Kyiv", weekday: "short" }).format(now) === "Sat";
+  return saturday ? age > 2 * 86_400_000 : age > 8 * 86_400_000;
+}
 const str = (v: unknown, max = 190) => (typeof v === "string" ? v.slice(0, max) : null);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : null);
 
@@ -106,7 +115,7 @@ async function toAgentTask(t: UplTask): Promise<AgentTask> {
     prisma.uplAccount.findUnique({ where: { pinSiteId: t.pinSiteId }, select: { profileName: true, pinUsername: true, statsAt: true, topPins: true, topPinsAt: true } }),
   ]);
   return {
-    id: t.id, runId: t.runId, phase: t.phase as "upload" | "verify" | "stats", topPins: !!acc?.topPins && (!acc.topPinsAt || Date.now() - acc.topPinsAt.getTime() > TOP_PINS_EVERY_MS),
+    id: t.id, runId: t.runId, phase: t.phase as "upload" | "verify" | "stats", topPins: !!acc?.topPins && topPinsDue(acc.topPinsAt),
     stats: (t.phase === "upload" || t.phase === "verify") && (!acc?.statsAt || Date.now() - acc.statsAt.getTime() > STATS_WITH_UPLOAD_MS), steps: (t.steps as Step[]) ?? [],
     site: { id: t.pinSiteId, name: site?.name ?? "сайт" }, profileId: t.profileId, profileName: acc?.profileName ?? null, day: t.day,
     fileName: t.fileName, rows: t.rows, fileUrl: t.phase === "upload" ? `/api/uploader/file?task=${t.id}` : null,
