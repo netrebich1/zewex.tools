@@ -55,10 +55,10 @@ export async function templateStats(teamIds: string[] | null, variant: string, m
     ? { OR: [{ scheduledAt: { gte: from, lte: now } }, { uploadedAt: { gte: from } }] }
     : { OR: [{ scheduledAt: { lte: now } }, { uploadedAt: { not: null } }] };
   for (let i = 0; i < ids.length; i += 10) {
-    const part = await prisma.pinRunItem.groupBy({ by: ["siteId", "engine", "styleId"], where: { siteId: { in: ids.slice(i, i + 10) }, ...published }, _count: { _all: true } });
+    const part = await prisma.pinRunItem.groupBy({ by: ["siteId", "engine", "styleId", "pinType"], where: { siteId: { in: ids.slice(i, i + 10) }, ...published }, _count: { _all: true } });
     for (const p of part) {
       if (!p.siteId) continue;
-      const r = row(p.engine, p.styleId), site = siteName.get(p.siteId)!;
+      const r = row(p.engine, p.styleId || p.pinType), site = siteName.get(p.siteId)!;
       r.made += p._count._all; siteRow(r, site).made += p._count._all; out.totals.made += p._count._all;
     }
   }
