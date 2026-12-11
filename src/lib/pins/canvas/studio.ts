@@ -23,7 +23,9 @@ import { dominantColors, hexToRgb, rgbToHsl } from "./palette";
 
 export type StudioLayout =
   | "panel" | "overlay" | "card" | "window" | "label" | "band" | "matte" | "highlight"
-  | "grid-label" | "grid-highlight" | "strips" | "header-grid" | "footer-grid" | "hero-row" | "band-middle" | "hero-side" | "windows";
+  | "grid-label" | "grid-highlight" | "strips" | "header-grid" | "footer-grid" | "hero-row" | "band-middle" | "hero-side" | "windows"
+  // По образцу ИИ-шаблонов с лучшими переходами (2026-12-11): крупный набор, матовое стекло, печать на сетке 2×2.
+  | "bigtype" | "glass" | "badge-quad";
 
 export interface StudioSpec {
   layout: StudioLayout;
@@ -56,6 +58,17 @@ export interface StudioSpec {
   gutter?: number;
   /** Панель залита акцентом (текст — цветом onAccent). */
   invert?: boolean;
+  /**
+   * bigtype: сверхкрупный заголовок по слову в строке. side — фото справа, слева поле цвета фото; full — фото на весь
+   * пин, набор внизу; split — фото слева, цветная панель справа. numberHero — цифра идей первой, самой крупной строкой.
+   * accent — какая строка красится акцентом; alt — цифра и год вторым шрифтом (fonts.script); tint — обработка фото;
+   * solid — поле ровного цвета палитры (а не цвета края фото).
+   */
+  big?: { mode: "side" | "full" | "split"; numberHero?: boolean; accent?: "first" | "last" | "focus"; alt?: boolean; tint?: "mono" | "sepia"; solid?: boolean };
+  /** glass: где матовая карточка и тёмное ли стекло. */
+  glass?: { pos: "center" | "bottom" | "side"; dark?: boolean };
+  /** badge-quad: форма печати по центру сетки. */
+  badgeShape?: "plaque" | "scallop" | "ticket";
 }
 
 export interface StudioArgs {
@@ -72,6 +85,8 @@ export interface StudioArgs {
   seed?: number;
   /** Письменность текста: шрифт без неё заменяется запасным. */
   script?: string;
+  /** Вырезанный главный объект первого фото (PNG с прозрачным фоном): bigtype ставит его на ровное поле. */
+  cutout?: HostImage | null;
 }
 
 interface Box { x: number; y: number; w: number; h: number }
@@ -226,7 +241,7 @@ const titleText = (raw: string, mode: "upper" | "title") => {
 
 /* ---------- блок текста ---------- */
 
-interface BlockOpts { maxW: number; maxH: number; tone: Tone; onPhoto?: boolean; noNumber?: boolean; noDomain?: boolean; scale?: number }
+interface BlockOpts { maxW: number; maxH: number; tone: Tone; onPhoto?: boolean; noNumber?: boolean; noDomain?: boolean; scale?: number; /** Кегль цифры идей (иначе от кегля заголовка) и запрет медальона. */ numSize?: number; plainNumber?: boolean }
 
 function buildBlock(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, o: BlockOpts): Block {
   const s = a.studio, tone = o.tone, k = o.scale ?? 1;
@@ -255,12 +270,12 @@ function buildBlock(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>,
     } });
   }
   if (num) {
-    const size = Math.min(210, s.title.max * 1.7) * k;
+    const size = o.numSize ?? Math.min(210, s.title.max * 1.7) * k;
     // Высоту цифры берём по самому шрифту: у узких гротесков цифры выше, чем у антиквы.
     setFont(ctx, f.title, s.title.weight, size);
     const asc = Math.max(size * 0.7, ctx.measureText(num).actualBoundingBoxAscent || 0);
     // На половине пинов цифра акцентнее: в залитом круге цветом акцента (медальон), а не просто крупным набором.
-    const medal = ((a.seed || 0) >>> 2) % 2 === 0 && ratio(tone.accent, tone.bg) >= 2.2;
+    const medal = !o.plainNumber && ((a.seed || 0) >>> 2) % 2 === 0 && ratio(tone.accent, tone.bg) >= 2.2;
     if (medal) {
       const R = Math.min(150, Math.max(104, asc * 0.92)) * (k < 1 ? Math.max(k, 0.8) : 1);
       items.push({ h: R * 2, gap: items.length ? 24 * k : 0, draw: (x, w, top, al) => {
@@ -487,7 +502,7 @@ type Draw = (ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>) => voi
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const wantBadge = (a: StudioArgs) => a.studio.number === "badge" && !!a.ideaCount;
 
-const LAYOUTS: Record<StudioLayout, Draw> = {
+const LAYOUTS = {
   panel(ctx, a, f) {
     const s = a.studio, tone = toneOf(a.palette, s.invert), top = s.pos === "top";
     const block = buildBlock(ctx, a, f, { maxW: W - M * 2, maxH: 620, tone });
@@ -707,11 +722,238 @@ const LAYOUTS: Record<StudioLayout, Draw> = {
     block.draw(M + 20, W - M * 2 - 40, topPad + rowH + (bh - block.h) / 2);
     if (wantBadge(a)) badge(ctx, a, f, W / 2, topPad + rowH - 30, 76);
   },
+} as Record<StudioLayout, Draw>;
+
+
+/* ---------- по образцу топовых ИИ-пинов ---------- */
+
+const setFilter = (ctx: Ctx2D, v: string) => { try { (ctx as unknown as { filter: string }).filter = v; } catch { /* хост без фильтров */ } };
+function avgColor(ctx: Ctx2D, x: number, y: number, w: number, h: number): string {
+  try {
+    const d = ctx.getImageData(Math.round(x), Math.round(y), Math.round(w), Math.round(h)).data;
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let i = 0; i < d.length; i += 28) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+    return "#" + [r, g, b].map((v) => Math.round(v / Math.max(1, n)).toString(16).padStart(2, "0")).join("");
+  } catch { return "#808080"; }
+}
+
+interface BigLine { text: string; kind: "num" | "word" | "year" }
+/** Строки сверхкрупного набора: слово в строке, короткие слова склеиваются с соседом, год из надзаголовка — отдельной строкой. */
+function bigLines(a: StudioArgs, upper: boolean, maxWordLines: number): BigLine[] {
+  const big = a.studio.big;
+  let words = titleText(a.text.title, upper ? "upper" : "title").split(" ").filter(Boolean);
+  const year = (a.text.kicker || "").match(/\b20\d\d\b/)?.[0];
+  const hasYear = words.some((w) => /^20\d\d$/.test(w));
+  const lines: string[] = [...words];
+  while (lines.length > maxWordLines) {
+    let bi = 0, best = Infinity;
+    for (let i = 0; i < lines.length - 1; i++) { const l = lines[i].length + lines[i + 1].length; if (l < best) { best = l; bi = i; } }
+    lines.splice(bi, 2, lines[bi] + " " + lines[bi + 1]);
+  }
+  const out: BigLine[] = [];
+  if (big?.numberHero && a.ideaCount) out.push({ text: String(a.ideaCount), kind: "num" });
+  for (const l of lines) out.push({ text: l, kind: /^20\d\d$/.test(l) ? "year" : "word" });
+  if (year && !hasYear) out.push({ text: year, kind: "year" });
+  return out;
+}
+
+/** Набор «крупный заголовок»: подбирает кегль под ширину и высоту зоны и рисует строки; возвращает высоту. */
+function bigStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, o: { maxW: number; maxH: number; ink: string; accent: string; shadow?: boolean; maxWordLines?: number }) {
+  const s = a.studio, big = s.big!, upper = s.title.case === "upper";
+  const lines = bigLines(a, upper, o.maxWordLines ?? 4);
+  const famOf = (l: BigLine) => (big.alt && l.kind !== "word" ? f.script : f.title);
+  const wOf = (l: BigLine) => (big.alt && l.kind !== "word" ? 400 : s.title.weight);
+  const scaleOf = (l: BigLine) => (l.kind === "num" ? 1.55 : 1);
+  const tr = (size: number) => (s.title.tracking ?? 0) * (size / 100);
+  const measure = (size: number) => lines.map((l) => {
+    let fs = size * scaleOf(l);
+    setFont(ctx, famOf(l), wOf(l), fs);
+    let w = trackedWidth(ctx, l.text, tr(fs));
+    // Одна длинная строка не должна уменьшать весь набор: её кегль ужимаем отдельно (не больше чем на треть).
+    if (w > o.maxW) { const k = Math.max(0.66, o.maxW / w); fs *= k; setFont(ctx, famOf(l), wOf(l), fs); w = trackedWidth(ctx, l.text, tr(fs)); }
+    const m = ctx.measureText(upper || l.kind !== "word" ? "H0" : "Hd");
+    const asc = m.actualBoundingBoxAscent || fs * 0.72;
+    const desc = !upper && l.kind === "word" && /[gjpqyуцщдр]/.test(l.text) ? fs * 0.2 : 0;
+    return { l, fs, w, asc, desc };
+  });
+  let size = s.title.max, rows = measure(size);
+  const gapOf = (r: { asc: number }) => r.asc * (s.title.leading - 1 + 0.16);
+  const total = (rs: typeof rows) => rs.reduce((sum, r, i) => sum + r.asc + r.desc + (i ? gapOf(r) : 0), 0);
+  while (size > s.title.min && (total(rows) > o.maxH || rows.some((r) => r.w > o.maxW + 1))) { size -= 4; rows = measure(size); }
+  // Акцентная строка.
+  const norm = (x: string) => x.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const fw = (a.text.focus || "").split(/\s+/).map(norm).filter(Boolean);
+  const words = rows.map((r, i) => ({ r, i })).filter((x) => x.r.l.kind === "word");
+  let hot = -1;
+  const lastYear = rows.length - 1 >= 0 && rows[rows.length - 1].l.kind === "year" ? rows.length - 1 : -1;
+  if (big.accent === "last") hot = lastYear >= 0 ? lastYear : rows.length - 1;
+  else if (big.accent === "focus" && fw.length) hot = words.find((x) => x.r.l.text.split(" ").some((w) => fw.includes(norm(w))))?.i ?? -1;
+  if (hot < 0) hot = big.numberHero && rows[0]?.l.kind === "num" ? (big.accent === "first" ? 0 : (words[0]?.i ?? 0)) : (words[0]?.i ?? 0);
+  const h = total(rows);
+  return { h, width: Math.max(...rows.map((r) => r.w)), draw(x: number, w: number, top: number, align: "left" | "center") {
+    let y = top;
+    ctx.save();
+    if (o.shadow) { ctx.shadowColor = "rgba(0,0,0,.38)"; ctx.shadowBlur = 26; ctx.shadowOffsetY = 3; }
+    rows.forEach((r, i) => {
+      if (i) y += gapOf(r);
+      setFont(ctx, famOf(r.l), wOf(r.l), r.fs);
+      ctx.fillStyle = i === hot ? o.accent : o.ink;
+      drawLine(ctx, r.l.text, x, w, y + r.asc, tr(r.fs), align);
+      y += r.asc + r.desc;
+    });
+    ctx.restore();
+  } };
+}
+
+function smallCta(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, x: number, w: number, baseline: number, color: string, accent: string, align: "left" | "center", onAccent = "#FFFFFF") {
+  const label = (a.text.cta || "").trim(); if (!label) return;
+  const kind = a.studio.cta ?? "text", size = 27, tr = 4.5, text = label.toLocaleUpperCase();
+  setFont(ctx, f.sans, 700, size);
+  const tw = trackedWidth(ctx, text, tr), bw = kind === "text" ? tw : tw + 84, bh = 70;
+  const bx = align === "left" ? x : x + (w - bw) / 2;
+  ctx.save();
+  if (kind === "pill") { ctx.fillStyle = accent; roundRect(ctx, bx, baseline - 46, bw, bh, bh / 2); ctx.fill(); ctx.fillStyle = ratio(onAccent, accent) >= 3 ? onAccent : (lum(accent) > 0.5 ? "#111111" : "#FFFFFF"); }
+  else if (kind === "outline") { ctx.strokeStyle = color; ctx.lineWidth = 2.5; roundRect(ctx, bx + 1, baseline - 45, bw - 2, bh - 2, bh / 2); ctx.stroke(); ctx.fillStyle = color; }
+  else ctx.fillStyle = color;
+  drawTracked(ctx, text, bx + (bw - tw) / 2 + (kind === "text" ? 0 : tr / 2), baseline, tr);
+  if (kind === "text") { ctx.fillStyle = accent; ctx.fillRect(bx, baseline + 14, tw - tr, 3); }
+  ctx.restore();
+}
+
+const drawBigtype: Draw = (ctx, a, f) => {
+  const s = a.studio, p = a.palette, big = s.big ?? { mode: "side" as const };
+  const tint = big.tint === "mono" ? "grayscale(1) contrast(1.08)" : big.tint === "sepia" ? "grayscale(1) sepia(0.55) contrast(1.05)" : "";
+  const shot = (b: Box) => { if (tint) setFilter(ctx, tint); photo(ctx, a, 0, b); if (tint) setFilter(ctx, "none"); };
+  if (big.mode === "split") {
+    const tone = toneOf(p, s.invert), pw = Math.round(W * 0.44), panel: Box = { x: pw, y: 0, w: W - pw, h: H };
+    shot({ x: 0, y: 0, w: pw, h: H });
+    ctx.fillStyle = tone.bg; ctx.fillRect(panel.x, 0, panel.w, H);
+    ctx.fillStyle = rgba(tone.ink, 0.5); ctx.fillRect(pw - 2, 0, 4, H);
+    const pad = 54, stack = bigStack(ctx, a, f, { maxW: panel.w - pad * 2, maxH: H - 470, ink: tone.ink, accent: tone.accent });
+    const top = Math.max(110, (H - 250 - stack.h) / 2);
+    stack.draw(panel.x + pad, panel.w - pad * 2, top, "center");
+    smallCta(ctx, a, f, panel.x + pad, panel.w - pad * 2, H - 190, tone.ink, tone.accent, "center", tone.bg);
+    const dom = (a.domain || "").toLocaleLowerCase();
+    if (dom) { setFont(ctx, f.sans, 500, 23); ctx.fillStyle = rgba(tone.ink, 0.75); drawLine(ctx, dom, panel.x + pad, panel.w - pad * 2, H - 84, 2.5, "center"); }
+    return;
+  }
+  if (big.mode === "full") {
+    shot({ x: 0, y: 0, w: W, h: H });
+    const darkScrim = lum(p.bg) < 0.4, scr = darkScrim ? mix(p.bg, "#000000", 0.5) : mix(p.bg, "#FFFFFF", 0.3);
+    const ink = darkScrim ? "#FFFFFF" : mix(p.fg, "#000000", 0.4), accent = readable(p.accent, scr, ink, 2.4);
+    const stack = bigStack(ctx, a, f, { maxW: W - M * 2, maxH: H * 0.5, ink, accent, shadow: darkScrim, maxWordLines: 3 });
+    const from = H - stack.h - 420;
+    const g = ctx.createLinearGradient(0, from, 0, H);
+    g.addColorStop(0, rgba(scr, 0)); g.addColorStop(0.42, rgba(scr, darkScrim ? 0.6 : 0.74)); g.addColorStop(1, rgba(scr, darkScrim ? 0.9 : 0.95));
+    ctx.fillStyle = g; ctx.fillRect(0, from, W, H - from);
+    const al = s.align ?? "center";
+    stack.draw(M, W - M * 2, H - stack.h - 170, al);
+    smallCta(ctx, a, f, M, W - M * 2, H - 78, ink, accent, al, scr);
+    return;
+  }
+  // side: фото справа, слева поле; поле берёт цвет левого края фото, поэтому смотрится одним кадром.
+  const px = Math.round(W * (big.solid && !a.cutout ? 0.4 : 0.3)), box: Box = { x: px, y: 0, w: W - px, h: H };
+  let bg = p.bg;
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  if (a.cutout && big.solid) {
+    const c = a.cutout, k = Math.min((W * 0.74) / c.width, (H * 0.94) / c.height), cw = c.width * k, ch = c.height * k;
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.22)"; ctx.shadowBlur = 36; ctx.shadowOffsetX = -10; ctx.shadowOffsetY = 8;
+    ctx.drawImage(c as unknown as CanvasImageSource, W - cw + cw * 0.06, H - ch, cw, ch); ctx.restore();
+  } else {
+    shot(box);
+    // Поле берёт цвет края фото; палитра подмешивается, только если она близка по светлоте (иначе выходит серая «дымка»).
+    if (!big.solid) { const edge = avgColor(ctx, px + 6, 0, 36, H); bg = mix(edge, p.bg, Math.abs(lum(edge) - lum(p.bg)) < 0.22 ? 0.5 : 0.1); ctx.fillStyle = bg; ctx.fillRect(0, 0, px, H); }
+    const fade = ctx.createLinearGradient(px - 1, 0, px + W * (big.solid ? 0.16 : 0.42), 0);
+    fade.addColorStop(0, rgba(bg, 1)); fade.addColorStop(0.45, rgba(bg, big.solid ? 0.5 : 0.72)); fade.addColorStop(1, rgba(bg, 0));
+    ctx.fillStyle = fade; ctx.fillRect(px - 1, 0, W * 0.44, H);
+  }
+  const light = lum(bg) > 0.36, ink = light ? (lum(p.fg) < 0.2 ? p.fg : "#151515") : "#FFFFFF";
+  const accent = big.solid ? p.accent : readable(p.accent, bg, ink, 2.2);
+  const tw = W * (big.solid && !a.cutout ? 0.54 : 0.6);
+  const stack = bigStack(ctx, a, f, { maxW: tw, maxH: H * 0.74, ink, accent, shadow: !light && !big.solid });
+  const top = Math.max(70, (H - 110 - stack.h) / 2);
+  stack.draw(M - 4, tw, top, "left");
+  smallCta(ctx, a, f, M - 2, W * 0.6, H - 74, ink, accent, "left", bg);
+  if (s.decor === "frame") { ctx.save(); ctx.strokeStyle = rgba(ink, 0.8); ctx.lineWidth = 3; ctx.strokeRect(26, 26, W - 52, H - 52); ctx.restore(); }
 };
+
+const drawGlass: Draw = (ctx, a, f) => {
+  const s = a.studio, p = a.palette, gl = s.glass ?? { pos: "center" as const }, dark = !!gl.dark;
+  photo(ctx, a, 0, { x: 0, y: 0, w: W, h: H });
+  const tintC = dark ? mix(p.bg, "#0B0B0E", lum(p.bg) < 0.3 ? 0.55 : 0.9) : mix(p.bg, "#FFFFFF", lum(p.bg) > 0.6 ? 0.45 : 0.85);
+  const ink = dark ? "#FFFFFF" : (lum(p.fg) < 0.2 ? p.fg : "#1E1A18");
+  const tone: Tone = { bg: tintC, ink, accent: dark ? mix(p.accent, "#FFFFFF", lum(p.accent) > 0.5 ? 0 : 0.55) : readable(p.accent, tintC, ink, 3), onAccent: dark ? "#141414" : "#FFFFFF", soft: p.soft };
+  const pad = gl.pos === "side" ? 40 : 54;
+  const cw = gl.pos === "side" ? 460 : gl.pos === "bottom" ? W - 96 : W - 190;
+  const block = buildBlock(ctx, a, f, { maxW: cw - pad * 2, maxH: gl.pos === "side" ? 760 : 560, tone, noDomain: true, scale: gl.pos === "side" ? 0.8 : 1, numSize: gl.pos === "side" ? 150 : 180 });
+  const ch = block.h + pad * 2 + 8;
+  const card: Box = gl.pos === "side" ? { x: W - cw - 44, y: (H - ch) / 2 + 40, w: cw, h: ch }
+    : gl.pos === "bottom" ? { x: 48, y: H - ch - 64, w: cw, h: ch } : { x: (W - cw) / 2, y: Math.min(H - ch - 150, H * 0.56 - ch / 2 + 90), w: cw, h: ch };
+  const r = s.radius ?? 36;
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 50; ctx.shadowOffsetY = 16; ctx.fillStyle = rgba(tintC, 0.35); roundRect(ctx, card.x, card.y, card.w, card.h, r); ctx.fill(); ctx.restore();
+  ctx.save(); roundRect(ctx, card.x, card.y, card.w, card.h, r); ctx.clip();
+  const src = (ctx as unknown as { canvas?: CanvasImageSource }).canvas;
+  if (src) { setFilter(ctx, "blur(26px)"); try { ctx.drawImage(src, 0, 0); } catch { /* без размытия */ } setFilter(ctx, "none"); }
+  ctx.fillStyle = rgba(tintC, dark ? 0.56 : 0.5); ctx.fillRect(card.x, card.y, card.w, card.h);
+  const hl = ctx.createLinearGradient(0, card.y, 0, card.y + card.h);
+  hl.addColorStop(0, "rgba(255,255,255,.22)"); hl.addColorStop(0.35, "rgba(255,255,255,0)");
+  ctx.fillStyle = hl; ctx.fillRect(card.x, card.y, card.w, card.h);
+  ctx.restore();
+  ctx.save(); ctx.strokeStyle = dark ? rgba(mix(p.accent, "#FFFFFF", 0.5), 0.7) : "rgba(255,255,255,.85)"; ctx.lineWidth = 2.5; roundRect(ctx, card.x + 1, card.y + 1, card.w - 2, card.h - 2, r); ctx.stroke(); ctx.restore();
+  block.draw(card.x + pad, card.w - pad * 2, card.y + pad + 4);
+};
+
+function sealPath(ctx: Ctx2D, cx: number, cy: number, w: number, h: number, shape: "plaque" | "scallop" | "ticket") {
+  const x = cx - w / 2, y = cy - h / 2;
+  ctx.beginPath();
+  if (shape === "scallop") {
+    const n = 18, R = Math.max(w, h) / 2, r = (Math.PI * R) / n * 0.62;
+    for (let i = 0; i < n; i++) { const t = (i / n) * Math.PI * 2; ctx.moveTo(cx + Math.cos(t) * (R - r * 0.5) + r, cy + Math.sin(t) * (R - r * 0.5)); ctx.arc(cx + Math.cos(t) * (R - r * 0.5), cy + Math.sin(t) * (R - r * 0.5), r, 0, Math.PI * 2); }
+    ctx.moveTo(cx + R - r * 0.5, cy); ctx.arc(cx, cy, R - r * 0.5, 0, Math.PI * 2);
+    return;
+  }
+  const n = shape === "ticket" ? 30 : 40, bump = shape === "ticket" ? 0 : 36, bw = w * 0.2;
+  ctx.moveTo(x + n, y);
+  if (bump) { ctx.lineTo(cx - bw, y); ctx.quadraticCurveTo(cx - bw * 0.5, y - bump, cx, y - bump); ctx.quadraticCurveTo(cx + bw * 0.5, y - bump, cx + bw, y); }
+  ctx.lineTo(x + w - n, y); ctx.arc(x + w, y, n, Math.PI, Math.PI / 2, true);
+  if (bump) { ctx.lineTo(x + w, cy - bw * 0.7); ctx.quadraticCurveTo(x + w + bump * 0.6, cy, x + w, cy + bw * 0.7); }
+  ctx.lineTo(x + w, y + h - n); ctx.arc(x + w, y + h, n, -Math.PI / 2, Math.PI, true);
+  if (bump) { ctx.lineTo(cx + bw, y + h); ctx.quadraticCurveTo(cx + bw * 0.5, y + h + bump, cx, y + h + bump); ctx.quadraticCurveTo(cx - bw * 0.5, y + h + bump, cx - bw, y + h); }
+  ctx.lineTo(x + n, y + h); ctx.arc(x, y + h, n, 0, -Math.PI / 2, true);
+  if (bump) { ctx.lineTo(x, cy + bw * 0.7); ctx.quadraticCurveTo(x - bump * 0.6, cy, x, cy - bw * 0.7); }
+  ctx.lineTo(x, y + n); ctx.arc(x, y, n, Math.PI / 2, 0, true); ctx.closePath();
+}
+
+const drawBadgeQuad: Draw = (ctx, a, f) => {
+  const s = a.studio, p = a.palette, g = s.gutter ?? 8, footer = 104, shape = s.badgeShape ?? "plaque";
+  const tone = toneOf(p, s.invert), dom = (a.domain || "").toLocaleUpperCase();
+  const dark = lum(p.fg) < 0.3 ? p.fg : p.bg, lightC = lum(p.fg) < 0.3 ? p.bg : p.fg;
+  const barBg = s.invert ? lightC : dark, barInk = s.invert ? dark : lightC;
+  ctx.fillStyle = lightC; ctx.fillRect(0, 0, W, H);
+  const gh = H - footer, cw = (W - g) / 2, chh = (gh - g) / 2;
+  [0, 1, 2, 3].forEach((i) => photo(ctx, a, i, { x: (i % 2) * (cw + g), y: Math.floor(i / 2) * (chh + g), w: cw, h: chh }));
+  ctx.fillStyle = barBg; ctx.fillRect(0, gh, W, footer);
+  const label = dom || (a.text.kicker || "").toLocaleUpperCase();
+  if (label) {
+    setFont(ctx, f.sans, 600, 27); ctx.fillStyle = barInk;
+    const tw = drawLine(ctx, label, 0, W, gh + footer / 2 + 10, 9, "center");
+    ctx.strokeStyle = rgba(barInk, 0.5); ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(W / 2 - tw / 2 - 110, gh + footer / 2); ctx.lineTo(W / 2 - tw / 2 - 30, gh + footer / 2); ctx.moveTo(W / 2 + tw / 2 + 22, gh + footer / 2); ctx.lineTo(W / 2 + tw / 2 + 102, gh + footer / 2); ctx.stroke();
+  }
+  const round = shape === "scallop", bw = round ? 560 : 500, inner = round ? 360 : bw - 104;
+  const block = buildBlock(ctx, a, f, { maxW: inner, maxH: round ? 400 : 520, tone, noDomain: true, scale: 0.84, numSize: 150, plainNumber: true });
+  const bh = round ? bw : Math.max(430, block.h + 124), cx = W / 2, cy = gh / 2;
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,.34)"; ctx.shadowBlur = 44; ctx.shadowOffsetY = 14; ctx.fillStyle = tone.bg; sealPath(ctx, cx, cy, bw, bh, shape); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.strokeStyle = rgba(tone.accent, 0.65); ctx.lineWidth = 2.5;
+  if (round) { ctx.beginPath(); ctx.arc(cx, cy, bw / 2 - 62, 0, Math.PI * 2); ctx.stroke(); } else { sealPath(ctx, cx, cy, bw - 36, bh - 36, shape === "ticket" ? "ticket" : "plaque"); ctx.stroke(); }
+  ctx.restore();
+  block.draw(cx - inner / 2, inner, cy - block.h / 2);
+};
+LAYOUTS.bigtype = drawBigtype; LAYOUTS.glass = drawGlass; LAYOUTS["badge-quad"] = drawBadgeQuad;
 
 export const STUDIO_LAYOUTS = Object.keys(LAYOUTS) as StudioLayout[];
 /** Сколько фото нужно раскладке. */
-export const studioPhotoCount = (layout: StudioLayout): 1 | 4 => (["panel", "overlay", "card", "window", "label", "band", "matte", "highlight"].includes(layout) ? 1 : 4);
+export const studioPhotoCount = (layout: StudioLayout): 1 | 4 => (["panel", "overlay", "card", "window", "label", "band", "matte", "highlight", "bigtype", "glass"].includes(layout) ? 1 : 4);
 
 export async function renderStudioPin(a: StudioArgs): Promise<{ jpeg: Buffer; issues: string[] }> {
   if (!a.photos.length) throw new Error("Нет фото для рендера");
