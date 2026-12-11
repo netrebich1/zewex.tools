@@ -4910,9 +4910,9 @@
       "layout": "AFTER крупно, 3–4 продукт-тег-callout с тонкими линиями к продуктам, нижний pill-CTA.",
       "typography": "Bold заголовок + чистый список (галочки/числа) + pill-CTA; максимум 2 шрифта.",
       "colorLogic": "Чистый контрастный фон чеклиста, AFTER ярче; акцентный CTA-цвет.",
-      "decorative": "Тег-callouts с линиями-выносками, pill-CTA 'Shop the look', футер.",
+      "decorative": "Тег-callouts с линиями-выносками, pill-CTA 'See the look', футер.",
       "avoid": "Перегруженный список, мелкий нечитаемый текст, CTA сливается, кривые лица, тяжёлый фон.",
-      "gold": "AFTER с продукт-тегами-выносками 'shop the look', тонкие линии к деталям, pill-CTA, clean shoppable-вид."
+      "gold": "AFTER с продукт-тегами-выносками 'see the look', тонкие линии к деталям, pill-CTA, clean editorial-вид."
     },
     {
       "id": "glow-up-checklist-split-4",
@@ -5930,7 +5930,7 @@
       "layout": "Фото-герой + 3 продукт/шаг тег-callout с линиями-выносками, стрелка к pill-CTA.",
       "typography": "Bold числа шагов + читаемый заголовок и CTA; максимум 2 шрифта, один акцент.",
       "colorLogic": "Контрастные числа/стрелки и CTA, чистый фон; акцентный конверсионный цвет.",
-      "decorative": "Тег-callouts с линиями, числа, стрелка, pill-CTA 'Shop / Try', футер.",
+      "decorative": "Тег-callouts с линиями, числа, стрелка, pill-CTA 'See / Try', футер.",
       "avoid": "Запутанный поток, нечитаемые шаги, перегруз, CTA сливается, кривые лица.",
       "gold": "Фото + тег-callouts шагов/продуктов с выносками, стрелка к pill-CTA, shoppable how-to трафик-вид."
     },
