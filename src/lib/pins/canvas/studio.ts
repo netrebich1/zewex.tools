@@ -1130,10 +1130,11 @@ const drawBigtype: Draw = (ctx, a, f) => {
   const top = Math.max(70, (H - 110 - stack.h) / 2);
   // За объект текст уходит, только если скрывается небольшая часть строки; иначе набор остаётся поверх.
   let overlap = M - 4 + stack.width - subjLeft;
-  if (free && overlap > W * 0.07) { const st3 = mk(Math.max(W * 0.34, subjLeft - M + W * 0.06)); if (st3.width < stack.width) { stack = st3; overlap = M - 4 + stack.width - subjLeft; } }
+  const tol = big.orb === "brush" ? 0.02 : 0.07;
+  if (free && overlap > W * tol) { const st3 = mk(Math.max(W * 0.34, subjLeft - M + W * (tol - 0.01))); if (st3.width < stack.width) { stack = st3; overlap = M - 4 + stack.width - subjLeft; } }
   // Фигура шире, чем позволяет колонка: набор не наезжает на неё, а ложится внизу по затемнению.
   if (!free && (overlap > -W * 0.02 || stack.size < s.title.max * 0.56)) { drawFull(); return; }
-  const behind = overlap <= W * (mirror ? 0.02 : free ? 0.07 : 0.06);
+  const behind = overlap <= W * (mirror ? 0.02 : free ? tol : 0.06);
   if (free && !behind) finish();
   // В зеркальной раскладке набор прижат к правому полю, строки по-прежнему выровнены по левому краю блока.
   const tx = mirror ? W - (M - 4) - stack.width : M - 4;
@@ -1311,7 +1312,7 @@ const drawCollage: Draw = (ctx, a0, f) => {
   const co = a0.studio.collage ?? { grid: "quad" as const, text: "top" as const };
   const a: StudioArgs = a0.studio.big ? a0 : { ...a0, studio: { ...a0.studio, big: { mode: "full" } } };
   const s = a.studio, p = a.palette, tone = toneOf(p, s.invert), g = s.gutter ?? 10, m = co.margin ?? 0, rad = co.radius ?? 0;
-  const cta = (a.text.cta || "").trim(), card = co.text === "card";
+  const cta = edgeMode(a) && co.text === "top" ? "" : (a.text.cta || "").trim(), card = co.text === "card";
   ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
   // Набор идёт в ширину поля: 1–3 ровные строки наибольшим кеглем, поля вокруг небольшие.
   const tw = card ? 560 : W - 110;
