@@ -94,10 +94,15 @@ export async function subjectBoxFor(ai: AiCtx, url: string, photo: Buffer, accen
 
 /* ---------- v2: сравнительная оценка фото статьи для выбора на Canvas-пины ---------- */
 
-export type PhotoRank = { score: number; flags: string[] };
+/**
+ * Оценка фото. score и flags есть всегда; остальное даёт промпт с 2026-12-11 (в старом кэше этих полей нет):
+ * hero — годится ли фото одно, крупно, рядом с большим заголовком; framing — план; people — сколько людей;
+ * bg — фон; space — где на фото спокойное место под текст.
+ */
+export type PhotoRank = { score: number; flags: string[]; hero?: number; framing?: "full" | "half" | "close" | "object" | "scene"; people?: number; bg?: "plain" | "simple" | "busy"; space?: "left" | "right" | "top" | "bottom" | "none" };
 
 /** Флаги, при которых фото на пин не берём, если есть из чего выбрать. */
-export const BAD_PHOTO_FLAGS: ReadonlySet<string> = new Set(["text", "collage", "blurry", "offtopic", "cut", "dark"]);
+export const BAD_PHOTO_FLAGS: ReadonlySet<string> = new Set(["text", "collage", "blurry", "offtopic", "cut", "dark", "watermark", "audience"]);
 
 /**
  * Один вызов модели со зрением на статью: все кандидаты сразу, модель сравнивает их между собой и ставит
@@ -105,26 +110,34 @@ export const BAD_PHOTO_FLAGS: ReadonlySet<string> = new Set(["text", "collage", 
  * рамки ищет subjectBoxFor только для выбранных фото. Кэш: pins/photos/rank-<sha1(тема|ниша|адреса)>.json.
  * null — модель не ответила (сбой не кэшируется, выбор пойдёт без оценок).
  */
-export async function rankPhotos(ai: AiCtx, items: Array<{ url: string; photo: Buffer }>, accent: AccentType, topic: string, log?: (msg: string) => void): Promise<Map<string, PhotoRank> | null> {
+export async function rankPhotos(ai: AiCtx, items: Array<{ url: string; photo: Buffer }>, accent: AccentType, topic: string, log?: (msg: string) => void, opts?: { noCache?: boolean }): Promise<Map<string, PhotoRank> | null> {
   if (!items.length) return new Map();
   const rel = `pins/photos/rank-${sha1(`${topic}|${accent}|${items.map((i) => i.url).join("|")}`)}.json`;
   try {
-    if (await exists(rel)) {
+    if (!opts?.noCache && (await exists(rel))) {
       const cached = JSON.parse(await readFile(absPath(rel), "utf8")) as Record<string, PhotoRank>;
       return new Map(Object.entries(cached));
     }
   } catch { /* битый кэш — пересчитаем */ }
   try {
-    const parts: Array<Record<string, unknown>> = [{ type: "text", text: `You are a strict photo editor choosing tiles for a Pinterest collage about "${topic.slice(0, 120)}". The main subject should be ${SUBJECT_HINT[accent] ?? SUBJECT_HINT.auto}.
-Compare the ${items.length} photos below WITH EACH OTHER and score each 1-10 as a collage tile. Use the full range and spread the scores: the best photo of the set gets 9-10, an ordinary one 5-6, poor ones 1-4. Reward: sharp, well lit, attractive, clearly on-topic, subject fully visible, clean background. Penalize: blurry, dark, screenshots, big text/watermarks/logos, collages or grids, diagrams, packshots without the subject, subject cut off, off-topic, near-duplicate of a better photo in the set.
-Return JSON: {"photos":[{"n":1,"score":7,"flags":[]}, ...]} with one entry per photo in order; flags only from "blurry","dark","text","collage","cut","offtopic","duplicate".` }];
+    const parts: Array<Record<string, unknown>> = [{ type: "text", text: `You are a strict photo editor choosing photos for Pinterest pins about "${topic.slice(0, 120)}". The main subject should be ${SUBJECT_HINT[accent] ?? SUBJECT_HINT.auto}.
+Compare the ${items.length} photos below WITH EACH OTHER and describe each one:
+- "score" 1-10: quality as a pin photo. Use the full range and spread the scores: the best photo of the set gets 9-10, an ordinary one 5-6, poor ones 1-4. Reward: sharp, well lit, attractive, clearly on-topic, subject fully visible, clean background. Penalize: blurry, dark, screenshots, big text/watermarks/logos, collages or grids, diagrams, packshots without the subject, subject cut off, tiny subject lost in the frame, deformed hands or faces, off-topic, wrong audience for the topic (a child or a man when the topic is about women, and the like), near-duplicate of a better photo in the set.
+- "hero" 1-10: how well the photo works ALONE as one large image next to a big headline: one clear subject, uncluttered background, subject not touching the frame edges, a calm area where text can sit. A great collage tile can still be a weak hero.
+- "framing": "full" (whole figure, head to toe), "half" (waist-up or three-quarter figure), "close" (face, hair, hands, nails, a detail), "object" (an item or product without a person), "scene" (a room, a landscape, many items).
+- "people": number of people visible, 0-3 (3 means three or more).
+- "bg": "plain" (studio, solid or fully blurred), "simple", or "busy".
+- "space": where the largest calm empty area is: "left", "right", "top", "bottom" or "none".
+- "flags": only real problems, from "blurry","dark","text","collage","cut","offtopic","duplicate","watermark","artifact","audience".
+Return JSON: {"photos":[{"n":1,"score":7,"hero":6,"framing":"full","people":1,"bg":"simple","space":"left","flags":[]}, ...]} with one entry per photo in order.` }];
     for (const [k, it] of items.entries()) {
       const small = await toCleanJpeg(it.photo, { maxSide: 512, quality: 75 });
       parts.push({ type: "text", text: `Photo ${k + 1}:` });
       parts.push({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${small.data.toString("base64")}` } });
     }
-    const res = await aiChat(ai, SLOT_TEXT_FAST, { user: parts, json: true, temperature: 0, maxTokens: 900, timeoutMs: 60_000 });
-    const list = (res.json as { photos?: Array<{ n?: unknown; score?: unknown; flags?: unknown }> } | null)?.photos;
+    const res = await aiChat(ai, SLOT_TEXT_FAST, { user: parts, json: true, temperature: 0, maxTokens: 1600, timeoutMs: 60_000 });
+    const list = (res.json as { photos?: Array<{ n?: unknown; score?: unknown; flags?: unknown; hero?: unknown; framing?: unknown; people?: unknown; bg?: unknown; space?: unknown }> } | null)?.photos;
+    const pick = <T extends string>(v: unknown, allowed: readonly T[]): T | undefined => { const x = String(v ?? "").toLowerCase() as T; return allowed.includes(x) ? x : undefined; };
     if (!Array.isArray(list) || !list.length) { log?.(`photo rank: unparsed answer: ${res.text.replace(/\s+/g, " ").slice(0, 120)}`); return null; }
     const out: Record<string, PhotoRank> = {};
     list.forEach((e, k) => {
@@ -134,9 +147,14 @@ Return JSON: {"photos":[{"n":1,"score":7,"flags":[]}, ...]} with one entry per p
       out[it.url] = {
         score: Math.max(1, Math.min(10, Number(e?.score) || 5)),
         flags: Array.isArray(e?.flags) ? e.flags.map((f) => String(f).toLowerCase()).filter(Boolean).slice(0, 6) : [],
+        hero: Number(e?.hero) ? Math.max(1, Math.min(10, Number(e?.hero))) : undefined,
+        framing: pick(e?.framing, ["full", "half", "close", "object", "scene"] as const),
+        people: Number.isFinite(Number(e?.people)) && e?.people !== undefined && e?.people !== null ? Math.max(0, Math.min(3, Math.round(Number(e?.people)))) : undefined,
+        bg: pick(e?.bg, ["plain", "simple", "busy"] as const),
+        space: pick(e?.space, ["left", "right", "top", "bottom", "none"] as const),
       };
     });
-    await writeFileAtomic(rel, Buffer.from(JSON.stringify(out))).catch(() => {});
+    if (!opts?.noCache) await writeFileAtomic(rel, Buffer.from(JSON.stringify(out))).catch(() => {});
     return new Map(Object.entries(out));
   } catch (e) {
     log?.(`photo rank failed: ${(e as Error).message}`);
