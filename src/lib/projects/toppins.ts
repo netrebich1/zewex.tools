@@ -139,14 +139,14 @@ export async function matchTopPins(all = false): Promise<number> {
   for (const s of sites) {
     const rows = await prisma.prjTopPin.findMany({ where: { pinSiteId: s.pinSiteId, ourCheck: null }, select: { pinId: true, title: true, pinCreatedAt: true }, distinct: ["pinId"] });
     const ours = await ourPins(s.pinSiteId, rows.map((r) => r.title));
-    const groups = new Map<string, { data: { ourCheck: string; ourEngine: string | null; ourStyle: string | null; ourLink: string | null; ourBoard: string | null; ourAt: Date | null }; ids: string[] }>();
+    const groups = new Map<string, { data: { ourCheck: string; ourEngine: string | null; ourStyle: string | null; ourLink: string | null; ourBoard: string | null; ourAt: Date | null; ourUp: boolean | null }; ids: string[] }>();
     for (const r of rows) {
       const c = ours.get(norm(r.title)), t = r.pinCreatedAt?.getTime() ?? null;
       const f = c?.length ? c.map((o) => ({ o, check: checkOf(o, t) })).sort((a, b) => rank(a.check) - rank(b.check))[0] : null;
       const at = f ? f.o.sched ?? f.o.uploaded : null;
       const data = f
-        ? { ourCheck: f.check as string, ourEngine: f.o.engine, ourStyle: (f.o.styleId || f.o.pinType || "").slice(0, 120), ourLink: f.o.targetLink.slice(0, 700), ourBoard: f.o.boardName.slice(0, 191), ourAt: at ? new Date(at) : null }
-        : { ourCheck: "no", ourEngine: null, ourStyle: null, ourLink: null, ourBoard: null, ourAt: null };
+        ? { ourCheck: f.check as string, ourEngine: f.o.engine, ourStyle: (f.o.styleId || f.o.pinType || "").slice(0, 120), ourLink: f.o.targetLink.slice(0, 700), ourBoard: f.o.boardName.slice(0, 191), ourAt: at ? new Date(at) : null, ourUp: f.o.uploaded != null }
+        : { ourCheck: "no", ourEngine: null, ourStyle: null, ourLink: null, ourBoard: null, ourAt: null, ourUp: null };
       const k = JSON.stringify(data);
       (groups.get(k) ?? groups.set(k, { data, ids: [] }).get(k)!).ids.push(r.pinId);
     }

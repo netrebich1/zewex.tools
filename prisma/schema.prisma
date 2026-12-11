@@ -3038,12 +3038,21 @@ model PrjTopPin {
   ourLink        String?   @db.VarChar(700)
   ourBoard       String?   @db.VarChar(191)
   ourAt          DateTime?
+  /// У найденного нашего пина отмечена заливка (PinRunItem.uploadedAt) — для честного сравнения во вкладке «Результат».
+  ourUp          Boolean?
   /// Топик и ниша статьи, на которую ведёт наш пин (refreshTplData): «Подборки 2027», «Christmas», «Блог»…; hair / nails / outfits…
   ourTopic       String?   @db.VarChar(40)
   ourNiche       String?   @db.VarChar(40)
 
   @@index([teamId, day])
   @@index([pinSiteId, day, variant, metric])
+}
+
+/// «Аналитика Pinterest → Результат»: готовый расчёт (lib/projects/tplresult.ts). scope — «all» или id команды.
+model PrjTplResult {
+  scope String   @id @db.VarChar(191)
+  json  String   @db.LongText
+  at    DateTime @updatedAt
 }
 
 /// «Аналитика Pinterest → URL»: страницы от порога визитов за 7 дней (статьи моложе 7 дней и страницы вне сезона не входят).

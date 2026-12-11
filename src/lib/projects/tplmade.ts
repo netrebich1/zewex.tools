@@ -14,6 +14,7 @@
 import { prisma } from "@/lib/db";
 import { urlPath } from "./stats";
 import { collectTeamUrls } from "./urlsheet";
+import { collectResultSite, newResAcc, saveResult } from "./tplresult";
 
 const DAY = 86_400_000;
 const dom = (s: string | null | undefined) => (s || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "").trim();
@@ -54,6 +55,7 @@ export async function refreshTplData(force = false): Promise<number> {
   }
   const now = new Date(), from = new Date(now.getTime() - 30 * DAY);
   let n = 0;
+  const res = newResAcc();
   for (const s of sites) {
     const pages = index.get(s.site) ?? new Map<string, { topic: string; niche: string; type: string }>();
     const kinds = new Map<string, number>();
@@ -104,7 +106,10 @@ export async function refreshTplData(force = false): Promise<number> {
     const groups = new Map<string, { topic: string; niche: string; links: string[] }>();
     for (const l of links) { const i = info(l.ourLink), k = `${i.topic}|${i.niche}`; (groups.get(k) ?? groups.set(k, { topic: i.topic, niche: i.niche, links: [] }).get(k)!).links.push(l.ourLink!); }
     for (const g of groups.values()) for (let i = 0; i < g.links.length; i += 300) await prisma.prjTopPin.updateMany({ where: { pinSiteId: s.pinSiteId, ourLink: { in: g.links.slice(i, i + 300) } }, data: { ourTopic: g.topic, ourNiche: g.niche } });
+    // Ячейки для вкладки «Результат» (после простановки топиков и ниш).
+    await collectResultSite(res, s, info).catch((e) => console.error("[tplresult]", s.site, e));
     n++;
   }
+  await saveResult(res).catch((e) => console.error("[tplresult] сохранение", e));
   return n;
 }
