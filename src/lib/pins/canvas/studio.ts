@@ -25,7 +25,9 @@ export type StudioLayout =
   | "panel" | "overlay" | "card" | "window" | "label" | "band" | "matte" | "highlight"
   | "grid-label" | "grid-highlight" | "strips" | "header-grid" | "footer-grid" | "hero-row" | "band-middle" | "hero-side" | "windows"
   // По образцу ИИ-шаблонов с лучшими переходами (2026-12-11): крупный набор, матовое стекло, печать на сетке 2×2.
-  | "bigtype" | "glass" | "badge-quad";
+  | "bigtype" | "glass" | "badge-quad"
+  // Лёгкий коллаж на 2–4 фото с крупным набором (2026-12-11).
+  | "collage";
 
 export interface StudioSpec {
   layout: StudioLayout;
@@ -69,6 +71,9 @@ export interface StudioSpec {
   glass?: { pos: "center" | "bottom" | "side"; dark?: boolean };
   /** badge-quad: форма печати по центру сетки. */
   badgeShape?: "plaque" | "scallop" | "ticket" | "diamond";
+  /** collage: сетка фото (quad 2×2, hero2 — большое + 2, hero3 — большое + 3, cols3/cols2 — вертикальные полосы, side3 — большое слева + 3 справа)
+   *  и место набора (top/bottom — поле, middle — полоса между рядами, card — карточка по центру). Набор берёт настройки big (акцент, курсив, цифра). */
+  collage?: { grid: "quad" | "hero2" | "hero3" | "cols3" | "cols2" | "side3"; text: "top" | "middle" | "bottom" | "card"; margin?: number; radius?: number };
 }
 
 export interface StudioArgs {
@@ -1151,7 +1156,107 @@ const drawBadgeQuad: Draw = (ctx, a, f) => {
   ctx.restore();
   block.draw(cx - inner / 2, inner, cy - block.h / 2);
 };
-LAYOUTS.bigtype = drawBigtype; LAYOUTS.glass = drawGlass; LAYOUTS["badge-quad"] = drawBadgeQuad;
+/** Набор «в ширину» для коллажей: слова раскладываются на 1–3 ровные строки так, чтобы кегль вышел наибольшим;
+ *  цветом выделяется одно слово (год, цифра или ключевое), а не вся строка. */
+function wideStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, o: { maxW: number; maxH: number; ink: string; accent: string; cap?: number; maxLines?: number }) {
+  const s = a.studio, big = s.big ?? { mode: "full" as const }, upper = s.title.case === "upper";
+  type Wd = { t: string; kind: "num" | "year" | "word" };
+  const words: Wd[] = titleText(a.text.title, upper ? "upper" : "title").split(" ").filter(Boolean).map((t) => ({ t, kind: /^20\d\d$/.test(t) ? "year" as const : "word" as const }));
+  const year = (a.text.kicker || "").match(/\b20\d\d\b/)?.[0];
+  if (year && !words.some((w) => w.kind === "year")) words.push({ t: year, kind: "year" });
+  const numTop = big.numberHero && !big.inlineNumber && a.ideaCount ? String(a.ideaCount) : "";
+  if (big.inlineNumber && a.ideaCount) words.unshift({ t: String(a.ideaCount), kind: "num" });
+  const norm = (x: string) => x.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const fw = (a.text.focus || "").split(/\s+/).map(norm).filter(Boolean);
+  let hot = big.accent === "year" ? words.findIndex((w) => w.kind === "year") : big.accent === "number" ? words.findIndex((w) => w.kind === "num")
+    : big.accent === "focus" ? words.findIndex((w) => w.kind === "word" && fw.includes(norm(w.t))) : -1;
+  const numHot = !!numTop && big.accent === "number";
+  if (hot < 0 && !numHot) hot = words.findIndex((w) => w.kind === "word");
+  const sq = big.squeeze ?? 1, trk = (size: number) => (s.title.tracking ?? 0) * (size / 100);
+  const font = (i: number, size: number) => { const it = !!big.italicAccent && i === hot; const fam = it && s.fonts.script ? f.script : f.title; setFont(ctx, fam, fam === f.title ? s.title.weight : 400, size, it); return fam === f.title ? sq : 1; };
+  const REF = 100, NUM = 1.7;
+  const ww = words.map((w, i) => { const k = font(i, REF); return trackedWidth(ctx, w.t, trk(REF)) * k; });
+  setFont(ctx, f.title, s.title.weight, REF);
+  const sp = ctx.measureText(" ").width * sq, asc = (ctx.measureText(upper ? "H0" : "Hd").actualBoundingBoxAscent || 72) / REF, gap = asc * (s.title.leading - 1 + 0.2);
+  const numW = numTop ? trackedWidth(ctx, numTop, trk(REF)) * sq * NUM / REF : 0;
+  const n = words.length, cap = o.cap ?? s.title.max * 1.3;
+  let best: { size: number; score: number; cuts: number[] } | null = null;
+  const tryCuts = (cuts: number[]) => {
+    const edges = [0, ...cuts, n]; let maxLW = 0, minLW = Infinity;
+    for (let l = 0; l < edges.length - 1; l++) { let w = 0; for (let i = edges[l]; i < edges[l + 1]; i++) w += ww[i] + (i > edges[l] ? sp : 0); maxLW = Math.max(maxLW, w); minLW = Math.min(minLW, w); }
+    const k = edges.length - 1, hU = k * asc + (k - 1) * gap + (numTop ? asc * NUM + gap + 0.28 : 0) + (upper ? 0 : 0.2);
+    const size = Math.min(cap, (o.maxW / maxLW) * REF, o.maxH / hU, numTop ? o.maxW / numW : Infinity);
+    // Сильно неровные строки и лишние строки штрафуются: при равном кегле побеждает более ровный и короткий набор.
+    const score = size * (minLW / maxLW < 0.45 ? 0.86 : 1) * (1 - (k - 1) * 0.03);
+    if (!best || score > best.score) best = { size, score, cuts };
+  };
+  const maxL = Math.min(o.maxLines ?? 3, n);
+  tryCuts([]);
+  if (maxL >= 2) for (let i = 1; i < n; i++) { tryCuts([i]); if (maxL >= 3) for (let j = i + 1; j < n; j++) tryCuts([i, j]); }
+  const size = Math.max(20, best!.size), edges = [0, ...best!.cuts, n], k = edges.length - 1;
+  const A = asc * size, G = gap * size, h = k * A + (k - 1) * G + (numTop ? A * NUM + G + size * 0.28 : 0) + (upper ? 0 : size * 0.2);
+  const drawWord = (t: string, x: number, y: number, sz: number, kq: number) => { if (kq === 1) drawTracked(ctx, t, x, y, trk(sz)); else { ctx.save(); ctx.translate(x, y); ctx.scale(kq, 1); drawTracked(ctx, t, 0, 0, trk(sz)); ctx.restore(); } };
+  return { h, size, draw(x: number, w: number, top: number) {
+    let y = top;
+    ctx.save();
+    if (numTop) { setFont(ctx, f.title, s.title.weight, size * NUM); ctx.fillStyle = numHot ? o.accent : o.ink; const nw = trackedWidth(ctx, numTop, trk(size * NUM)) * sq; drawWord(numTop, x + (w - nw) / 2, y + A * NUM, size * NUM, sq); y += A * NUM + G + size * 0.28; }
+    for (let l = 0; l < k; l++) {
+      let lw = 0; for (let i = edges[l]; i < edges[l + 1]; i++) lw += (ww[i] + (i > edges[l] ? sp : 0)) * size / REF;
+      let cx = x + (w - lw) / 2;
+      for (let i = edges[l]; i < edges[l + 1]; i++) { const kq = font(i, size); ctx.fillStyle = i === hot ? o.accent : o.ink; drawWord(words[i].t, cx, y + A, size, kq); cx += (ww[i] + sp) * size / REF; }
+      y += A + G;
+    }
+    ctx.restore();
+  } };
+}
+
+const drawCollage: Draw = (ctx, a0, f) => {
+  const co = a0.studio.collage ?? { grid: "quad" as const, text: "top" as const };
+  const a: StudioArgs = a0.studio.big ? a0 : { ...a0, studio: { ...a0.studio, big: { mode: "full" } } };
+  const s = a.studio, p = a.palette, tone = toneOf(p, s.invert), g = s.gutter ?? 10, m = co.margin ?? 0, rad = co.radius ?? 0;
+  const cta = (a.text.cta || "").trim(), card = co.text === "card";
+  ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
+  // Набор идёт в ширину поля: 1–3 ровные строки наибольшим кеглем, поля вокруг небольшие.
+  const tw = card ? 560 : W - 110;
+  const stack = wideStack(ctx, a, f, { maxW: tw, maxH: card ? 400 : 330, ink: tone.ink, accent: tone.accent, maxLines: card ? 3 : 2 });
+  const blockH = stack.h + (cta ? 96 : 0), th = Math.round(blockH + 88);
+  const text = (y0: number, h: number, x = (W - tw) / 2) => {
+    const ty = y0 + (h - blockH) / 2;
+    stack.draw(x, tw, ty);
+    if (cta) smallCta(ctx, a, f, x, tw, ty + stack.h + 72, tone.ink, tone.accent, "center", tone.bg);
+  };
+  // Ряды сетки: доли ширины ячеек и вес ряда по высоте.
+  const rows: Array<{ n: number; wgt: number }> = co.grid === "quad" ? [{ n: 2, wgt: 1 }, { n: 2, wgt: 1 }] : co.grid === "hero2" ? [{ n: 1, wgt: 1.35 }, { n: 2, wgt: 1 }]
+    : co.grid === "hero3" ? [{ n: 1, wgt: 1.7 }, { n: 3, wgt: 1 }] : co.grid === "cols3" ? [{ n: 3, wgt: 1 }] : [{ n: 2, wgt: 1 }];
+  let idx = 0;
+  const row = (b: Box, n: number) => { const cw = (b.w - g * (n - 1)) / n; for (let i = 0; i < n; i++) photo(ctx, a, idx++, { x: b.x + i * (cw + g), y: b.y, w: cw, h: b.h }, "rect", rad); };
+  const fill = (b: Box, rs: typeof rows) => {
+    if (co.grid === "side3") { const lw = Math.round((b.w - g) * 0.6), ch = (b.h - g * 2) / 3; photo(ctx, a, idx++, { x: b.x, y: b.y, w: lw, h: b.h }, "rect", rad);
+      for (let i = 0; i < 3; i++) photo(ctx, a, idx++, { x: b.x + lw + g, y: b.y + i * (ch + g), w: b.w - lw - g, h: ch }, "rect", rad); return; }
+    const sum = rs.reduce((t, r) => t + r.wgt, 0), hh = b.h - g * (rs.length - 1); let y = b.y;
+    for (const r of rs) { const h = (hh * r.wgt) / sum; row({ x: b.x, y, w: b.w, h }, r.n); y += h + g; }
+  };
+  if (co.text === "top") { fill({ x: m, y: th, w: W - m * 2, h: H - th - m }, rows); text(0, th); return; }
+  if (co.text === "bottom") { fill({ x: m, y: m, w: W - m * 2, h: H - th - m }, rows); text(H - th, th); return; }
+  if (co.text === "middle" && rows.length === 2 && co.grid !== "side3") {
+    const free = H - th - m * 2, h0 = Math.round((free * rows[0].wgt) / (rows[0].wgt + rows[1].wgt));
+    fill({ x: m, y: m, w: W - m * 2, h: h0 }, [rows[0]]); fill({ x: m, y: m + h0 + th, w: W - m * 2, h: free - h0 }, [rows[1]]);
+    text(m + h0, th); return;
+  }
+  fill({ x: m, y: m, w: W - m * 2, h: H - m * 2 }, rows);
+  if (co.text === "middle") {
+    // Полоса поверх вертикальных полос фото.
+    const y = Math.round(H * 0.56 - th / 2);
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.22)"; ctx.shadowBlur = 26; ctx.shadowOffsetY = 8; ctx.fillStyle = tone.bg; ctx.fillRect(0, y, W, th); ctx.restore();
+    text(y, th); return;
+  }
+  // Карточка по центру.
+  const cw = tw + 100, ch = blockH + 104, cx = (W - cw) / 2, cy = (H - ch) / 2;
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,.28)"; ctx.shadowBlur = 40; ctx.shadowOffsetY = 12; ctx.fillStyle = tone.bg; roundRect(ctx, cx, cy, cw, ch, rad ? 28 : 0); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.strokeStyle = rgba(tone.accent, 0.55); ctx.lineWidth = 2; roundRect(ctx, cx + 16, cy + 16, cw - 32, ch - 32, rad ? 18 : 0); ctx.stroke(); ctx.restore();
+  text(cy, ch);
+};
+LAYOUTS.bigtype = drawBigtype; LAYOUTS.glass = drawGlass; LAYOUTS["badge-quad"] = drawBadgeQuad; LAYOUTS.collage = drawCollage;
 
 export const STUDIO_LAYOUTS = Object.keys(LAYOUTS) as StudioLayout[];
 /** Сколько фото нужно раскладке. */
