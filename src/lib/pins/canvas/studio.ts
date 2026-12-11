@@ -933,7 +933,11 @@ const drawBigtype: Draw = (ctx, a, f) => {
       const fullBox: Box = { x: 0, y: 0, w: W, h: H };
       const crop = shot(fullBox, 0.5, 0.7);
       const bh = stack.h + 96, faceEnd = crop?.on ? crop.on.y + crop.on.h * 0.3 : 0;
-      const y = clamp(Math.max(H * 0.4, faceEnd + 30), 160, H - bh - 200);
+      // Лента встаёт туда, где меньше всего закрывает «лицо» объекта (его верхние 40%): середина, ниже середины или низ кадра.
+      const fz0 = crop?.on ? crop.on.y : 0, fz1 = crop?.on ? crop.on.y + crop.on.h * 0.4 : 0;
+      const hit = (yy: number) => Math.max(0, Math.min(yy + bh, fz1) - Math.max(yy, fz0));
+      const y = [H * 0.42, H * 0.6, H - bh - 130].map((yy) => ({ yy, h: hit(yy) })).reduce((b, c) => (c.h < b.h - 1 ? c : b)).yy;
+      void faceEnd;
       ctx.save(); ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = 10; ctx.fillStyle = tone.bg; ctx.fillRect(0, y, W, bh); ctx.restore();
       ctx.fillStyle = rgba(tone.ink, 0.55); ctx.fillRect(0, y + 12, W, 2); ctx.fillRect(0, y + bh - 14, W, 2);
       stack.draw(60, W - 120, y + 48, "center");
@@ -949,10 +953,18 @@ const drawBigtype: Draw = (ctx, a, f) => {
       // Мазок кисти под набором: несколько широких неровных штрихов мягким цветом палитры.
       const r = rnd((a.seed || 1) + 5), col = p.accent2 || mix(tone.accent, tone.bg, 0.62);
       ctx.save(); ctx.strokeStyle = col; ctx.lineCap = "round";
-      for (let i = 0; i < 7; i++) {
-        const yy = 70 + (i / 6) * (ph - 150) + (r() - 0.5) * 26, x0 = 50 + r() * 70, x1 = W - 50 - r() * 90;
-        ctx.lineWidth = 62 + r() * 44; ctx.globalAlpha = 0.72 + r() * 0.28;
-        ctx.beginPath(); ctx.moveTo(x0, yy + 22); ctx.bezierCurveTo(W * 0.35, yy - 26 - r() * 20, W * 0.65, yy + 30, x1, yy - 16); ctx.stroke();
+      const strokes = 4, sh = (ph - 70) / strokes;
+      for (let i = 0; i < strokes; i++) {
+        const cy = 50 + sh * (i + 0.5) + (r() - 0.5) * 18, x0 = 36 + r() * 60, x1 = W - 36 - r() * 70, bend = (r() - 0.5) * 46, tilt = (r() - 0.5) * 30;
+        const dir = i % 2 ? -1 : 1, hair = 30;
+        for (let b = 0; b < hair; b++) {
+          const off = (b / (hair - 1) - 0.5) * sh * 1.12, edge = Math.abs(b / (hair - 1) - 0.5) * 2;
+          // у краёв штриха щетинки короче и бледнее, конец мазка «сухой»
+          const sx = x0 + r() * 34 * (1 + edge * 2), ex = x1 - r() * (60 + edge * 170);
+          ctx.lineWidth = 5 + r() * 9; ctx.globalAlpha = (0.55 + r() * 0.45) * (1 - edge * 0.35);
+          const ax = dir > 0 ? sx : ex, bx = dir > 0 ? ex : sx;
+          ctx.beginPath(); ctx.moveTo(ax, cy + off + tilt * -0.5); ctx.bezierCurveTo(W * 0.35, cy + off + bend, W * 0.65, cy + off - bend, bx, cy + off + tilt * 0.5); ctx.stroke();
+        }
       }
       ctx.restore();
       // фото заходит под мазок мягким краем
@@ -987,7 +999,7 @@ const drawBigtype: Draw = (ctx, a, f) => {
     // Объект без фона на ровном поле: во всю высоту, стоит на нижнем крае, центр — на 68% ширины.
     const c = a.cutout, bw = (subj.x1 - subj.x0) * c.width, bh = (subj.y1 - subj.y0) * c.height;
     const k = cutK, dw = bw * k, dh = bh * k;
-    const dx = clamp(W * 0.68 - dw / 2, W * 0.24, W - dw - 6), dy = H - dh;
+    const dx = Math.max(clamp(W * 0.68 - dw / 2, W * 0.24, W - dw - 6), Math.min(W * 0.46, W - dw * 0.88)), dy = H - dh;
     subjLeft = dx;
     finish = () => { ctx.save(); ctx.shadowColor = "rgba(0,0,0,.2)"; ctx.shadowBlur = 34; ctx.shadowOffsetX = -8; ctx.shadowOffsetY = 6;
       ctx.drawImage(c as unknown as CanvasImageSource, subj.x0 * c.width, subj.y0 * c.height, bw, bh, dx, dy, dw, dh); ctx.restore(); };
@@ -1004,9 +1016,11 @@ const drawBigtype: Draw = (ctx, a, f) => {
     finish = () => over(box, crop);
   }
   const light = lum(bg) > 0.36, ink = light ? (lum(p.fg) < 0.2 ? p.fg : "#151515") : "#FFFFFF";
-  const accent = big.solid ? p.accent : readable(p.accent, bg, ink, 2.2);
+  // Тонкий курсив требует большего контраста: бледный акцент заменяется цветом основного набора.
+  const accent0 = big.solid ? p.accent : readable(p.accent, bg, ink, big.italicAccent ? 3.8 : 2.2);
+  const accent = big.italicAccent && Math.abs(lum(accent0) - lum(bg)) < 0.3 ? ink : accent0;
   // Набор заходит на объект не больше чем на 12% ширины пина: с вырезанным объектом эта часть уходит за него.
-  const tw = clamp(subjLeft - M + W * (a.cutout ? 0.07 : 0.04), W * 0.42, W * 0.62);
+  const tw = clamp(subjLeft - M + W * (free ? 0.025 : a.cutout ? 0.06 : 0.04), W * 0.4, W * 0.62);
   const stack = bigStack(ctx, a, f, { maxW: tw, maxH: H * 0.74, ink, accent, shadow: !light && !big.solid, maxWordLines: 5 });
   const top = Math.max(70, (H - 110 - stack.h) / 2);
   // За объект текст уходит, только если скрывается небольшая часть строки; иначе набор остаётся поверх.
