@@ -22,7 +22,9 @@ export type TplRow = {
   value: number; impressions: number; saves: number;
   best: TplPin | null; pins: TplPin[]; sites: TplSite[];
 };
-export type TplFilter = { variant: string; metric: string; withRepins: boolean; kind: string; topic: string; niche: string };
+/** min — пины топа с меньшим значением метрики не считаем вовсе (владелец 11.12.2026: на слабых аккаунтах в топ-50 стоят пины с 0–5 переходами). */
+export type TplFilter = { variant: string; metric: string; withRepins: boolean; kind: string; topic: string; niche: string; min?: number };
+export const TPL_MIN_CLICKS = [0, 5, 10, 30, 50], TPL_MIN_DEFAULT = 10;
 export type TplStats = {
   sites: Array<{ site: string; kind: string; day: string; slots: number; ours: number; value: number; oursValue: number }>;
   rows: TplRow[];
@@ -77,9 +79,10 @@ export async function templateStats(teamIds: string[] | null, f: TplFilter): Pro
   const topicN = new Map<string, number>(), nicheN = new Map<string, number>();
   for (const l of use) {
     const list = await prisma.prjTopPin.findMany({ where: { pinSiteId: l.pinSiteId, variant: f.variant, metric: f.metric, day: l._max.day! }, orderBy: { rank: "asc" }, select: { pinId: true, title: true, image: true, value: true, impressions: true, saves: true, ourCheck: true, ourEngine: true, ourStyle: true, ourLink: true, ourTopic: true, ourNiche: true } });
-    const s = { site: l.site, kind: kindOf.get(l.pinSiteId) ?? "Другое", day: l._max.day!, slots: list.length, ours: 0, value: 0, oursValue: 0 };
+    const s = { site: l.site, kind: kindOf.get(l.pinSiteId) ?? "Другое", day: l._max.day!, slots: 0, ours: 0, value: 0, oursValue: 0 };
     for (const p of list) {
-      s.value += p.value;
+      if (p.value < (f.min ?? 0)) continue;
+      s.slots++; s.value += p.value;
       const ok = p.ourEngine && (p.ourCheck === "exact" || (f.withRepins && p.ourCheck === "repin"));
       if (!ok) continue;
       // Счётчики вариантов фильтра — без учёта самого этого фильтра, чтобы вкладки не пустели.

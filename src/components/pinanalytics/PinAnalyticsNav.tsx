@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 
 const ITEMS = [
   { href: "/pinterest/analytics", label: "Шаблоны пинов", exact: true },
+  { href: "/pinterest/analytics/result", label: "Результат" },
   { href: "/pinterest/analytics/urls", label: "URL" },
 ];
 

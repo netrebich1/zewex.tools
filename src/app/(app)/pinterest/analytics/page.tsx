@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { seesAllSites } from "@/lib/permissions";
 import { Card, Empty, PageHeader, type SearchParams, sp } from "@/components/ui";
 import { TemplateTable } from "@/components/pinanalytics/TemplateTable";
-import { TPL_METRICS, TPL_VARIANTS, templateStats } from "@/lib/projects/templates";
+import { TPL_METRICS, TPL_MIN_CLICKS, TPL_MIN_DEFAULT, TPL_VARIANTS, templateStats } from "@/lib/projects/templates";
 
 export const dynamic = "force-dynamic";
 
@@ -20,9 +20,12 @@ export default async function PinTemplatesPage({ searchParams }: { searchParams:
   const repins = sp(q, "repins") !== "0";
   const unit = TPL_METRICS.find((m) => m[0] === metric)![2];
   const kind = sp(q, "kind") ?? "", topic = sp(q, "topic") ?? "", niche = sp(q, "niche") ?? "";
-  const st = await templateStats(seesAllSites(me) ? null : me.teamIds, { variant, metric, withRepins: repins, kind, topic, niche });
+  // Минимум переходов действует только для «Переходов на сайт»: у показов и сохранений другой масштаб.
+  const minRaw = Number(sp(q, "min") ?? TPL_MIN_DEFAULT);
+  const min = metric === "outboundClick" && TPL_MIN_CLICKS.includes(minRaw) ? minRaw : metric === "outboundClick" ? TPL_MIN_DEFAULT : 0;
+  const st = await templateStats(seesAllSites(me) ? null : me.teamIds, { variant, metric, withRepins: repins, kind, topic, niche, min });
   const href = (p: Record<string, string>) => {
-    const all: Record<string, string> = { v: variant, m: metric, repins: repins ? "1" : "0", kind, topic, niche, ...p };
+    const all: Record<string, string> = { v: variant, m: metric, repins: repins ? "1" : "0", kind, topic, niche, min: String(min), ...p };
     return `/pinterest/analytics?${new URLSearchParams(Object.entries(all).filter(([, v]) => v !== "")).toString()}`;
   };
   const avgPer100 = st.totals.made ? (st.totals.oursValue / st.totals.made) * 100 : 0;
@@ -57,6 +60,13 @@ export default async function PinTemplatesPage({ searchParams }: { searchParams:
         <span className="text-[13px] text-muted mr-1">Топ-50 пинов аккаунта по:</span>
         {TPL_METRICS.map(([k, label]) => <Link key={k} href={href({ m: k })} className={`tab ${metric === k ? "active" : ""}`}>{label}</Link>)}
       </div>
+      {metric === "outboundClick" && (
+        <div className="mb-3 flex flex-wrap items-center gap-1.5">
+          <span className="text-[13px] text-muted mr-1">Считать пины от:</span>
+          {TPL_MIN_CLICKS.map((k) => <Link key={k} href={href({ min: String(k) })} className={`tab ${min === k ? "active" : ""}`}>{k === 0 ? "любые" : `${k} переходов`}</Link>)}
+          <span className="text-[13px] text-muted ml-1">пины с меньшим числом переходов в подсчёт не идут</span>
+        </div>
+      )}
       <div className="mb-5 flex flex-wrap items-center gap-1.5">
         <span className="text-[13px] text-muted mr-1">Наши пины, пересохранённые другими:</span>
         <Link href={href({ repins: "1" })} className={`tab ${repins ? "active" : ""}`}>учитывать</Link>

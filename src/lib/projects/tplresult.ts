@@ -149,7 +149,7 @@ export function buildResult(cells: Cell[], days: string[]): TplResult {
   const rows: ResRow[] = [...fams.values()].filter((f) => f.sum.live > 0).map((f) => {
     const st = stat(f.sum);
     const groups = [...f.byGroup].map(([group, s]) => ({ group, ...stat(s) })).sort((a, b) => b.live - a.live);
-    const strongIn = groups.filter((g) => good(g.verdict)).map((g) => g.group), judged = groups.filter((g) => g.exp >= 2);
+    const strongIn = groups.filter((g) => good(g.verdict) && g.group !== "Без ниши").map((g) => g.group), judged = groups.filter((g) => g.exp >= 2);
     const where = strongIn.length >= 2 ? `несколько ниш: ${strongIn.join(", ")}` : strongIn.length === 1 ? (judged.length > 1 ? `только ${strongIn[0]}` : strongIn[0]) : "";
     const topTopic = [...f.topics].sort((a, b) => b[1] - a[1])[0];
     const pins = f.pins.sort((a, b) => b.clicks - a.clicks).slice(0, 8);
