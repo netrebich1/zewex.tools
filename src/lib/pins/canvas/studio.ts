@@ -812,7 +812,7 @@ function bigStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, o
   // Набор вышел меньше 62% задуманного из-за ширины слов — пробуем сжать буквы на 20%.
   if (big.squeeze == null && size < s.title.max * 0.62 && total(rows) < o.maxH * 0.8) { sqAuto = 0.8; fit(); }
   const h = total(rows);
-  return { h, width: Math.max(...rows.map((r) => r.w)), draw(x: number, w: number, top: number, align: "left" | "center" | "right") {
+  return { h, size, width: Math.max(...rows.map((r) => r.w)), draw(x: number, w: number, top: number, align: "left" | "center" | "right") {
     let y = top;
     ctx.save();
     if (o.shadow) { ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 28; ctx.shadowOffsetY = 3; }
@@ -921,7 +921,7 @@ const drawBigtype: Draw = (ctx, a, f) => {
     const fullBox: Box = { x: 0, y: 0, w: W, h: H };
     const crop = shot(fullBox, 0.5, 0.7);
     const darkScrim = lum(p.bg) < 0.4, scr = darkScrim ? mix(p.bg, "#000000", 0.5) : mix(p.bg, "#FFFFFF", 0.3);
-    const ink = darkScrim ? "#FFFFFF" : mix(p.fg, "#000000", 0.4), accent = readable(p.accent, scr, ink, 2.4);
+    const ink = darkScrim ? "#FFFFFF" : mix(p.fg, "#000000", 0.4), accent = big.italicAccent ? ink : readable(p.accent, scr, ink, 2.4);
         const stack = bigStack(ctx, a, f, { maxW: W - M * 2, maxH: H * 0.5, ink, accent, shadow: darkScrim, maxWordLines: 3 });
     const al = big.mode === "full" ? (s.align ?? "center") : "left";
     // Лицо (верхняя треть объекта) в нижней зоне — набор уходит наверх.
@@ -1060,11 +1060,14 @@ const drawBigtype: Draw = (ctx, a, f) => {
   const accent0 = big.solid ? p.accent : readable(p.accent, bg, ink, big.italicAccent ? 3.8 : 2.2);
   const accent = big.italicAccent && Math.abs(lum(accent0) - lum(bg)) < 0.42 ? ink : accent0;
   // Набор заходит на объект не больше чем на 12% ширины пина: с вырезанным объектом эта часть уходит за него.
-  const tw = clamp(subjLeft - M + W * (mirror ? 0 : free ? 0.025 : a.cutout ? 0.06 : -0.01), W * (free || mirror ? 0.4 : 0.34), W * 0.62);
+  const tw = clamp(subjLeft - M + W * (mirror ? -0.02 : free ? 0 : -0.04), W * (free || mirror ? 0.4 : 0.34), W * 0.62);
   const stack = bigStack(ctx, a, f, { maxW: tw, maxH: H * 0.74, ink, accent, shadow: !light && !big.solid, maxWordLines: 5 });
   const top = Math.max(70, (H - 110 - stack.h) / 2);
   // За объект текст уходит, только если скрывается небольшая часть строки; иначе набор остаётся поверх.
-  const behind = M - 4 + stack.width - subjLeft <= W * (mirror ? 0.02 : free ? 0.13 : 0.06);
+  const overlap = M - 4 + stack.width - subjLeft;
+  // Фигура шире, чем позволяет колонка: набор не наезжает на неё, а ложится внизу по затемнению.
+  if (!free && (overlap > -W * 0.02 || stack.size < s.title.max * 0.5)) { drawFull(); return; }
+  const behind = overlap <= W * (mirror ? 0.02 : free ? 0.07 : 0.06);
   if (free && !behind) finish();
   // В зеркальной раскладке набор прижат к правому полю, строки по-прежнему выровнены по левому краю блока.
   const tx = mirror ? W - (M - 4) - stack.width : M - 4;
@@ -1151,8 +1154,9 @@ const drawBadgeQuad: Draw = (ctx, a, f) => {
     ctx.strokeStyle = rgba(barInk, 0.5); ctx.lineWidth = 2; ctx.beginPath();
     ctx.moveTo(W / 2 - tw / 2 - 110, gh + footer / 2); ctx.lineTo(W / 2 - tw / 2 - 30, gh + footer / 2); ctx.moveTo(W / 2 + tw / 2 + 22, gh + footer / 2); ctx.lineTo(W / 2 + tw / 2 + 102, gh + footer / 2); ctx.stroke();
   }
-  const round = shape === "scallop" || shape === "diamond", bw = shape === "diamond" ? 700 : round ? 560 : 500, inner = shape === "diamond" ? 330 : round ? 360 : bw - 104;
-  const block = buildBlock(ctx, a, f, { maxW: inner, maxH: round ? 400 : 520, tone, noDomain: true, scale: 0.86, numSize: 156, plainNumber: true });
+  const round = shape === "scallop" || shape === "diamond", bw = shape === "diamond" ? 760 : round ? 620 : 570, inner = shape === "diamond" ? 380 : round ? 410 : shape === "ticket" ? bw - 150 : bw - 104;
+  const ab = shape === "diamond" || shape === "ticket" || shape === "scallop" ? { ...a, text: { ...a.text, kicker: "" } } : a;
+  const block = buildBlock(ctx, ab, f, { maxW: inner, maxH: round ? 440 : 560, tone, noDomain: true, scale: 1.04, numSize: 176, plainNumber: true });
   const bh = round ? bw : Math.max(430, block.h + 124), cx = W / 2, cy = gh / 2;
   ctx.save(); ctx.shadowColor = "rgba(0,0,0,.34)"; ctx.shadowBlur = 44; ctx.shadowOffsetY = 14; ctx.fillStyle = tone.bg; sealPath(ctx, cx, cy, bw, bh, shape); ctx.fill(); ctx.restore();
   ctx.save(); ctx.strokeStyle = rgba(tone.accent, 0.65); ctx.lineWidth = 2.5;
