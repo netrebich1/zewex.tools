@@ -51,7 +51,8 @@ export const plan: StageHandler = async (ctx) => {
   const ideaSets = (withIdeaStyles.length ? withIdeaStyles : sets).map((s) => {
     const ids = s.styleIds as string[];
     const noBlog = ids.filter((id) => !isBlogAiStyle(id));
-    return { id: s.id, name: s.name, topic: s.topic, styleIds: noBlog.length ? noBlog : ids };
+    const nicheStyles = (s.meta as { nicheStyles?: Record<string, string[]> } | null)?.nicheStyles;
+    return { id: s.id, name: s.name, topic: s.topic, styleIds: noBlog.length ? noBlog : ids, nicheStyles };
   });
   // Владелец 11.12.2026: два пина на один URL не должны быть одного типа. Семья = стиль без номера варианта
   // (big-type-minimal-1…5): внутри страницы семьи не повторяются, пока в наборе есть другие; учитываем и пины
@@ -72,7 +73,7 @@ export const plan: StageHandler = async (ctx) => {
   }
   const aiRows = perPageAi > 0
     ? planAiPins({
-        pages: ideaTodo.map((p) => ({ id: p.id, topic: p.topic, existingAiCount: countOf(p.id, "OPENAI"), quota: p.pinQuota, existingStyleIds: ownStyles.get(p.id), priorStyleIds: priorStyles.get(p.url) })),
+        pages: ideaTodo.map((p) => ({ id: p.id, topic: p.topic, existingAiCount: countOf(p.id, "OPENAI"), quota: p.pinQuota, existingStyleIds: ownStyles.get(p.id), priorStyleIds: priorStyles.get(p.url), niche: p.niche })),
         familyOf: styleFamily,
         sets: ideaSets,
         exclusions,

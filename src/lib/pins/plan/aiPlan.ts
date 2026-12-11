@@ -3,7 +3,7 @@
  * Планируем только недостающее: existingAiCount — число УЖЕ созданных OPENAI-элементов
  * страницы (Pinora/Canvas/фото в квоту не входят). Чистая функция, детерминирована по seed.
  */
-import { BalancedPicker, exclusionSet, pickSetForPage, type PinSetLike } from "@/lib/pins/plan/balanced";
+import { BalancedPicker, exclusionSet, nicheKey, pickSetForPage, type PinSetLike } from "@/lib/pins/plan/balanced";
 import { mulberry32 } from "@/lib/pins/plan/seed";
 
 /** Страница прогона в терминах планировщика ИИ-пинов. */
@@ -20,6 +20,8 @@ export interface AiPlanPage {
   existingStyleIds?: string[];
   /** Шаблоны ИИ-пинов этого же URL из прошлых прогонов сайта: их семьи стараемся не повторять (мягко, из пула не убираются). */
   priorStyleIds?: string[];
+  /** Ниша статьи (PinRunPage.niche) — для нишевых шаблонов набора (PinSetLike.nicheStyles). */
+  niche?: string;
 }
 
 export interface AiPlanInput {
@@ -92,7 +94,14 @@ export function planAiPins(input: AiPlanInput): AiPlanRow[] {
     const allowed = set.styleIds.filter((id) => !excluded.has(`${topic.trim()}|${id}`));
     const pool = allowed.length ? allowed : set.styleIds;
     const have = (page.existingStyleIds ?? []).filter(Boolean);
-    const picked = picker.pick(pool, need, have, input.familyOf, page.priorStyleIds);
+    // Нишевые шаблоны набора (владелец 11.12.2026): статье Nails / Hair при квоте от 2 пинов один пин — обязательно из
+    // нишевых, остальные — из общего набора; при одном пине на URL берём общий набор (он сильнее по переходам).
+    const nichePool = (set.nicheStyles?.[nicheKey(page.niche)] ?? []).filter((id) => !excluded.has(`${topic.trim()}|${id}`));
+    const picked: string[] = [];
+    if (nichePool.length && existing + need >= 2 && !have.some((id) => nichePool.includes(id))) {
+      picked.push(...picker.pick(nichePool, 1, have, input.familyOf, page.priorStyleIds));
+    }
+    picked.push(...picker.pick(pool, need - picked.length, [...have, ...picked], input.familyOf, page.priorStyleIds));
     picked.forEach((styleId, i) => {
       out.push({ pageId: page.id, styleId, setId: set.id, sortOrder: existing + i });
     });

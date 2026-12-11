@@ -10,7 +10,18 @@ export interface PinSetLike {
   /** Тема набора; "" = общий набор для любых страниц. */
   topic: string;
   styleIds: string[];
+  /**
+   * Нишевые шаблоны набора (PinSet.meta.nicheStyles, ключи — hair, nails…): статье этой ниши один ИИ-пин обязательно
+   * из них, остальные — из styleIds; статьям других ниш они не назначаются.
+   */
+  nicheStyles?: Record<string, string[]>;
 }
+
+/** Ключ ниши страницы для nicheStyles: «nails», «hair», «outfit»… (PinRunPage.niche приходит как hair / nails / outfit / decor). */
+export const nicheKey = (niche: string | null | undefined): string => {
+  const n = (niche || "").toLowerCase();
+  return /nail/.test(n) ? "nails" : /hair/.test(n) ? "hair" : /outfit|fashion/.test(n) ? "outfit" : /decor|interior|home/.test(n) ? "decor" : n;
+};
 
 /**
  * Счётчик использований шаблонов за прогон: каждый раз берём из наименее
