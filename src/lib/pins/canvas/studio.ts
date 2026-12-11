@@ -1243,8 +1243,10 @@ function wideStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, 
       let lw = 0; for (let i = edges[l]; i < edges[l + 1]; i++) lw += (ww[i] + (i > edges[l] ? sp : 0)) * size / REF;
       let cx = ax(lw);
       for (let i = edges[l]; i < edges[l + 1]; i++) {
-        const wpx = ww[i] * size / REF, mark = i === hot ? big.mark : undefined;
-        if (mark === "highlight") { ctx.fillStyle = rgba(o.accent, 0.85); ctx.fillRect(cx - size * 0.07, y + A * 0.46, wpx + size * 0.14, A * 0.62); }
+        const wpx = ww[i] * size / REF, mark0 = i === hot ? big.mark : undefined;
+        // Маркер тёмного цвета под тёмным текстом читается как зачёркивание — такое слово ставим на сплошную плашку.
+        const mark = mark0 === "highlight" && ratio(o.ink, o.accent) < 3 ? "box" as const : mark0;
+        if (mark === "highlight") { ctx.fillStyle = o.accent; ctx.fillRect(cx - size * 0.07, y + A * 0.74, wpx + size * 0.14, A * 0.42); }
         else if (mark === "underline") { ctx.fillStyle = o.accent; ctx.fillRect(cx, y + A + size * 0.09, wpx, Math.max(5, size * 0.075)); }
         else if (mark === "box") { ctx.fillStyle = o.accent; ctx.fillRect(cx - size * 0.1, y - size * 0.1, wpx + size * 0.2, A + size * 0.22); }
         const kq = font(i, size); ctx.fillStyle = mark === "box" ? (lum(o.accent) > 0.5 ? "#111111" : "#FFFFFF") : mark ? o.ink : i === hot ? o.accent : o.ink; drawWord(words[i].t, cx, y + A, size, kq); cx += (ww[i] + sp) * size / REF; }
@@ -1318,7 +1320,7 @@ function stickerMark(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>
   const num = String(a.ideaCount);
   setFont(ctx, f.title, a.studio.title.weight, R * 0.82); ctx.fillStyle = ink;
   const nw = ctx.measureText(num).width; ctx.fillText(num, -nw / 2, R * 0.16);
-  setFont(ctx, f.sans, 700, R * 0.16); const lw = trackedWidth(ctx, label, 4); drawTracked(ctx, label, -lw / 2, R * 0.46, 4);
+  setFont(ctx, f.sans, 700, R * 0.2); const lw = trackedWidth(ctx, label, 5); drawTracked(ctx, label, -lw / 2, R * 0.5, 5);
   ctx.restore();
 }
 
@@ -1391,13 +1393,13 @@ const drawDeco: Draw = (ctx, a0, f) => {
   }
   if (d.kind === "vertical") {
     // Цветная полоса сбоку, набор повёрнут и идёт снизу вверх; цифра — наверху полосы.
-    const bw = 270, bx = d.flip ? W - bw : 0;
+    const bw = 310, bx = d.flip ? W - bw : 0;
     photo(ctx, a, 0, { x: d.flip ? 0 : bw, y: 0, w: W - bw, h: H });
     ctx.fillStyle = tone.bg; ctx.fillRect(bx, 0, bw, H);
     const numH = a.ideaCount ? 230 : 60, len = H - numH - 90;
     const b1: StudioArgs = { ...a, studio: { ...s, big: { ...s.big!, numberHero: false, inlineNumber: false } } };
     const st1 = wideStack(ctx, b1, f, { maxW: len, maxH: bw - 100, ink: tone.ink, accent: tone.accent, maxLines: 1 });
-    const st = st1.size >= 96 ? st1 : wideStack(ctx, b1, f, { maxW: len, maxH: bw - 70, ink: tone.ink, accent: tone.accent, maxLines: 2 });
+    const st = st1.size >= 84 ? st1 : wideStack(ctx, b1, f, { maxW: len, maxH: bw - 70, ink: tone.ink, accent: tone.accent, maxLines: 2 });
     ctx.save(); ctx.translate(bx + bw / 2, H - 70); ctx.rotate(-Math.PI / 2); st.draw(0, len, -st.h / 2); ctx.restore();
     if (a.ideaCount) {
       const num = String(a.ideaCount); setFont(ctx, f.title, s.title.weight, 150); ctx.fillStyle = tone.accent;
