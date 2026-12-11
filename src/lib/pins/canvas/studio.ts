@@ -1089,7 +1089,7 @@ const drawBigtype: Draw = (ctx, a, f) => {
     if (nx > fig.dx + 4) { fig = { dx: nx, dy: H - dh, dw, dh }; subjLeft = nx; tw = Math.min(W * 0.54, Math.max(W * 0.36, subjLeft - M + W * (mirror ? -0.01 : 0.03))); stack = mk(tw); }
   }
   if (free && fig && big.orb) {
-    const oc = big.orbColor ?? mix(p.accent, bg, 0.3), cx = fig.dx + fig.dw / 2;
+    const oc = big.orbColor ?? mix(bg, p.accent, 0.32), cx = fig.dx + fig.dw / 2;
     ctx.save(); ctx.fillStyle = oc;
     if (big.orb === "circle") { ctx.beginPath(); ctx.arc(cx, H * 0.5, W * 0.37, 0, Math.PI * 2); ctx.fill(); }
     else { const aw = Math.max(fig.dw + 60, W * 0.5); shapePath(ctx, { x: cx - aw / 2, y: H * 0.14, w: aw, h: H * 0.86 }, "arch", 0); ctx.fill(); }
