@@ -810,7 +810,7 @@ function bigStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, o
   const fit = () => { size = s.title.max; rows = measure(size); while (size > s.title.min && (total(rows) > o.maxH || rows.some((r) => r.w > o.maxW + 1))) { size -= 4; rows = measure(size); } };
   fit();
   // Набор вышел меньше 62% задуманного из-за ширины слов — пробуем сжать буквы на 20%.
-  if (big.squeeze == null && size < s.title.max * 0.62 && total(rows) < o.maxH * 0.8) { sqAuto = 0.8; fit(); }
+  if (big.squeeze == null && size < s.title.max * 0.72 && total(rows) < o.maxH * 0.8) { sqAuto = 0.8; fit(); }
   const h = total(rows);
   return { h, size, width: Math.max(...rows.map((r) => r.w)), draw(x: number, w: number, top: number, align: "left" | "center" | "right") {
     let y = top;
@@ -921,7 +921,7 @@ const drawBigtype: Draw = (ctx, a, f) => {
     const fullBox: Box = { x: 0, y: 0, w: W, h: H };
     const crop = shot(fullBox, 0.5, 0.7);
     const darkScrim = lum(p.bg) < 0.4, scr = darkScrim ? mix(p.bg, "#000000", 0.5) : mix(p.bg, "#FFFFFF", 0.3);
-    const ink = darkScrim ? "#FFFFFF" : mix(p.fg, "#000000", 0.4), accent = big.italicAccent ? ink : readable(p.accent, scr, ink, 2.4);
+    const ink = darkScrim ? "#FFFFFF" : mix(p.fg, "#000000", 0.4), accent0f = big.italicAccent ? ink : readable(p.accent, scr, ink, 3.2), accent = ratio(accent0f, scr) >= 2.6 ? accent0f : ink;
         const stack = bigStack(ctx, a, f, { maxW: W - M * 2, maxH: H * 0.5, ink, accent, shadow: darkScrim, maxWordLines: 3 });
     const al = big.mode === "full" ? (s.align ?? "center") : "left";
     // Лицо (верхняя треть объекта) в нижней зоне — набор уходит наверх.
@@ -1066,7 +1066,7 @@ const drawBigtype: Draw = (ctx, a, f) => {
   // За объект текст уходит, только если скрывается небольшая часть строки; иначе набор остаётся поверх.
   const overlap = M - 4 + stack.width - subjLeft;
   // Фигура шире, чем позволяет колонка: набор не наезжает на неё, а ложится внизу по затемнению.
-  if (!free && (overlap > -W * 0.02 || stack.size < s.title.max * 0.5)) { drawFull(); return; }
+  if (!free && (overlap > -W * 0.02 || stack.size < s.title.max * 0.56)) { drawFull(); return; }
   const behind = overlap <= W * (mirror ? 0.02 : free ? 0.07 : 0.06);
   if (free && !behind) finish();
   // В зеркальной раскладке набор прижат к правому полю, строки по-прежнему выровнены по левому краю блока.
