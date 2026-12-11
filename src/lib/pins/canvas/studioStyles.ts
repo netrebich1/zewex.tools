@@ -11,7 +11,8 @@
 import type { CanvasPalette } from "./recipe";
 import type { StudioSpec } from "./studio";
 import { studioPhotoCount } from "./studio";
-import type { StyleSpec } from "./styleSpec";
+import type { StyleCount, StyleSpec } from "./styleSpec";
+import { LIKED_PREFIX, LIKED_STYLES } from "./studioLiked";
 
 export const AUDIENCE_TAG_PREFIX = "aud:";
 /** Метка пачки «Новый Canvas» — по ней стили пачки отличаются от старых общих. */
@@ -97,7 +98,7 @@ const cond = (max: number, weight = 700, tracking = 1.5, over: Partial<Title> = 
 const round = (max: number, weight = 800, over: Partial<Title> = {}): Title => ({ case: "title", weight, max: Math.round(max * 1.3), min: Math.round(max * 0.7), leading: 1.08, ...over });
 
 function style(aud: StyleAudience, id: string, name: string, studio: StudioSpec, palettes: CanvasPalette[]): { id: string; category: string; spec: StyleSpec } {
-  const count = studioPhotoCount(studio.layout);
+  const count = studioPhotoCount(studio.layout, studio) as StyleCount;
   return {
     id, category: `studio-${aud}`,
     spec: {
@@ -442,6 +443,8 @@ function generate(aud: StyleAudience, prefix: string, count: number, palettes: C
 
 export const STUDIO_STYLES: Array<{ id: string; category: string; spec: StyleSpec }> = [
   ...BASE_STYLES,
+  // Пачка по образцам, отмеченным владельцем (11.12.2026): свои палитры и шрифты у каждого шаблона, см. studioLiked.ts.
+  ...LIKED_STYLES.map((x) => style("women", `zxw:${x.id}`, x.name, x.studio, x.palettes)),
   ...generate("women", "zxw", 36, [...Object.values(WP2), ...Object.values(WP)], Object.values(WP3)),
   ...generate("kids", "zxk", 32, [...Object.values(KP2), ...Object.values(KP)]),
   ...generate("men", "zxm", 24, [...Object.values(MP2), ...Object.values(MP)]),
@@ -498,5 +501,5 @@ export function stylesForAudience<T extends { spec: { tags?: string[] } }>(style
  */
 export const STUDIO_SET_NAMES: Record<StyleAudience, string> = { women: "Женские 3", kids: "Детские 3", men: "Мужские 3", tattoo: "Тату 3", wedding: "Свадьба 3", interior: "Декор 3" };
 export function studioSets(): Array<{ name: string; styleIds: string[] }> {
-  return STYLE_AUDIENCES.map((a) => ({ name: STUDIO_SET_NAMES[a], styleIds: STUDIO_STYLES.filter((c) => styleAudience(c.spec.tags) === a).map((c) => c.id) }));
+  return STYLE_AUDIENCES.map((a) => ({ name: STUDIO_SET_NAMES[a], styleIds: STUDIO_STYLES.filter((c) => styleAudience(c.spec.tags) === a && !c.id.startsWith(`zxw:${LIKED_PREFIX}`)).map((c) => c.id) }));
 }

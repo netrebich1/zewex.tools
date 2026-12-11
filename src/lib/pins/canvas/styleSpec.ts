@@ -593,10 +593,10 @@ export function validateStyle(spec: StyleSpec): string[] {
   if (spec.studio) {
     const st = spec.studio;
     if (!STUDIO_LAYOUTS.includes(st.layout)) out.push(`Studio: неизвестная раскладка ${st.layout}`);
-    else if (spec.counts.length !== 1 || spec.counts[0] !== studioPhotoCount(st.layout)) out.push(`Studio: раскладке ${st.layout} нужно ровно ${studioPhotoCount(st.layout)} фото`);
+    else if (spec.counts.length !== 1 || spec.counts[0] !== studioPhotoCount(st.layout, st)) out.push(`Studio: раскладке ${st.layout} нужно ровно ${studioPhotoCount(st.layout, st)} фото`);
     for (const fam of [st.fonts.title, st.fonts.sans, st.fonts.script]) if (fam && !fontSupports(fam, "latin")) out.push(`Studio: шрифт ${fam} не поддерживает латиницу`);
     if (st.title.scriptLast && !st.fonts.script) out.push("Studio: рукописное слово без script-шрифта");
-    if (st.title.min > st.title.max || st.title.max > 200 || st.title.min < 34) out.push(`Studio: кегль ${st.title.min}–${st.title.max} вне 34–200`);
+    if (st.title.min > st.title.max || st.title.max > (["bigtype", "collage", "deco", "deco-multi", "badge-quad", "glass"].includes(st.layout) ? 420 : 200) || st.title.min < 34) out.push(`Studio: кегль ${st.title.min}–${st.title.max} вне 34–200`);
     if (st.number && !spec.number) out.push("Studio: цифра задана в studio, но нет number у стиля");
   }
 
