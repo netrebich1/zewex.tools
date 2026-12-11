@@ -27,7 +27,9 @@ export type StudioLayout =
   // По образцу ИИ-шаблонов с лучшими переходами (2026-12-11): крупный набор, матовое стекло, печать на сетке 2×2.
   | "bigtype" | "glass" | "badge-quad"
   // Лёгкий коллаж на 2–4 фото с крупным набором (2026-12-11).
-  | "collage";
+  | "collage"
+  // Декоративные виды на 1 фото (deco) и на 2–4 фото (deco-multi): рамка, наклейка, полароид, арка, круг, волна, диагональ (2026-12-11).
+  | "deco" | "deco-multi";
 
 export interface StudioSpec {
   layout: StudioLayout;
@@ -66,14 +68,16 @@ export interface StudioSpec {
    * accent — какая строка красится акцентом; alt — цифра и год вторым шрифтом (fonts.script); tint — обработка фото;
    * solid — поле ровного цвета палитры (а не цвета края фото).
    */
-  big?: { mode: "side" | "full" | "split" | "center" | "band-top" | "band-bottom" | "ribbon" | "brush"; /** Зеркальная раскладка для side/split: объект слева, набор справа (само фото не переворачивается). */ flip?: boolean; /** Служебное: рисуем в отражённых координатах. */ mirrored?: boolean; numberHero?: boolean; /** Цифра идей первым словом заголовка («27 Edgy Outfits»). */ inlineNumber?: boolean; /** Курсив: у цифры и года (alt) и у акцентной строки. */ italicAlt?: boolean; italicAccent?: boolean; accent?: "first" | "last" | "focus" | "year" | "number"; alt?: boolean; tint?: "mono" | "sepia"; solid?: boolean; /** Сжатие букв по ширине (0.6–1): узкая антиква из обычной. */ squeeze?: number };
+  big?: { mode: "side" | "full" | "split" | "center" | "band-top" | "band-bottom" | "ribbon" | "brush"; /** Зеркальная раскладка для side/split: объект слева, набор справа (само фото не переворачивается). */ flip?: boolean; /** Служебное: рисуем в отражённых координатах. */ mirrored?: boolean; /** Набор в ширину: выделение акцентного слова маркером, подчёркиванием или плашкой. */ mark?: "highlight" | "underline" | "box"; /** Фигура без фона: цветной круг или арка за ней. */ orb?: "circle" | "arch"; orbColor?: string; numberHero?: boolean; /** Цифра идей первым словом заголовка («27 Edgy Outfits»). */ inlineNumber?: boolean; /** Курсив: у цифры и года (alt) и у акцентной строки. */ italicAlt?: boolean; italicAccent?: boolean; accent?: "first" | "last" | "focus" | "year" | "number"; alt?: boolean; tint?: "mono" | "sepia"; solid?: boolean; /** Сжатие букв по ширине (0.6–1): узкая антиква из обычной. */ squeeze?: number };
   /** glass: где матовая карточка и тёмное ли стекло. */
   glass?: { pos: "center" | "bottom" | "side"; dark?: boolean };
   /** badge-quad: форма печати по центру сетки. */
   badgeShape?: "plaque" | "scallop" | "ticket" | "diamond";
   /** collage: сетка фото (quad 2×2, hero2 — большое + 2, hero3 — большое + 3, cols3/cols2 — вертикальные полосы, side3 — большое слева + 3 справа)
    *  и место набора (top/bottom — поле, middle — полоса между рядами, card — карточка по центру). Набор берёт настройки big (акцент, курсив, цифра). */
-  collage?: { grid: "quad" | "hero2" | "hero3" | "cols3" | "cols2" | "side3"; text: "top" | "middle" | "bottom" | "card"; margin?: number; radius?: number };
+  collage?: { grid: "quad" | "hero2" | "hero3" | "cols3" | "cols2" | "side3"; text: "top" | "middle" | "bottom" | "card"; margin?: number; radius?: number; /** Кружок с номером в углу каждого фото. */ numbered?: boolean };
+  /** deco: вид декоративной раскладки, место набора, зеркало, форма наклейки с цифрой и её подпись. */
+  deco?: { kind: "frame" | "sticker" | "polaroid" | "duo" | "vertical" | "arch" | "circle" | "wave" | "diagonal"; pos?: "top" | "bottom"; flip?: boolean; shape?: "burst" | "circle"; label?: string; two?: boolean; stagger?: boolean; radius?: number };
 }
 
 export interface StudioArgs {
@@ -1078,6 +1082,13 @@ const drawBigtype: Draw = (ctx, a, f) => {
     if (nx < need) { const k2 = clamp((W - need) / (dw * 0.78), 0.85, 1); dw *= k2; dh *= k2; nx = Math.min(need, W - dw * 0.78); }
     if (nx > fig.dx + 4) { fig = { dx: nx, dy: H - dh, dw, dh }; subjLeft = nx; tw = Math.min(W * 0.54, Math.max(W * 0.36, subjLeft - M + W * (mirror ? -0.01 : 0.03))); stack = mk(tw); }
   }
+  if (free && fig && big.orb) {
+    const oc = big.orbColor ?? mix(p.accent, bg, 0.3), cx = fig.dx + fig.dw / 2;
+    ctx.save(); ctx.fillStyle = oc;
+    if (big.orb === "circle") { ctx.beginPath(); ctx.arc(cx, H * 0.5, W * 0.37, 0, Math.PI * 2); ctx.fill(); }
+    else { const aw = Math.max(fig.dw + 60, W * 0.5); shapePath(ctx, { x: cx - aw / 2, y: H * 0.14, w: aw, h: H * 0.86 }, "arch", 0); ctx.fill(); }
+    ctx.restore();
+  }
   const top = Math.max(70, (H - 110 - stack.h) / 2);
   // За объект текст уходит, только если скрывается небольшая часть строки; иначе набор остаётся поверх.
   const overlap = M - 4 + stack.width - subjLeft;
@@ -1223,15 +1234,20 @@ function wideStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, 
   const drawWord = (t: string, x: number, y: number, sz: number, kq: number) => { if (kq === 1) drawTracked(ctx, t, x, y, trk(sz)); else { ctx.save(); ctx.translate(x, y); ctx.scale(kq, 1); drawTracked(ctx, t, 0, 0, trk(sz)); ctx.restore(); } };
   let width = 0;
   for (let l = 0; l < k; l++) { let lw = 0; for (let i = edges[l]; i < edges[l + 1]; i++) lw += (ww[i] + (i > edges[l] ? sp : 0)) * size / REF; width = Math.max(width, lw); }
-  return { h, size, width, draw(x: number, w: number, top: number, _align?: "left" | "center" | "right") {
-    void _align;
+  return { h, size, width, draw(x: number, w: number, top: number, al: "left" | "center" | "right" = "center") {
+    const ax = (lw: number) => (al === "left" ? x : al === "right" ? x + w - lw : x + (w - lw) / 2);
     let y = top;
     ctx.save();
-    if (numTop) { setFont(ctx, f.title, s.title.weight, size * NUM); ctx.fillStyle = numHot ? o.accent : o.ink; const nw = trackedWidth(ctx, numTop, trk(size * NUM)) * sq; drawWord(numTop, x + (w - nw) / 2, y + A * NUM, size * NUM, sq); y += A * NUM + G + size * 0.28; }
+    if (numTop) { setFont(ctx, f.title, s.title.weight, size * NUM); ctx.fillStyle = numHot ? o.accent : o.ink; const nw = trackedWidth(ctx, numTop, trk(size * NUM)) * sq; drawWord(numTop, ax(nw), y + A * NUM, size * NUM, sq); y += A * NUM + G + size * 0.28; }
     for (let l = 0; l < k; l++) {
       let lw = 0; for (let i = edges[l]; i < edges[l + 1]; i++) lw += (ww[i] + (i > edges[l] ? sp : 0)) * size / REF;
-      let cx = x + (w - lw) / 2;
-      for (let i = edges[l]; i < edges[l + 1]; i++) { const kq = font(i, size); ctx.fillStyle = i === hot ? o.accent : o.ink; drawWord(words[i].t, cx, y + A, size, kq); cx += (ww[i] + sp) * size / REF; }
+      let cx = ax(lw);
+      for (let i = edges[l]; i < edges[l + 1]; i++) {
+        const wpx = ww[i] * size / REF, mark = i === hot ? big.mark : undefined;
+        if (mark === "highlight") { ctx.fillStyle = rgba(o.accent, 0.85); ctx.fillRect(cx - size * 0.07, y + A * 0.46, wpx + size * 0.14, A * 0.62); }
+        else if (mark === "underline") { ctx.fillStyle = o.accent; ctx.fillRect(cx, y + A + size * 0.09, wpx, Math.max(5, size * 0.075)); }
+        else if (mark === "box") { ctx.fillStyle = o.accent; ctx.fillRect(cx - size * 0.1, y - size * 0.1, wpx + size * 0.2, A + size * 0.22); }
+        const kq = font(i, size); ctx.fillStyle = mark === "box" ? (lum(o.accent) > 0.5 ? "#111111" : "#FFFFFF") : mark ? o.ink : i === hot ? o.accent : o.ink; drawWord(words[i].t, cx, y + A, size, kq); cx += (ww[i] + sp) * size / REF; }
       y += A + G;
     }
     ctx.restore();
@@ -1257,7 +1273,8 @@ const drawCollage: Draw = (ctx, a0, f) => {
   const rows: Array<{ n: number; wgt: number }> = co.grid === "quad" ? [{ n: 2, wgt: 1 }, { n: 2, wgt: 1 }] : co.grid === "hero2" ? [{ n: 1, wgt: 1.55 }, { n: 2, wgt: 1 }]
     : co.grid === "hero3" ? [{ n: 1, wgt: 1.7 }, { n: 3, wgt: 1 }] : co.grid === "cols3" ? [{ n: 3, wgt: 1 }] : [{ n: 2, wgt: 1 }];
   let idx = 0;
-  const row = (b: Box, n: number) => { const cw = (b.w - g * (n - 1)) / n; for (let i = 0; i < n; i++) photo(ctx, a, idx++, { x: b.x + i * (cw + g), y: b.y, w: cw, h: b.h }, "rect", rad); };
+  const row = (b: Box, n: number) => { const cw = (b.w - g * (n - 1)) / n; for (let i = 0; i < n; i++) { const bx = b.x + i * (cw + g); photo(ctx, a, idx++, { x: bx, y: b.y, w: cw, h: b.h }, "rect", rad);
+      if (co.numbered) { ctx.save(); ctx.fillStyle = tone.bg; ctx.beginPath(); ctx.arc(bx + 62, b.y + 62, 38, 0, Math.PI * 2); ctx.fill(); setFont(ctx, f.sans, 700, 36); ctx.fillStyle = tone.ink; const t = String(idx), tw0 = ctx.measureText(t).width; ctx.fillText(t, bx + 62 - tw0 / 2, b.y + 75); ctx.restore(); } } };
   const fill = (b: Box, rs: typeof rows) => {
     if (co.grid === "side3") { const lw = Math.round((b.w - g) * 0.6), ch = (b.h - g * 2) / 3; photo(ctx, a, idx++, { x: b.x, y: b.y, w: lw, h: b.h }, "rect", rad);
       for (let i = 0; i < 3; i++) photo(ctx, a, idx++, { x: b.x + lw + g, y: b.y + i * (ch + g), w: b.w - lw - g, h: ch }, "rect", rad); return; }
@@ -1284,11 +1301,146 @@ const drawCollage: Draw = (ctx, a0, f) => {
   ctx.save(); ctx.strokeStyle = rgba(tone.accent, 0.55); ctx.lineWidth = 2; roundRect(ctx, cx + 16, cy + 16, cw - 32, ch - 32, rad ? 18 : 0); ctx.stroke(); ctx.restore();
   text(cy, ch);
 };
+/* ---------- deco: рамка, наклейка, полароид, арка, круг, волна, диагональ, вертикальный набор, пара фото ---------- */
+function starPath(ctx: Ctx2D, cx: number, cy: number, R: number, n: number, depth: number) {
+  ctx.beginPath();
+  for (let i = 0; i < n * 2; i++) { const r = i % 2 ? R * (1 - depth) : R, t = (Math.PI * i) / n - Math.PI / 2; const x = cx + Math.cos(t) * r, y = cy + Math.sin(t) * r; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
+  ctx.closePath();
+}
+function sparkle(ctx: Ctx2D, cx: number, cy: number, r: number, color: string) { ctx.save(); ctx.fillStyle = color; starPath(ctx, cx, cy, r, 4, 0.72); ctx.fill(); ctx.restore(); }
+function stickerMark(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, cx: number, cy: number, R: number, fill: string, ink: string, rot: number, shape: "burst" | "circle", label: string) {
+  if (!a.ideaCount) return;
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot);
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,.28)"; ctx.shadowBlur = 26; ctx.shadowOffsetY = 8; ctx.fillStyle = fill;
+  if (shape === "burst") starPath(ctx, 0, 0, R, 20, 0.1); else { ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); }
+  ctx.fill(); ctx.restore();
+  ctx.strokeStyle = rgba(ink, 0.7); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(0, 0, R * (shape === "burst" ? 0.78 : 0.88), 0, Math.PI * 2); ctx.stroke();
+  const num = String(a.ideaCount);
+  setFont(ctx, f.title, a.studio.title.weight, R * 0.82); ctx.fillStyle = ink;
+  const nw = ctx.measureText(num).width; ctx.fillText(num, -nw / 2, R * 0.16);
+  setFont(ctx, f.sans, 700, R * 0.16); const lw = trackedWidth(ctx, label, 4); drawTracked(ctx, label, -lw / 2, R * 0.46, 4);
+  ctx.restore();
+}
+
+const drawDeco: Draw = (ctx, a0, f) => {
+  const d = a0.studio.deco ?? { kind: "frame" as const };
+  const a: StudioArgs = a0.studio.big ? a0 : { ...a0, studio: { ...a0.studio, big: { mode: "full" } } };
+  const s = a.studio, p = a.palette, tone = toneOf(p, s.invert), top = d.pos === "top", cta = (a.text.cta || "").trim(), ctaH = cta ? 96 : 0;
+  const onAcc = ratio(tone.onAccent, tone.accent) >= 3 ? tone.onAccent : lum(tone.accent) > 0.5 ? "#111111" : "#FFFFFF";
+  const full: Box = { x: 0, y: 0, w: W, h: H };
+  const mk = (maxW: number, maxH: number, ink = tone.ink, accent = tone.accent, lines = 3) => wideStack(ctx, a, f, { maxW, maxH, ink, accent, maxLines: lines, inlineNum: true });
+  const put = (st: ReturnType<typeof mk>, x: number, w: number, y0: number, h: number, ink = tone.ink, accent = tone.accent, bg = tone.bg) => {
+    const ty = y0 + (h - st.h - ctaH) / 2;
+    st.draw(x, w, ty);
+    if (cta) smallCta(ctx, a, f, x, w, ty + st.h + 72, ink, accent, "center", bg);
+  };
+  const label = (d.label || "IDEAS").toLocaleUpperCase();
+  const sgn = ((a.seed ?? 1) % 2 ? 1 : -1) * (d.flip ? -1 : 1);
+
+  if (d.kind === "frame") {
+    // Фото на весь пин, тонкая рамка внутри и плашка с набором, двойная линия по плашке.
+    photo(ctx, a, 0, full);
+    const st = mk(W - 250, 400), ph = st.h + ctaH + 96, pw = W - 130, px = (W - pw) / 2, py = top ? 104 : H - 104 - ph;
+    ctx.save(); ctx.strokeStyle = "rgba(255,255,255,.95)"; ctx.lineWidth = 3; ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 10; ctx.strokeRect(38, 38, W - 76, H - 76); ctx.restore();
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.25)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = 10; ctx.fillStyle = tone.bg; ctx.fillRect(px, py, pw, ph); ctx.restore();
+    ctx.save(); ctx.strokeStyle = rgba(tone.accent, 0.7); ctx.lineWidth = 2; ctx.strokeRect(px + 14, py + 14, pw - 28, ph - 28); ctx.restore();
+    put(st, px + 60, pw - 120, py, ph);
+    return;
+  }
+  if (d.kind === "sticker") {
+    // Фото на весь пин, набор по затемнению, цифра — на круглой наклейке-звезде в углу.
+    photo(ctx, a, 0, full);
+    const dark = lum(p.bg) < 0.45, scr = dark ? p.bg : mix(p.bg, "#FFFFFF", 0.3), ink = dark ? "#FFFFFF" : tone.ink;
+    const acc = ratio(tone.accent, scr) >= 2.4 ? tone.accent : ink;
+    const st = mk(W - 120, 380, ink, acc), th = st.h + ctaH + 150;
+    const g = top ? ctx.createLinearGradient(0, 0, 0, th + 260) : ctx.createLinearGradient(0, H, 0, H - th - 260);
+    g.addColorStop(0, rgba(scr, 0.96)); g.addColorStop(0.55, rgba(scr, dark ? 0.66 : 0.8)); g.addColorStop(1, rgba(scr, 0));
+    ctx.fillStyle = g; if (top) ctx.fillRect(0, 0, W, th + 260); else ctx.fillRect(0, H - th - 260, W, th + 260);
+    put(st, 60, W - 120, top ? 30 : H - th + 40, th - 70, ink, acc, scr);
+    stickerMark(ctx, a, f, d.flip ? 196 : W - 196, top ? H - 230 : 226, 150, tone.accent, onAcc, sgn * 0.17, d.shape ?? "burst", label);
+    return;
+  }
+  ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
+  if (d.kind === "polaroid") {
+    // Бумажное поле, фото в белой рамке с наклоном и кусочком скотча; с двумя фото — две карточки внахлёст.
+    const st = mk(W - 130, 400), th = st.h + ctaH + 96, y0 = top ? th : 56, ah = H - th - 56;
+    const card = (i: number, cx: number, cy: number, cw: number, chh: number, rot: number) => {
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot);
+      ctx.save(); ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 34; ctx.shadowOffsetY = 14; ctx.fillStyle = "#FFFFFF"; ctx.fillRect(-cw / 2, -chh / 2, cw, chh); ctx.restore();
+      photo(ctx, a, i, { x: -cw / 2 + 26, y: -chh / 2 + 26, w: cw - 52, h: chh - 26 - 104 });
+      ctx.fillStyle = rgba(tone.accent, 0.5); ctx.save(); ctx.translate(0, -chh / 2 + 4); ctx.rotate(-rot * 2.4); ctx.fillRect(-96, -28, 192, 56); ctx.restore();
+      ctx.restore();
+    };
+    if (d.two && a.photos.length >= 2) {
+      const cw = 560, chh = Math.min(ah - 120, 860);
+      card(1, W / 2 - 150, y0 + ah / 2 - 50, cw, chh, -0.075 * sgn);
+      card(0, W / 2 + 150, y0 + ah / 2 + 50, cw, chh, 0.055 * sgn);
+    } else card(0, W / 2, y0 + ah / 2, 760, ah - 90, 0.035 * sgn);
+    put(st, 75, W - 150, top ? 0 : H - th, th);
+    return;
+  }
+  if (d.kind === "duo") {
+    // Два высоких кадра рядом на цветном поле, по центру — круглая печать с цифрой.
+    const st = mk(W - 140, 280), th = st.h + ctaH + 84, m = 44, g = s.gutter ?? 16, rad = d.radius ?? 0;
+    const y0 = top ? th : m, ah = H - th - m, cw = (W - m * 2 - g) / 2, sh = d.stagger ? 56 : 0;
+    photo(ctx, a, 0, { x: m, y: y0, w: cw, h: ah - sh }, rad ? "round" : "rect", rad);
+    photo(ctx, a, 1, { x: m + cw + g, y: y0 + sh, w: cw, h: ah - sh }, rad ? "round" : "rect", rad);
+    stickerMark(ctx, a, f, W / 2, y0 + ah / 2, 112, tone.accent, onAcc, 0, d.shape ?? "circle", label);
+    put(st, 70, W - 140, top ? 0 : H - th, th);
+    return;
+  }
+  if (d.kind === "vertical") {
+    // Цветная полоса сбоку, набор повёрнут и идёт снизу вверх; цифра — наверху полосы.
+    const bw = 270, bx = d.flip ? W - bw : 0;
+    photo(ctx, a, 0, { x: d.flip ? 0 : bw, y: 0, w: W - bw, h: H });
+    ctx.fillStyle = tone.bg; ctx.fillRect(bx, 0, bw, H);
+    const numH = a.ideaCount ? 230 : 60, len = H - numH - 90;
+    const b1: StudioArgs = { ...a, studio: { ...s, big: { ...s.big!, numberHero: false, inlineNumber: false } } };
+    const st1 = wideStack(ctx, b1, f, { maxW: len, maxH: bw - 100, ink: tone.ink, accent: tone.accent, maxLines: 1 });
+    const st = st1.size >= 96 ? st1 : wideStack(ctx, b1, f, { maxW: len, maxH: bw - 70, ink: tone.ink, accent: tone.accent, maxLines: 2 });
+    ctx.save(); ctx.translate(bx + bw / 2, H - 70); ctx.rotate(-Math.PI / 2); st.draw(0, len, -st.h / 2); ctx.restore();
+    if (a.ideaCount) {
+      const num = String(a.ideaCount); setFont(ctx, f.title, s.title.weight, 150); ctx.fillStyle = tone.accent;
+      const nw = ctx.measureText(num).width, k = Math.min(1, (bw - 60) / nw);
+      ctx.save(); ctx.translate(bx + bw / 2, 190); ctx.scale(k, k); ctx.fillText(num, -nw / 2, 0); ctx.restore();
+      ctx.fillStyle = rgba(tone.accent, 0.8); ctx.fillRect(bx + bw / 2 - 40, 222, 80, 4);
+    }
+    return;
+  }
+  if (d.kind === "arch" || d.kind === "circle") {
+    // Фото в арке или круге на ровном поле, тонкий контур со сдвигом и искры.
+    const circle = d.kind === "circle", R = 425;
+    const st = mk(W - 130, circle ? 360 : 400), th = circle ? H - R * 2 - 150 : st.h + ctaH + 84;
+    const box: Box = circle ? { x: W / 2 - R, y: top ? th + 60 : 90, w: R * 2, h: R * 2 } : { x: 150, y: top ? th + 30 : 84, w: W - 300, h: H - th - 124 };
+    ctx.save(); ctx.strokeStyle = tone.accent; ctx.lineWidth = 3;
+    if (circle) { ctx.beginPath(); ctx.arc(W / 2 + 18 * sgn, box.y + R + 18, R + 8, 0, Math.PI * 2); ctx.stroke(); }
+    else { shapePath(ctx, { x: box.x - 24, y: box.y - 24, w: box.w + 48, h: box.h + 24 }, "arch", 0); ctx.stroke(); }
+    ctx.restore();
+    photo(ctx, a, 0, box, circle ? "round" : "arch", circle ? R : 0);
+    sparkle(ctx, box.x - 56, box.y + (circle ? 80 : 200), 34, tone.accent); sparkle(ctx, box.x + box.w + 60, box.y + box.h - (circle ? 110 : 260), 26, tone.accent); sparkle(ctx, box.x + box.w + 40, box.y + (circle ? 150 : 120), 16, tone.accent);
+    put(st, 75, W - 150, top ? 0 : H - th, th);
+    return;
+  }
+  // wave / diagonal: фото и панель с волнистым или косым краем.
+  const st = mk(W - 110, 400), th = st.h + ctaH + 110, wave = d.kind === "wave";
+  const edge = top ? th : H - th, amp = wave ? 26 : 80;
+  photo(ctx, a, 0, top ? { x: 0, y: edge - amp - 10, w: W, h: H - edge + amp + 10 } : { x: 0, y: 0, w: W, h: edge + amp + 10 });
+  const path = (off: number) => {
+    ctx.beginPath();
+    if (wave) { ctx.moveTo(0, edge + off); for (let x = 0; x < W; x += 250) { ctx.quadraticCurveTo(x + 62.5, edge + off - amp, x + 125, edge + off); ctx.quadraticCurveTo(x + 187.5, edge + off + amp, x + 250, edge + off); } }
+    else { ctx.moveTo(0, edge + off + (d.flip ? amp : -amp) * (top ? -1 : 1)); ctx.lineTo(W, edge + off + (d.flip ? -amp : amp) * (top ? -1 : 1)); }
+  };
+  ctx.fillStyle = tone.bg; path(0); ctx.lineTo(W, top ? 0 : H); ctx.lineTo(0, top ? 0 : H); ctx.closePath(); ctx.fill();
+  ctx.save(); ctx.strokeStyle = tone.accent; ctx.lineWidth = wave ? 4 : 5; path(top ? 20 : -20); ctx.stroke(); ctx.restore();
+  const pad = wave ? 20 : amp * 0.55;
+  put(st, 65, W - 130, top ? 0 : edge + pad, th - pad);
+};
+LAYOUTS.deco = drawDeco; LAYOUTS["deco-multi"] = drawDeco;
 LAYOUTS.bigtype = drawBigtype; LAYOUTS.glass = drawGlass; LAYOUTS["badge-quad"] = drawBadgeQuad; LAYOUTS.collage = drawCollage;
 
 export const STUDIO_LAYOUTS = Object.keys(LAYOUTS) as StudioLayout[];
 /** Сколько фото нужно раскладке. */
-export const studioPhotoCount = (layout: StudioLayout): 1 | 4 => (["panel", "overlay", "card", "window", "label", "band", "matte", "highlight", "bigtype", "glass"].includes(layout) ? 1 : 4);
+export const studioPhotoCount = (layout: StudioLayout): 1 | 4 => (["panel", "overlay", "card", "window", "label", "band", "matte", "highlight", "bigtype", "glass", "deco"].includes(layout) ? 1 : 4);
 
 export async function renderStudioPin(a: StudioArgs): Promise<{ jpeg: Buffer; issues: string[] }> {
   if (!a.photos.length) throw new Error("Нет фото для рендера");
