@@ -64,7 +64,7 @@ export interface StudioSpec {
    * accent — какая строка красится акцентом; alt — цифра и год вторым шрифтом (fonts.script); tint — обработка фото;
    * solid — поле ровного цвета палитры (а не цвета края фото).
    */
-  big?: { mode: "side" | "full" | "split"; numberHero?: boolean; accent?: "first" | "last" | "focus"; alt?: boolean; tint?: "mono" | "sepia"; solid?: boolean };
+  big?: { mode: "side" | "full" | "split"; numberHero?: boolean; accent?: "first" | "last" | "focus"; alt?: boolean; tint?: "mono" | "sepia"; solid?: boolean; /** Сжатие букв по ширине (0.6–1): узкая антиква из обычной. */ squeeze?: number };
   /** glass: где матовая карточка и тёмное ли стекло. */
   glass?: { pos: "center" | "bottom" | "side"; dark?: boolean };
   /** badge-quad: форма печати по центру сетки. */
@@ -85,8 +85,13 @@ export interface StudioArgs {
   seed?: number;
   /** Письменность текста: шрифт без неё заменяется запасным. */
   script?: string;
-  /** Вырезанный главный объект первого фото (PNG с прозрачным фоном): bigtype ставит его на ровное поле. */
+  /**
+   * Вырезанный главный объект первого фото: PNG с прозрачным фоном того же размера, что фото (без обрезки).
+   * bigtype рисует его поверх заголовка (текст уходит за объект), а на ровном поле (solid) ставит без фона,
+   * если объект не обрезан краями кадра (cutoutFree). Рамка объекта — subjects[0].
+   */
   cutout?: HostImage | null;
+  cutoutFree?: boolean;
 }
 
 interface Box { x: number; y: number; w: number; h: number }
@@ -768,13 +773,14 @@ function bigStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, o
   const measure = (size: number) => lines.map((l) => {
     let fs = size * scaleOf(l);
     setFont(ctx, famOf(l), wOf(l), fs);
-    let w = trackedWidth(ctx, l.text, tr(fs));
+    const sq = l.kind === "word" || !big.alt ? (big.squeeze ?? 1) : 1;
+    let w = trackedWidth(ctx, l.text, tr(fs)) * sq;
     // Одна длинная строка не должна уменьшать весь набор: её кегль ужимаем отдельно (не больше чем на треть).
-    if (w > o.maxW) { const k = Math.max(0.66, o.maxW / w); fs *= k; setFont(ctx, famOf(l), wOf(l), fs); w = trackedWidth(ctx, l.text, tr(fs)); }
+    if (w > o.maxW) { const k = Math.max(0.66, o.maxW / w); fs *= k; setFont(ctx, famOf(l), wOf(l), fs); w = trackedWidth(ctx, l.text, tr(fs)) * sq; }
     const m = ctx.measureText(upper || l.kind !== "word" ? "H0" : "Hd");
     const asc = m.actualBoundingBoxAscent || fs * 0.72;
     const desc = !upper && l.kind === "word" && /[gjpqyуцщдр]/.test(l.text) ? fs * 0.2 : 0;
-    return { l, fs, w, asc, desc };
+    return { l, fs, w, asc, desc, sq };
   });
   let size = s.title.max, rows = measure(size);
   const gapOf = (r: { asc: number }) => r.asc * (s.title.leading - 1 + 0.16);
@@ -798,7 +804,9 @@ function bigStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, o
       if (i) y += gapOf(r);
       setFont(ctx, famOf(r.l), wOf(r.l), r.fs);
       ctx.fillStyle = i === hot ? o.accent : o.ink;
-      drawLine(ctx, r.l.text, x, w, y + r.asc, tr(r.fs), align);
+      const lx = align === "left" ? x : x + (w - r.w) / 2;
+      if (r.sq === 1) drawTracked(ctx, r.l.text, lx, y + r.asc, tr(r.fs));
+      else { ctx.save(); ctx.translate(lx, y + r.asc); ctx.scale(r.sq, 1); drawTracked(ctx, r.l.text, 0, 0, tr(r.fs)); ctx.restore(); }
       y += r.asc + r.desc;
     });
     ctx.restore();
@@ -820,10 +828,42 @@ function smallCta(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, x
   ctx.restore();
 }
 
+/** Кадр «cover» по рамке объекта: объект целиком в окне, его центр — на доле ax ширины окна. Возвращает вырез источника и рамку объекта на холсте. */
+function coverBy(img: HostImage, b: Box, subj: SubjectRect | null | undefined, ax = 0.5) {
+  const iw = img.width, ih = img.height, k = Math.max(b.w / iw, b.h / ih), sw = b.w / k, sh = b.h / k;
+  let sx = (iw - sw) / 2, sy = (ih - sh) * 0.3;
+  if (subj) {
+    sx = ((subj.x0 + subj.x1) / 2) * iw - sw * ax;
+    const top = subj.y0 * ih, bot = subj.y1 * ih;
+    sy = bot - top <= sh * 0.94 ? (top + bot) / 2 - sh / 2 : top - sh * 0.05;
+  }
+  sx = clamp(sx, 0, iw - sw); sy = clamp(sy, 0, ih - sh);
+  const on = subj ? { x: b.x + (subj.x0 * iw - sx) * k, y: b.y + (subj.y0 * ih - sy) * k, w: (subj.x1 - subj.x0) * iw * k, h: (subj.y1 - subj.y0) * ih * k } : null;
+  return { sx, sy, sw, sh, on };
+}
+function drawCrop(ctx: Ctx2D, img: HostImage, c: { sx: number; sy: number; sw: number; sh: number }, b: Box) {
+  ctx.save(); ctx.beginPath(); ctx.rect(b.x, b.y, b.w, b.h); ctx.clip();
+  ctx.drawImage(img as unknown as CanvasImageSource, c.sx, c.sy, c.sw, c.sh, b.x, b.y, b.w, b.h); ctx.restore();
+}
+
 const drawBigtype: Draw = (ctx, a, f) => {
   const s = a.studio, p = a.palette, big = s.big ?? { mode: "side" as const };
   const tint = big.tint === "mono" ? "grayscale(1) contrast(1.08)" : big.tint === "sepia" ? "grayscale(1) sepia(0.55) contrast(1.05)" : "";
-  const shot = (b: Box) => { if (tint) setFilter(ctx, tint); photo(ctx, a, 0, b); if (tint) setFilter(ctx, "none"); };
+  const subj = a.subjects?.[0] ?? null, img = a.photos[0];
+  // С рамкой объекта кадрируем сами (и фото, и вырезанный объект — одним и тем же вырезом), без неё — общий умный кадр.
+  const shot = (b: Box, ax = 0.5) => {
+    if (tint) setFilter(ctx, tint);
+    let crop: ReturnType<typeof coverBy> | null = null;
+    if (subj) { crop = coverBy(img, b, subj, ax); drawCrop(ctx, img, crop, b); } else photo(ctx, a, 0, b);
+    if (tint) setFilter(ctx, "none");
+    return crop;
+  };
+  const over = (b: Box, crop: ReturnType<typeof coverBy> | null) => {
+    if (!a.cutout || !crop) return;
+    if (tint) setFilter(ctx, tint);
+    drawCrop(ctx, a.cutout, crop, b);
+    if (tint) setFilter(ctx, "none");
+  };
   if (big.mode === "split") {
     const tone = toneOf(p, s.invert), pw = Math.round(W * 0.44), panel: Box = { x: pw, y: 0, w: W - pw, h: H };
     shot({ x: 0, y: 0, w: pw, h: H });
@@ -837,58 +877,91 @@ const drawBigtype: Draw = (ctx, a, f) => {
     if (dom) { setFont(ctx, f.sans, 500, 23); ctx.fillStyle = rgba(tone.ink, 0.75); drawLine(ctx, dom, panel.x + pad, panel.w - pad * 2, H - 84, 2.5, "center"); }
     return;
   }
-  if (big.mode === "full") {
-    shot({ x: 0, y: 0, w: W, h: H });
+  const drawFull = () => {
+    const fullBox: Box = { x: 0, y: 0, w: W, h: H };
+    const crop = shot(fullBox);
     const darkScrim = lum(p.bg) < 0.4, scr = darkScrim ? mix(p.bg, "#000000", 0.5) : mix(p.bg, "#FFFFFF", 0.3);
     const ink = darkScrim ? "#FFFFFF" : mix(p.fg, "#000000", 0.4), accent = readable(p.accent, scr, ink, 2.4);
+    void crop;
     const stack = bigStack(ctx, a, f, { maxW: W - M * 2, maxH: H * 0.5, ink, accent, shadow: darkScrim, maxWordLines: 3 });
     const from = H - stack.h - 420;
     const g = ctx.createLinearGradient(0, from, 0, H);
     g.addColorStop(0, rgba(scr, 0)); g.addColorStop(0.42, rgba(scr, darkScrim ? 0.6 : 0.74)); g.addColorStop(1, rgba(scr, darkScrim ? 0.9 : 0.95));
     ctx.fillStyle = g; ctx.fillRect(0, from, W, H - from);
-    const al = s.align ?? "center";
+    const al = big.mode === "full" ? (s.align ?? "center") : "left";
     stack.draw(M, W - M * 2, H - stack.h - 170, al);
     smallCta(ctx, a, f, M, W - M * 2, H - 78, ink, accent, al, scr);
-    return;
-  }
-  // side: фото справа, слева поле; поле берёт цвет левого края фото, поэтому смотрится одним кадром.
-  const px = Math.round(W * (big.solid && !a.cutout ? 0.4 : 0.3)), box: Box = { x: px, y: 0, w: W - px, h: H };
+  };
+  if (big.mode === "full") { drawFull(); return; }
+  // side: объект справа, слева поле. Поле берёт цвет левого края фото (или ровный цвет палитры при solid).
   let bg = p.bg;
   ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-  if (a.cutout && big.solid) {
-    const c = a.cutout, k = Math.min((W * 0.74) / c.width, (H * 0.94) / c.height), cw = c.width * k, ch = c.height * k;
-    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.22)"; ctx.shadowBlur = 36; ctx.shadowOffsetX = -10; ctx.shadowOffsetY = 8;
-    ctx.drawImage(c as unknown as CanvasImageSource, W - cw + cw * 0.06, H - ch, cw, ch); ctx.restore();
+  let subjLeft = W * 0.62, finish = () => {}, free = false;
+  const sideBox: Box = { x: Math.round(W * (big.solid ? 0.36 : 0.3)), y: 0, w: W - Math.round(W * (big.solid ? 0.36 : 0.3)), h: H };
+  // Крупный план (объект шире 60% пина: ногти, причёска, портрет) рядом с набором не помещается — текст ложится
+  // внизу по затемнению, как в режиме full. Объект без фона в полный рост (cutoutFree) этого не требует.
+  if (subj && !(a.cutout && a.cutoutFree && big.solid)) {
+    const on = coverBy(img, sideBox, subj, 0.56).on;
+    if (on && on.x < W * 0.4) { drawFull(); return; }
+  }
+  if (a.cutout && a.cutoutFree && big.solid && subj) {
+    free = true;
+    // Объект без фона на ровном поле: во всю высоту, стоит на нижнем крае, центр — на 70% ширины.
+    const c = a.cutout, bw = (subj.x1 - subj.x0) * c.width, bh = (subj.y1 - subj.y0) * c.height;
+    const k = Math.min((H * 0.93) / bh, (W * 0.62) / bw), dw = bw * k, dh = bh * k;
+    const dx = clamp(W * 0.7 - dw / 2, W * 0.3, W - dw - 10), dy = H - dh;
+    subjLeft = dx;
+    finish = () => { ctx.save(); ctx.shadowColor = "rgba(0,0,0,.2)"; ctx.shadowBlur = 34; ctx.shadowOffsetX = -8; ctx.shadowOffsetY = 6;
+      ctx.drawImage(c as unknown as CanvasImageSource, subj.x0 * c.width, subj.y0 * c.height, bw, bh, dx, dy, dw, dh); ctx.restore(); };
   } else {
-    shot(box);
+    const box = sideBox, px = box.x;
+    const crop = shot(box, 0.56);
     // Поле берёт цвет края фото; палитра подмешивается, только если она близка по светлоте (иначе выходит серая «дымка»).
     if (!big.solid) { const edge = avgColor(ctx, px + 6, 0, 36, H); bg = mix(edge, p.bg, Math.abs(lum(edge) - lum(p.bg)) < 0.22 ? 0.5 : 0.1); ctx.fillStyle = bg; ctx.fillRect(0, 0, px, H); }
     const fade = ctx.createLinearGradient(px - 1, 0, px + W * (big.solid ? 0.16 : 0.42), 0);
     fade.addColorStop(0, rgba(bg, 1)); fade.addColorStop(0.45, rgba(bg, big.solid ? 0.5 : 0.72)); fade.addColorStop(1, rgba(bg, 0));
     ctx.fillStyle = fade; ctx.fillRect(px - 1, 0, W * 0.44, H);
+    if (crop?.on) subjLeft = crop.on.x;
+    else if (big.solid) subjLeft = px + W * 0.08;
+    finish = () => over(box, crop);
   }
   const light = lum(bg) > 0.36, ink = light ? (lum(p.fg) < 0.2 ? p.fg : "#151515") : "#FFFFFF";
   const accent = big.solid ? p.accent : readable(p.accent, bg, ink, 2.2);
-  const tw = W * (big.solid && !a.cutout ? 0.54 : 0.6);
-  const stack = bigStack(ctx, a, f, { maxW: tw, maxH: H * 0.74, ink, accent, shadow: !light && !big.solid });
+  // Набор заходит на объект не больше чем на 12% ширины пина: с вырезанным объектом эта часть уходит за него.
+  const tw = clamp(subjLeft - M + W * (a.cutout ? 0.12 : 0.05), W * 0.42, W * 0.62);
+  const stack = bigStack(ctx, a, f, { maxW: tw, maxH: H * 0.74, ink, accent, shadow: !light && !big.solid, maxWordLines: 5 });
   const top = Math.max(70, (H - 110 - stack.h) / 2);
+  // За объект текст уходит, только если скрывается небольшая часть строки; иначе набор остаётся поверх.
+  const behind = M - 4 + stack.width - subjLeft <= W * 0.13;
+  if (free && !behind) finish();
   stack.draw(M - 4, tw, top, "left");
-  smallCta(ctx, a, f, M - 2, W * 0.6, H - 74, ink, accent, "left", bg);
+  if (behind) finish();
+  smallCta(ctx, a, f, M - 2, tw, H - 74, ink, accent, "left", bg);
   if (s.decor === "frame") { ctx.save(); ctx.strokeStyle = rgba(ink, 0.8); ctx.lineWidth = 3; ctx.strokeRect(26, 26, W - 52, H - 52); ctx.restore(); }
 };
 
 const drawGlass: Draw = (ctx, a, f) => {
   const s = a.studio, p = a.palette, gl = s.glass ?? { pos: "center" as const }, dark = !!gl.dark;
-  photo(ctx, a, 0, { x: 0, y: 0, w: W, h: H });
+  const subj = a.subjects?.[0] ?? null, full: Box = { x: 0, y: 0, w: W, h: H };
+  // Боковая карточка встаёт с той стороны, где объекта меньше; фото сдвигается, чтобы объект остался открыт.
+  let left = false, on: Box | null = null;
+  if (subj) {
+    left = (subj.x0 + subj.x1) / 2 > 0.5;
+    const crop = coverBy(a.photos[0], full, subj, gl.pos === "side" ? (left ? 0.7 : 0.3) : 0.5);
+    drawCrop(ctx, a.photos[0], crop, full); on = crop.on;
+    if (on && gl.pos === "side") left = on.x + on.w / 2 > W / 2;
+  } else photo(ctx, a, 0, full);
   const tintC = dark ? mix(p.bg, "#0B0B0E", lum(p.bg) < 0.3 ? 0.55 : 0.9) : mix(p.bg, "#FFFFFF", lum(p.bg) > 0.6 ? 0.45 : 0.85);
   const ink = dark ? "#FFFFFF" : (lum(p.fg) < 0.2 ? p.fg : "#1E1A18");
   const tone: Tone = { bg: tintC, ink, accent: dark ? mix(p.accent, "#FFFFFF", lum(p.accent) > 0.5 ? 0 : 0.55) : readable(p.accent, tintC, ink, 3), onAccent: dark ? "#141414" : "#FFFFFF", soft: p.soft };
   const pad = gl.pos === "side" ? 40 : 54;
-  const cw = gl.pos === "side" ? 460 : gl.pos === "bottom" ? W - 96 : W - 190;
+  const cw = gl.pos === "side" ? 440 : gl.pos === "bottom" ? W - 96 : W - 190;
   const block = buildBlock(ctx, a, f, { maxW: cw - pad * 2, maxH: gl.pos === "side" ? 760 : 560, tone, noDomain: true, scale: gl.pos === "side" ? 0.8 : 1, numSize: gl.pos === "side" ? 150 : 180 });
   const ch = block.h + pad * 2 + 8;
-  const card: Box = gl.pos === "side" ? { x: W - cw - 44, y: (H - ch) / 2 + 40, w: cw, h: ch }
-    : gl.pos === "bottom" ? { x: 48, y: H - ch - 64, w: cw, h: ch } : { x: (W - cw) / 2, y: Math.min(H - ch - 150, H * 0.56 - ch / 2 + 90), w: cw, h: ch };
+  // Карточка по центру не закрывает лицо: опускается ниже верхней трети объекта.
+  const faceY = on ? on.y + on.h * 0.34 : 0;
+  const card: Box = gl.pos === "side" ? { x: left ? 44 : W - cw - 44, y: clamp((H - ch) / 2 + 120, 60, H - ch - 70), w: cw, h: ch }
+    : gl.pos === "bottom" ? { x: 48, y: H - ch - 64, w: cw, h: ch } : { x: (W - cw) / 2, y: clamp(Math.max(H * 0.56 - ch / 2 + 90, faceY), 80, H - ch - 90), w: cw, h: ch };
   const r = s.radius ?? 36;
   ctx.save(); ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 50; ctx.shadowOffsetY = 16; ctx.fillStyle = rgba(tintC, 0.35); roundRect(ctx, card.x, card.y, card.w, card.h, r); ctx.fill(); ctx.restore();
   ctx.save(); roundRect(ctx, card.x, card.y, card.w, card.h, r); ctx.clip();
