@@ -24,6 +24,15 @@ export interface FontPairDef {
 }
 
 export const FONT_LIBRARY_RAW: CanvasFontDef[] = [
+  // Латинские шрифты под заголовки по образцу топовых ИИ-пинов (2026-12-11): файлы лежат в pins/fonts, курсивы — <вес>i.ttf.
+  { family: "League Gothic", role: "display", weights: [400], scripts: ["latin"] },
+  { family: "Antonio", role: "display", weights: [700], scripts: ["latin"] },
+  { family: "Six Caps", role: "display", weights: [400], scripts: ["latin"] },
+  { family: "Poppins", role: "sans", weights: [700, 800, 900], scripts: ["latin"] },
+  { family: "Bodoni Moda", role: "serif", weights: [400, 700, 900], scripts: ["latin"] },
+  { family: "Abril Fatface", role: "display", weights: [400], scripts: ["latin"] },
+  { family: "DM Serif Display", role: "serif", weights: [400], scripts: ["latin"] },
+  { family: "Parisienne", role: "script", weights: [400], scripts: ["latin"] },
   { family: "Playfair Display", role: "serif", weights: [400, 500, 600, 700, 800, 900], scripts: ["latin", "cyrillic"] },
   { family: "Cormorant", role: "serif", weights: [300, 400, 500, 600, 700], scripts: ["latin", "cyrillic"] },
   { family: "Lora", role: "serif", weights: [400, 500, 600, 700], scripts: ["latin", "cyrillic"] },
