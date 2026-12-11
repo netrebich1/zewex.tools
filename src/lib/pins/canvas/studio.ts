@@ -797,7 +797,7 @@ function bigStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, o
     const sq = fam === f.title ? (big.squeeze ?? sqAuto) : 1;
     let w = trackedWidth(ctx, l.text, tr(fs)) * sq;
     // Одна длинная строка не должна уменьшать весь набор: её кегль ужимаем отдельно (не больше чем на треть).
-    if (w > o.maxW) { const k = Math.max(fam === f.title ? 0.66 : 0.5, o.maxW / w); fs *= k; setFont(ctx, fam, wt, fs, it); w = trackedWidth(ctx, l.text, tr(fs)) * sq; }
+    if (w > o.maxW) { const k = Math.max(fam === f.title ? 0.66 : 0.34, o.maxW / w); fs *= k; setFont(ctx, fam, wt, fs, it); w = trackedWidth(ctx, l.text, tr(fs)) * sq; }
     const lower = !upper && l.kind === "word";
     const m = ctx.measureText(lower ? "Hd" : "H0");
     const asc = m.actualBoundingBoxAscent || fs * 0.72;
@@ -811,8 +811,11 @@ function bigStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, o
   fit();
   // Набор вышел меньше 62% задуманного из-за ширины слов — пробуем сжать буквы на 20%.
   if (big.squeeze == null && size < s.title.max * 0.72 && total(rows) < o.maxH * 0.8) { sqAuto = 0.8; fit(); }
+  // На минимальном кегле строка всё ещё шире колонки — ужимаем именно её, чтобы она не вылезала на объект.
+  let minK = 1;
+  rows = rows.map((r) => { if (r.w <= o.maxW + 1) return r; const k = o.maxW / r.w; minK = Math.min(minK, k); return { ...r, fs: r.fs * k, w: o.maxW, asc: r.asc * k, desc: r.desc * k }; });
   const h = total(rows);
-  return { h, size, width: Math.max(...rows.map((r) => r.w)), draw(x: number, w: number, top: number, align: "left" | "center" | "right") {
+  return { h, size: size * minK, width: Math.max(...rows.map((r) => r.w)), draw(x: number, w: number, top: number, align: "left" | "center" | "right") {
     let y = top;
     ctx.save();
     if (o.shadow) { ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 28; ctx.shadowOffsetY = 3; }
@@ -922,7 +925,10 @@ const drawBigtype: Draw = (ctx, a, f) => {
     const crop = shot(fullBox, 0.5, 0.7);
     const darkScrim = lum(p.bg) < 0.4, scr = darkScrim ? mix(p.bg, "#000000", 0.5) : mix(p.bg, "#FFFFFF", 0.3);
     const ink = darkScrim ? "#FFFFFF" : mix(p.fg, "#000000", 0.4), accent0f = big.italicAccent ? ink : readable(p.accent, scr, ink, 3.2), accent = ratio(accent0f, scr) >= 2.6 ? accent0f : ink;
-        const stack = bigStack(ctx, a, f, { maxW: W - M * 2, maxH: H * 0.5, ink, accent, shadow: darkScrim, maxWordLines: 3 });
+    const mkF = (n: number) => bigStack(ctx, a, f, { maxW: W - M * 2, maxH: H * 0.5, ink, accent, shadow: darkScrim, maxWordLines: n });
+    let stack = mkF(3);
+    // Узкий шрифт даёт высокий тонкий столбик — собираем слова в две строки, набор выходит крупнее и шире.
+    if (stack.width < (W - M * 2) * 0.62) { const s2 = mkF(2); if (s2.size > stack.size * 1.08) stack = s2; }
     const al = big.mode === "full" ? (s.align ?? "center") : "left";
     // Лицо (верхняя треть объекта) в нижней зоне — набор уходит наверх.
     const faceY = crop?.on ? crop.on.y + crop.on.h * 0.22 : 0;
@@ -1023,6 +1029,7 @@ const drawBigtype: Draw = (ctx, a, f) => {
   let bg = p.bg;
   ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
   let subjLeft = W * 0.62, finish = () => {}, free = false;
+  let fig: { dx: number; dy: number; dw: number; dh: number } | null = null;
   const cutK = a.cutout && subj ? Math.min((H * 0.95) / ((subj.y1 - subj.y0) * a.cutout.height), (W * 0.76) / ((subj.x1 - subj.x0) * a.cutout.width)) : 0;
   // Без фона ставим только крупную и не слишком широкую фигуру: от 72% высоты пина и не шире 64% ширины.
   const freeOk = !!(a.cutout && a.cutoutFree && big.solid && subj) && cutK * (subj!.y1 - subj!.y0) * a.cutout!.height >= H * 0.72 && cutK * (subj!.x1 - subj!.x0) * a.cutout!.width <= W * 0.64;
@@ -1040,9 +1047,9 @@ const drawBigtype: Draw = (ctx, a, f) => {
     const c = a.cutout, bw = (subj.x1 - subj.x0) * c.width, bh = (subj.y1 - subj.y0) * c.height;
     const k = cutK, dw = bw * k, dh = bh * k;
     const dx = Math.max(clamp(W * 0.68 - dw / 2, W * 0.24, W - dw - 6), Math.min(W * 0.46, W - dw * 0.88)), dy = H - dh;
-    subjLeft = dx;
-    finish = () => { ctx.save(); ctx.shadowColor = "rgba(0,0,0,.2)"; ctx.shadowBlur = 34; ctx.shadowOffsetX = -8; ctx.shadowOffsetY = 6;
-      ctx.drawImage(c as unknown as CanvasImageSource, subj.x0 * c.width, subj.y0 * c.height, bw, bh, dx, dy, dw, dh); ctx.restore(); };
+    subjLeft = dx; fig = { dx, dy, dw, dh };
+    finish = () => { const g = fig!; ctx.save(); ctx.shadowColor = "rgba(0,0,0,.2)"; ctx.shadowBlur = 34; ctx.shadowOffsetX = -8; ctx.shadowOffsetY = 6;
+      ctx.drawImage(c as unknown as CanvasImageSource, subj.x0 * c.width, subj.y0 * c.height, bw, bh, g.dx, g.dy, g.dw, g.dh); ctx.restore(); };
   } else {
     const box = sideBox, px = box.x;
     const crop = shot(box, 0.56);
@@ -1060,8 +1067,17 @@ const drawBigtype: Draw = (ctx, a, f) => {
   const accent0 = big.solid ? p.accent : readable(p.accent, bg, ink, big.italicAccent ? 3.8 : 2.2);
   const accent = big.italicAccent && Math.abs(lum(accent0) - lum(bg)) < 0.42 ? ink : accent0;
   // Набор заходит на объект не больше чем на 12% ширины пина: с вырезанным объектом эта часть уходит за него.
-  const tw = clamp(subjLeft - M + W * (mirror ? -0.02 : free ? 0 : -0.04), W * (free || mirror ? 0.4 : 0.34), W * 0.62);
-  const stack = bigStack(ctx, a, f, { maxW: tw, maxH: H * 0.74, ink, accent, shadow: !light && !big.solid, maxWordLines: 5 });
+  let tw = clamp(subjLeft - M + W * (mirror ? -0.02 : free ? 0 : -0.04), W * (free || mirror ? 0.4 : 0.34), W * 0.62);
+  const mk = (w: number) => bigStack(ctx, a, f, { maxW: w, maxH: H * 0.74, ink, accent, shadow: !light && !big.solid, maxWordLines: 5 });
+  let stack = mk(tw);
+  // Фигура без фона: если набор вышел мелким, даём ему колонку в 54% ширины, а фигуру сдвигаем вправо
+  // (до 22% её ширины уходит за край) и при нехватке места уменьшаем не больше чем на 15%.
+  if (free && fig && stack.size < s.title.max * 0.8 && tw < W * 0.54) {
+    const st2 = mk(W * 0.54), need = M - 4 + st2.width - W * (mirror ? -0.02 : 0.03);
+    let { dw, dh } = fig, nx = Math.min(need, W - dw * 0.78);
+    if (nx < need) { const k2 = clamp((W - need) / (dw * 0.78), 0.85, 1); dw *= k2; dh *= k2; nx = Math.min(need, W - dw * 0.78); }
+    if (nx > fig.dx + 4) { fig = { dx: nx, dy: H - dh, dw, dh }; subjLeft = nx; tw = Math.min(W * 0.54, Math.max(W * 0.36, subjLeft - M + W * (mirror ? -0.01 : 0.03))); stack = mk(tw); }
+  }
   const top = Math.max(70, (H - 110 - stack.h) / 2);
   // За объект текст уходит, только если скрывается небольшая часть строки; иначе набор остаётся поверх.
   const overlap = M - 4 + stack.width - subjLeft;
