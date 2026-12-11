@@ -789,11 +789,12 @@ function bigStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, o
   const itOf = (l: BigLine, i: number) => (!!big.italicAlt && isAlt(l)) || (!!big.italicAccent && i === hot);
   const scaleOf = (l: BigLine) => (l.kind === "num" ? 1.55 : 1);
   const tr = (size: number) => (s.title.tracking ?? 0) * (size / 100);
+  let sqAuto = 1;
   const measure = (size: number) => lines.map((l, i) => {
     let fs = size * scaleOf(l);
     const fam = famOf(l, i), wt = wOf(l, i), it = itOf(l, i);
     setFont(ctx, fam, wt, fs, it);
-    const sq = fam === f.title ? (big.squeeze ?? 1) : 1;
+    const sq = fam === f.title ? (big.squeeze ?? sqAuto) : 1;
     let w = trackedWidth(ctx, l.text, tr(fs)) * sq;
     // Одна длинная строка не должна уменьшать весь набор: её кегль ужимаем отдельно (не больше чем на треть).
     if (w > o.maxW) { const k = Math.max(fam === f.title ? 0.66 : 0.5, o.maxW / w); fs *= k; setFont(ctx, fam, wt, fs, it); w = trackedWidth(ctx, l.text, tr(fs)) * sq; }
@@ -806,7 +807,10 @@ function bigStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, o
   let size = s.title.max, rows = measure(size);
   const gapOf = (r: { asc: number }) => r.asc * (s.title.leading - 1 + 0.16);
   const total = (rs: typeof rows) => rs.reduce((sum, r, i) => sum + r.asc + r.desc + (i ? gapOf(r) : 0), 0);
-  while (size > s.title.min && (total(rows) > o.maxH || rows.some((r) => r.w > o.maxW + 1))) { size -= 4; rows = measure(size); }
+  const fit = () => { size = s.title.max; rows = measure(size); while (size > s.title.min && (total(rows) > o.maxH || rows.some((r) => r.w > o.maxW + 1))) { size -= 4; rows = measure(size); } };
+  fit();
+  // Набор вышел меньше 62% задуманного из-за ширины слов — пробуем сжать буквы на 20%.
+  if (big.squeeze == null && size < s.title.max * 0.62 && total(rows) < o.maxH * 0.8) { sqAuto = 0.8; fit(); }
   const h = total(rows);
   return { h, width: Math.max(...rows.map((r) => r.w)), draw(x: number, w: number, top: number, align: "left" | "center" | "right") {
     let y = top;
@@ -953,7 +957,7 @@ const drawBigtype: Draw = (ctx, a, f) => {
   }
   if (big.mode === "band-top" || big.mode === "band-bottom" || big.mode === "ribbon" || big.mode === "brush") {
     const tone = big.mode === "ribbon" ? toneOf(p, true) : toneOf(p, s.invert);
-    const stack = bigStack(ctx, a, f, { maxW: W - (big.mode === "brush" ? 230 : 120), maxH: big.mode === "ribbon" ? 300 : 430, ink: tone.ink, accent: tone.accent, maxWordLines: big.mode === "ribbon" ? 2 : 3 });
+    const stack = wideStack(ctx, a, f, { maxW: W - (big.mode === "brush" ? 250 : 110), maxH: big.mode === "ribbon" ? 230 : big.mode === "brush" ? 300 : 340, ink: tone.ink, accent: tone.accent, maxLines: big.mode === "ribbon" ? 2 : 3, inlineNum: true });
     if (big.mode === "ribbon") {
       const fullBox: Box = { x: 0, y: 0, w: W, h: H };
       const crop = shot(fullBox, 0.5, 0.7);
@@ -1054,13 +1058,13 @@ const drawBigtype: Draw = (ctx, a, f) => {
   const light = lum(bg) > 0.36, ink = light ? (lum(p.fg) < 0.2 ? p.fg : "#151515") : "#FFFFFF";
   // Тонкий курсив требует большего контраста: бледный акцент заменяется цветом основного набора.
   const accent0 = big.solid ? p.accent : readable(p.accent, bg, ink, big.italicAccent ? 3.8 : 2.2);
-  const accent = big.italicAccent && Math.abs(lum(accent0) - lum(bg)) < 0.3 ? ink : accent0;
+  const accent = big.italicAccent && Math.abs(lum(accent0) - lum(bg)) < 0.42 ? ink : accent0;
   // Набор заходит на объект не больше чем на 12% ширины пина: с вырезанным объектом эта часть уходит за него.
-  const tw = clamp(subjLeft - M + W * (mirror ? 0 : free ? 0.025 : a.cutout ? 0.06 : 0.04), W * 0.4, W * 0.62);
+  const tw = clamp(subjLeft - M + W * (mirror ? 0 : free ? 0.025 : a.cutout ? 0.06 : -0.01), W * (free || mirror ? 0.4 : 0.34), W * 0.62);
   const stack = bigStack(ctx, a, f, { maxW: tw, maxH: H * 0.74, ink, accent, shadow: !light && !big.solid, maxWordLines: 5 });
   const top = Math.max(70, (H - 110 - stack.h) / 2);
   // За объект текст уходит, только если скрывается небольшая часть строки; иначе набор остаётся поверх.
-  const behind = M - 4 + stack.width - subjLeft <= W * (mirror ? 0.02 : 0.13);
+  const behind = M - 4 + stack.width - subjLeft <= W * (mirror ? 0.02 : free ? 0.13 : 0.06);
   if (free && !behind) finish();
   // В зеркальной раскладке набор прижат к правому полю, строки по-прежнему выровнены по левому краю блока.
   const tx = mirror ? W - (M - 4) - stack.width : M - 4;
@@ -1089,7 +1093,7 @@ const drawGlass: Draw = (ctx, a, f) => {
   if (pos === "side" && on) { const cx0 = left ? 44 : W - 484, ov = Math.max(0, Math.min(cx0 + 440, on.x + on.w) - Math.max(cx0, on.x)); if (ov > on.w * 0.34) pos = "bottom"; }
   const pad = pos === "side" ? 40 : 54;
   const cw = pos === "side" ? 440 : pos === "bottom" ? W - 96 : W - 190;
-  const block = buildBlock(ctx, a, f, { maxW: cw - pad * 2, maxH: pos === "side" ? 760 : 560, tone, noDomain: true, scale: pos === "side" ? 0.8 : 1, numSize: pos === "side" ? 150 : 180 });
+  const block = buildBlock(ctx, a, f, { maxW: cw - pad * 2, maxH: pos === "side" ? 760 : 560, tone, noDomain: true, scale: pos === "side" ? 0.95 : 1.28, numSize: pos === "side" ? 160 : 200 });
   const ch = block.h + pad * 2 + 8;
   // Карточка по центру не закрывает лицо: опускается ниже верхней трети объекта.
   const faceY = on ? on.y + on.h * 0.34 : 0;
@@ -1148,7 +1152,7 @@ const drawBadgeQuad: Draw = (ctx, a, f) => {
     ctx.moveTo(W / 2 - tw / 2 - 110, gh + footer / 2); ctx.lineTo(W / 2 - tw / 2 - 30, gh + footer / 2); ctx.moveTo(W / 2 + tw / 2 + 22, gh + footer / 2); ctx.lineTo(W / 2 + tw / 2 + 102, gh + footer / 2); ctx.stroke();
   }
   const round = shape === "scallop" || shape === "diamond", bw = shape === "diamond" ? 700 : round ? 560 : 500, inner = shape === "diamond" ? 330 : round ? 360 : bw - 104;
-  const block = buildBlock(ctx, a, f, { maxW: inner, maxH: round ? 400 : 520, tone, noDomain: true, scale: 0.84, numSize: 150, plainNumber: true });
+  const block = buildBlock(ctx, a, f, { maxW: inner, maxH: round ? 400 : 520, tone, noDomain: true, scale: 0.86, numSize: 156, plainNumber: true });
   const bh = round ? bw : Math.max(430, block.h + 124), cx = W / 2, cy = gh / 2;
   ctx.save(); ctx.shadowColor = "rgba(0,0,0,.34)"; ctx.shadowBlur = 44; ctx.shadowOffsetY = 14; ctx.fillStyle = tone.bg; sealPath(ctx, cx, cy, bw, bh, shape); ctx.fill(); ctx.restore();
   ctx.save(); ctx.strokeStyle = rgba(tone.accent, 0.65); ctx.lineWidth = 2.5;
@@ -1158,14 +1162,15 @@ const drawBadgeQuad: Draw = (ctx, a, f) => {
 };
 /** Набор «в ширину» для коллажей: слова раскладываются на 1–3 ровные строки так, чтобы кегль вышел наибольшим;
  *  цветом выделяется одно слово (год, цифра или ключевое), а не вся строка. */
-function wideStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, o: { maxW: number; maxH: number; ink: string; accent: string; cap?: number; maxLines?: number }) {
+function wideStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, o: { maxW: number; maxH: number; ink: string; accent: string; cap?: number; maxLines?: number; inlineNum?: boolean }) {
   const s = a.studio, big = s.big ?? { mode: "full" as const }, upper = s.title.case === "upper";
   type Wd = { t: string; kind: "num" | "year" | "word" };
   const words: Wd[] = titleText(a.text.title, upper ? "upper" : "title").split(" ").filter(Boolean).map((t) => ({ t, kind: /^20\d\d$/.test(t) ? "year" as const : "word" as const }));
   const year = (a.text.kicker || "").match(/\b20\d\d\b/)?.[0];
   if (year && !words.some((w) => w.kind === "year")) words.push({ t: year, kind: "year" });
-  const numTop = big.numberHero && !big.inlineNumber && a.ideaCount ? String(a.ideaCount) : "";
-  if (big.inlineNumber && a.ideaCount) words.unshift({ t: String(a.ideaCount), kind: "num" });
+  const inl = !!big.inlineNumber || (!!o.inlineNum && !!big.numberHero);
+  const numTop = big.numberHero && !inl && a.ideaCount ? String(a.ideaCount) : "";
+  if (inl && a.ideaCount) words.unshift({ t: String(a.ideaCount), kind: "num" });
   const norm = (x: string) => x.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const fw = (a.text.focus || "").split(/\s+/).map(norm).filter(Boolean);
   let hot = big.accent === "year" ? words.findIndex((w) => w.kind === "year") : big.accent === "number" ? words.findIndex((w) => w.kind === "num")
@@ -1196,7 +1201,10 @@ function wideStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, 
   const size = Math.max(20, best!.size), edges = [0, ...best!.cuts, n], k = edges.length - 1;
   const A = asc * size, G = gap * size, h = k * A + (k - 1) * G + (numTop ? A * NUM + G + size * 0.28 : 0) + (upper ? 0 : size * 0.2);
   const drawWord = (t: string, x: number, y: number, sz: number, kq: number) => { if (kq === 1) drawTracked(ctx, t, x, y, trk(sz)); else { ctx.save(); ctx.translate(x, y); ctx.scale(kq, 1); drawTracked(ctx, t, 0, 0, trk(sz)); ctx.restore(); } };
-  return { h, size, draw(x: number, w: number, top: number) {
+  let width = 0;
+  for (let l = 0; l < k; l++) { let lw = 0; for (let i = edges[l]; i < edges[l + 1]; i++) lw += (ww[i] + (i > edges[l] ? sp : 0)) * size / REF; width = Math.max(width, lw); }
+  return { h, size, width, draw(x: number, w: number, top: number, _align?: "left" | "center" | "right") {
+    void _align;
     let y = top;
     ctx.save();
     if (numTop) { setFont(ctx, f.title, s.title.weight, size * NUM); ctx.fillStyle = numHot ? o.accent : o.ink; const nw = trackedWidth(ctx, numTop, trk(size * NUM)) * sq; drawWord(numTop, x + (w - nw) / 2, y + A * NUM, size * NUM, sq); y += A * NUM + G + size * 0.28; }
@@ -1218,7 +1226,7 @@ const drawCollage: Draw = (ctx, a0, f) => {
   ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
   // Набор идёт в ширину поля: 1–3 ровные строки наибольшим кеглем, поля вокруг небольшие.
   const tw = card ? 560 : W - 110;
-  const stack = wideStack(ctx, a, f, { maxW: tw, maxH: card ? 400 : 330, ink: tone.ink, accent: tone.accent, maxLines: card ? 3 : 2 });
+  const stack = wideStack(ctx, a, f, { maxW: tw, maxH: card ? 400 : 330, ink: tone.ink, accent: tone.accent, maxLines: 3 });
   const blockH = stack.h + (cta ? 96 : 0), th = Math.round(blockH + 88);
   const text = (y0: number, h: number, x = (W - tw) / 2) => {
     const ty = y0 + (h - blockH) / 2;
@@ -1226,7 +1234,7 @@ const drawCollage: Draw = (ctx, a0, f) => {
     if (cta) smallCta(ctx, a, f, x, tw, ty + stack.h + 72, tone.ink, tone.accent, "center", tone.bg);
   };
   // Ряды сетки: доли ширины ячеек и вес ряда по высоте.
-  const rows: Array<{ n: number; wgt: number }> = co.grid === "quad" ? [{ n: 2, wgt: 1 }, { n: 2, wgt: 1 }] : co.grid === "hero2" ? [{ n: 1, wgt: 1.35 }, { n: 2, wgt: 1 }]
+  const rows: Array<{ n: number; wgt: number }> = co.grid === "quad" ? [{ n: 2, wgt: 1 }, { n: 2, wgt: 1 }] : co.grid === "hero2" ? [{ n: 1, wgt: 1.55 }, { n: 2, wgt: 1 }]
     : co.grid === "hero3" ? [{ n: 1, wgt: 1.7 }, { n: 3, wgt: 1 }] : co.grid === "cols3" ? [{ n: 3, wgt: 1 }] : [{ n: 2, wgt: 1 }];
   let idx = 0;
   const row = (b: Box, n: number) => { const cw = (b.w - g * (n - 1)) / n; for (let i = 0; i < n; i++) photo(ctx, a, idx++, { x: b.x + i * (cw + g), y: b.y, w: cw, h: b.h }, "rect", rad); };
@@ -1251,7 +1259,7 @@ const drawCollage: Draw = (ctx, a0, f) => {
     text(y, th); return;
   }
   // Карточка по центру.
-  const cw = tw + 100, ch = blockH + 104, cx = (W - cw) / 2, cy = (H - ch) / 2;
+  const cw = tw + 100, ch = blockH + 104, cx = (W - cw) / 2, cy = rows.length === 1 ? Math.round(H * 0.66 - ch / 2) : (H - ch) / 2;
   ctx.save(); ctx.shadowColor = "rgba(0,0,0,.28)"; ctx.shadowBlur = 40; ctx.shadowOffsetY = 12; ctx.fillStyle = tone.bg; roundRect(ctx, cx, cy, cw, ch, rad ? 28 : 0); ctx.fill(); ctx.restore();
   ctx.save(); ctx.strokeStyle = rgba(tone.accent, 0.55); ctx.lineWidth = 2; roundRect(ctx, cx + 16, cy + 16, cw - 32, ch - 32, rad ? 18 : 0); ctx.stroke(); ctx.restore();
   text(cy, ch);
