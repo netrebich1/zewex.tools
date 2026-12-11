@@ -75,7 +75,7 @@ export interface StudioSpec {
    * accent — какая строка красится акцентом; alt — цифра и год вторым шрифтом (fonts.script); tint — обработка фото;
    * solid — поле ровного цвета палитры (а не цвета края фото).
    */
-  big?: { mode: "side" | "full" | "split" | "center" | "band-top" | "band-bottom" | "ribbon" | "brush"; /** Зеркальная раскладка для side/split: объект слева, набор справа (само фото не переворачивается). */ flip?: boolean; /** Служебное: рисуем в отражённых координатах. */ mirrored?: boolean; /** Набор в ширину: выделение акцентного слова маркером, подчёркиванием или плашкой. */ mark?: "highlight" | "underline" | "box"; /** Фигура без фона: цветной круг или арка за ней. */ orb?: "circle" | "arch"; orbColor?: string; numberHero?: boolean; /** Цифра идей первым словом заголовка («27 Edgy Outfits»). */ inlineNumber?: boolean; /** Курсив: у цифры и года (alt) и у акцентной строки. */ italicAlt?: boolean; italicAccent?: boolean; accent?: "first" | "last" | "focus" | "year" | "number"; alt?: boolean; tint?: "mono" | "sepia"; solid?: boolean; /** Сжатие букв по ширине (0.6–1): узкая антиква из обычной. */ squeeze?: number };
+  big?: { mode: "side" | "full" | "split" | "center" | "band-top" | "band-bottom" | "ribbon" | "brush"; /** Зеркальная раскладка для side/split: объект слева, набор справа (само фото не переворачивается). */ flip?: boolean; /** Служебное: рисуем в отражённых координатах. */ mirrored?: boolean; /** Набор в ширину: выделение акцентного слова маркером, подчёркиванием или плашкой. */ mark?: "highlight" | "underline" | "box"; /** Фигура без фона: цветной круг или арка за ней. */ orb?: "circle" | "arch" | "brush"; orbColor?: string; /** Наклейка-звезда с короткой подписью у фигуры без фона. */ sticker?: string; /** center: весь набор цветом акцента, выделенная строка — белым. */ colorText?: boolean; /** center: набор в ширину (2–3 строки) по затемнённому фото. */ wide?: boolean; numberHero?: boolean; /** Цифра идей первым словом заголовка («27 Edgy Outfits»). */ inlineNumber?: boolean; /** Курсив: у цифры и года (alt) и у акцентной строки. */ italicAlt?: boolean; italicAccent?: boolean; accent?: "first" | "last" | "focus" | "year" | "number"; alt?: boolean; tint?: "mono" | "sepia"; solid?: boolean; /** Сжатие букв по ширине (0.6–1): узкая антиква из обычной. */ squeeze?: number };
   /** glass: где матовая карточка и тёмное ли стекло. */
   glass?: { pos: "center" | "bottom" | "side"; dark?: boolean };
   /** badge-quad: форма печати по центру сетки. */
@@ -84,9 +84,15 @@ export interface StudioSpec {
    *  и место набора (top/bottom — поле, middle — полоса между рядами, card — карточка по центру). Набор берёт настройки big (акцент, курсив, цифра). */
   collage?: { grid: "quad" | "hero2" | "hero3" | "cols3" | "cols2" | "side3"
     /** 2 фото друг над другом; 4 полосы; 6 фото: 2×3, 3×2, два крупных + четыре; 8 фото: 4×2, два + три + три, кольцо 3×3 с набором в центре. */
-    | "rows2" | "cols4" | "g23" | "g32" | "top2bot4" | "g42" | "mix8" | "ring8"; text: "top" | "middle" | "bottom" | "card"; margin?: number; radius?: number; /** Кружок с номером в углу каждого фото. */ numbered?: boolean };
+    | "rows2" | "cols4" | "g23" | "g32" | "top2bot4" | "g42" | "mix8" | "ring8"
+    /** hero4 — большое фото и лента из четырёх; mosaic6 — крупный кадр, два сбоку и три снизу. */
+    | "hero4" | "mosaic6";
+    /** overlay — фото встык, набор по затемнению в центре; hero — набор по нижней части большого фото, призыв отдельной полосой внизу. */
+    text: "top" | "middle" | "bottom" | "card" | "overlay" | "hero"; /** Заголовок на большую часть высоты поля. */ tall?: boolean; /** Узкая строка-шапка вместо крупного набора. */ slim?: boolean; margin?: number; radius?: number; /** Кружок с номером в углу каждого фото. */ numbered?: boolean };
   /** deco: вид декоративной раскладки, место набора, зеркало, форма наклейки с цифрой и её подпись. */
-  deco?: { kind: "frame" | "sticker" | "polaroid" | "duo" | "vertical" | "arch" | "circle" | "wave" | "diagonal"; pos?: "top" | "bottom"; flip?: boolean; shape?: "burst" | "circle"; label?: string; two?: boolean; stagger?: boolean; radius?: number };
+  deco?: { kind: "frame" | "sticker" | "polaroid" | "duo" | "vertical" | "arch" | "circle" | "wave" | "diagonal"
+    /** carousel — карточка по центру и края соседних кадров (3 фото); scrap — доска из наклонённых карточек со скотчем (4 фото). */
+    | "carousel" | "scrap"; pos?: "top" | "bottom"; flip?: boolean; shape?: "burst" | "circle"; label?: string; two?: boolean; stagger?: boolean; radius?: number };
 }
 
 export interface StudioArgs {
@@ -982,13 +988,17 @@ const drawBigtype: Draw = (ctx, a, f) => {
     // Как у самых кликаемых пинов: одно фото, набор по центру прямо на фото, цифра и год в заголовке, кнопка-контур.
     const fullBox: Box = { x: 0, y: 0, w: W, h: H };
     const crop = shot(fullBox, 0.5, 0.62);
-    const stack = bigStack(ctx, a, f, { maxW: W - 150, maxH: H * 0.46, ink: "#FFFFFF", accent: lum(p.accent) > 0.35 ? p.accent : mix(p.accent, "#FFFFFF", 0.55), shadow: true, maxWordLines: 4 });
+    const hi = lum(p.accent) > 0.35 ? p.accent : mix(p.accent, "#FFFFFF", 0.55);
+    if (big.wide) { ctx.fillStyle = "rgba(0,0,0,.3)"; ctx.fillRect(0, 0, W, H); }
+    const stack: { h: number; draw(x: number, w: number, top: number, al?: "left" | "center" | "right"): void } = big.wide
+      ? wideStack(ctx, a, f, { maxW: W - 170, maxH: 460, ink: big.colorText ? hi : "#FFFFFF", accent: big.colorText ? "#FFFFFF" : hi, maxLines: 3, inlineNum: true })
+      : bigStack(ctx, a, f, { maxW: W - 150, maxH: H * 0.46, ink: big.colorText ? hi : "#FFFFFF", accent: big.colorText ? "#FFFFFF" : hi, shadow: true, maxWordLines: 4 });
     const faceEnd = crop?.on ? crop.on.y + crop.on.h * 0.3 : H * 0.3;
     const top = clamp(Math.max(H * 0.5 - stack.h / 2, faceEnd + 20), 120, H - stack.h - 250);
     const g = ctx.createLinearGradient(0, top - 220, 0, top + stack.h + 260);
     g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(0.3, "rgba(0,0,0,.42)"); g.addColorStop(0.75, "rgba(0,0,0,.42)"); g.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = g; ctx.fillRect(0, top - 220, W, stack.h + 480);
-    stack.draw(75, W - 150, top, "center");
+    ctx.save(); if (big.wide) { ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = 18; } stack.draw(big.wide ? 85 : 75, big.wide ? W - 170 : W - 150, top, "center"); ctx.restore();
     smallCta(ctx, a, f, 75, W - 150, top + stack.h + 96, "#FFFFFF", lum(p.accent) > 0.35 ? p.accent : "#FFFFFF", "center", "#111111");
     return;
   }
@@ -1113,6 +1123,7 @@ const drawBigtype: Draw = (ctx, a, f) => {
     const oc = big.orbColor ?? mix(bg, p.accent, 0.32), cx = fig.dx + fig.dw / 2;
     ctx.save(); ctx.fillStyle = oc;
     if (big.orb === "circle") { ctx.beginPath(); ctx.arc(cx, H * 0.5, W * 0.37, 0, Math.PI * 2); ctx.fill(); }
+    else if (big.orb === "brush") brushBlob(ctx, cx, H * 0.53, Math.max(fig.dw + 170, W * 0.6), H * 0.78, oc, a.seed || 1);
     else { const aw = Math.max(fig.dw + 60, W * 0.5); shapePath(ctx, { x: cx - aw / 2, y: H * 0.14, w: aw, h: H * 0.86 }, "arch", 0); ctx.fill(); }
     ctx.restore();
   }
@@ -1128,6 +1139,16 @@ const drawBigtype: Draw = (ctx, a, f) => {
   const tx = mirror ? W - (M - 4) - stack.width : M - 4;
   T(() => (mirror ? stack.draw(tx, stack.width, top, "right") : stack.draw(tx, tw, top, "left")));
   if (behind) finish();
+  if (free && fig && big.sticker) T(() => {
+    // Наклейка-звезда с короткой подписью в нижнем углу у фигуры.
+    const R = 104, sx = mirror ? 150 : W - 150, sy = H - 190, lines = (big.sticker || "").toLocaleUpperCase().split(" ");
+    const fillC = p.accent2 || p.accent, inkC = lum(fillC) > 0.5 ? "#111111" : "#FFFFFF";
+    ctx.save(); ctx.translate(sx, sy); ctx.rotate(-0.16);
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8; ctx.fillStyle = fillC; starPath(ctx, 0, 0, R, 16, 0.14); ctx.fill(); ctx.restore();
+    setFont(ctx, f.sans, 800, lines.length > 1 ? 34 : 42); ctx.fillStyle = inkC;
+    lines.slice(0, 2).forEach((t, i) => { const w0 = ctx.measureText(t).width; ctx.fillText(t, -w0 / 2, (lines.length > 1 ? -8 + i * 40 : 14)); });
+    ctx.restore();
+  });
   T(() => smallCta(ctx, a, f, mirror ? W - (M - 2) - tw : tx + 2, tw, H - 74, ink, accent, mirror ? "right" : "left", bg));
   if (s.decor === "frame") { ctx.save(); ctx.strokeStyle = rgba(ink, 0.8); ctx.lineWidth = 3; ctx.strokeRect(26, 26, W - 52, H - 52); ctx.restore(); }
 };
@@ -1219,6 +1240,7 @@ const drawBadgeQuad: Draw = (ctx, a, f) => {
   ctx.restore();
   block.draw(cx - inner / 2, inner, cy - block.h / 2);
 };
+const HANDWRITTEN = new Set(["Parisienne", "Great Vibes", "Marck Script", "Caveat", "Caveat Brush", "Pacifico", "Bad Script", "Comforter"]);
 /** Набор «в ширину» для коллажей: слова раскладываются на 1–3 ровные строки так, чтобы кегль вышел наибольшим;
  *  цветом выделяется одно слово (год, цифра или ключевое), а не вся строка. */
 function wideStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, o: { maxW: number; maxH: number; ink: string; accent: string; cap?: number; maxLines?: number; inlineNum?: boolean }) {
@@ -1236,6 +1258,7 @@ function wideStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, 
     : big.accent === "focus" ? words.findIndex((w) => w.kind === "word" && fw.includes(norm(w.t))) : -1;
   const numHot = !!numTop && big.accent === "number";
   if (hot < 0 && !numHot) hot = words.findIndex((w) => w.kind === "word");
+  if (upper && big.italicAccent && s.fonts.script && HANDWRITTEN.has(f.script) && hot >= 0 && words[hot].kind === "word") words[hot].t = words[hot].t.charAt(0) + words[hot].t.slice(1).toLocaleLowerCase();
   const sq = big.squeeze ?? 1, trk = (size: number) => (s.title.tracking ?? 0) * (size / 100);
   const font = (i: number, size: number) => { const it = !!big.italicAccent && i === hot; const fam = it && s.fonts.script ? f.script : f.title; setFont(ctx, fam, fam === f.title ? s.title.weight : 400, size, it); return fam === f.title ? sq : 1; };
   const REF = 100, NUM = 1.7;
@@ -1292,18 +1315,21 @@ const drawCollage: Draw = (ctx, a0, f) => {
   ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
   // Набор идёт в ширину поля: 1–3 ровные строки наибольшим кеглем, поля вокруг небольшие.
   const tw = card ? 560 : W - 110;
-  const stack = wideStack(ctx, a, f, { maxW: tw, maxH: card ? 400 : 330, ink: tone.ink, accent: tone.accent, maxLines: 3 });
-  const blockH = stack.h + (cta ? 96 : 0), th = Math.round(blockH + 88);
+  const over = co.text === "overlay" || co.text === "hero", slim = !!co.slim;
+  const oAcc = lum(p.accent) > 0.45 ? p.accent : mix(p.accent, "#FFFFFF", 0.62);
+  const stack = wideStack(ctx, a, f, { maxW: over ? W - 150 : tw, maxH: slim ? 92 : co.tall ? 560 : card ? 400 : over ? 430 : 330, ink: over ? "#FFFFFF" : tone.ink, accent: over ? oAcc : tone.accent, maxLines: slim ? 1 : 3 });
+  const blockH = stack.h + (cta && !slim ? 96 : 0), th = Math.round(blockH + (slim ? 64 : 88));
   const text = (y0: number, h: number, x = (W - tw) / 2) => {
     const ty = y0 + (h - blockH) / 2;
     stack.draw(x, tw, ty);
-    if (cta) smallCta(ctx, a, f, x, tw, ty + stack.h + 72, tone.ink, tone.accent, "center", tone.bg);
+    if (cta && !slim) smallCta(ctx, a, f, x, tw, ty + stack.h + 72, tone.ink, tone.accent, "center", tone.bg);
   };
   // Ряды сетки: доли ширины ячеек и вес ряда по высоте.
   const rows: Array<{ n: number; wgt: number }> = co.grid === "quad" ? [{ n: 2, wgt: 1 }, { n: 2, wgt: 1 }] : co.grid === "hero2" ? [{ n: 1, wgt: 1.55 }, { n: 2, wgt: 1 }]
     : co.grid === "hero3" ? [{ n: 1, wgt: 1.7 }, { n: 3, wgt: 1 }] : co.grid === "cols3" ? [{ n: 3, wgt: 1 }]
     : co.grid === "rows2" ? [{ n: 1, wgt: 1 }, { n: 1, wgt: 1 }] : co.grid === "cols4" ? [{ n: 4, wgt: 1 }] : co.grid === "g23" ? [{ n: 2, wgt: 1 }, { n: 2, wgt: 1 }, { n: 2, wgt: 1 }]
     : co.grid === "g32" || co.grid === "ring8" ? [{ n: 3, wgt: 1 }, { n: 3, wgt: 1 }] : co.grid === "top2bot4" ? [{ n: 2, wgt: 1.6 }, { n: 4, wgt: 1 }]
+    : co.grid === "hero4" ? [{ n: 1, wgt: 2.5 }, { n: 4, wgt: 1 }]
     : co.grid === "g42" ? [{ n: 4, wgt: 1 }, { n: 4, wgt: 1 }] : co.grid === "mix8" ? [{ n: 2, wgt: 1.45 }, { n: 3, wgt: 1 }, { n: 3, wgt: 1 }] : [{ n: 2, wgt: 1 }];
   let idx = 0;
   const row = (b: Box, n: number) => { const cw = (b.w - g * (n - 1)) / n; for (let i = 0; i < n; i++) { const bx = b.x + i * (cw + g); photo(ctx, a, idx++, { x: bx, y: b.y, w: cw, h: b.h }, "rect", rad);
@@ -1311,6 +1337,10 @@ const drawCollage: Draw = (ctx, a0, f) => {
   const fill = (b: Box, rs: typeof rows) => {
     if (co.grid === "side3") { const lw = Math.round((b.w - g) * 0.6), ch = (b.h - g * 2) / 3; photo(ctx, a, idx++, { x: b.x, y: b.y, w: lw, h: b.h }, "rect", rad);
       for (let i = 0; i < 3; i++) photo(ctx, a, idx++, { x: b.x + lw + g, y: b.y + i * (ch + g), w: b.w - lw - g, h: ch }, "rect", rad); return; }
+    if (co.grid === "mosaic6") { const c3 = (b.w - g * 2) / 3, bigW = c3 * 2 + g, topH = Math.round((b.h - g) * 0.66), sh2 = (topH - g) / 2;
+      photo(ctx, a, idx++, { x: b.x, y: b.y, w: bigW, h: topH }, "rect", rad);
+      for (let i = 0; i < 2; i++) photo(ctx, a, idx++, { x: b.x + bigW + g, y: b.y + i * (sh2 + g), w: c3, h: sh2 }, "rect", rad);
+      for (let i = 0; i < 3; i++) photo(ctx, a, idx++, { x: b.x + i * (c3 + g), y: b.y + topH + g, w: c3, h: b.h - topH - g }, "rect", rad); return; }
     const sum = rs.reduce((t, r) => t + r.wgt, 0), hh = b.h - g * (rs.length - 1); let y = b.y;
     for (const r of rs) { const h = (hh * r.wgt) / sum; row({ x: b.x, y, w: b.w, h }, r.n); y += h + g; }
   };
@@ -1321,6 +1351,31 @@ const drawCollage: Draw = (ctx, a0, f) => {
     const st8 = wideStack(ctx, a, f, { maxW: cw - 36, maxH: midH - 60 - (cta ? 96 : 0), ink: tone.ink, accent: tone.accent, maxLines: 3 });
     const bh = st8.h + (cta ? 96 : 0), ty = ys[1] + (midH - bh) / 2, x8 = xs[1] + 18;
     st8.draw(x8, cw - 36, ty); if (cta) smallCta(ctx, a, f, x8, cw - 36, ty + st8.h + 72, tone.ink, tone.accent, "center", tone.bg);
+    return;
+  }
+  if (co.text === "overlay") {
+    // Фото встык на весь пин, набор по мягкому затемнению в центре.
+    fill({ x: m, y: m, w: W - m * 2, h: H - m * 2 }, rows);
+    ctx.fillStyle = "rgba(0,0,0,.26)"; ctx.fillRect(0, 0, W, H);
+    const y = Math.round((H - blockH) / 2), gr = ctx.createLinearGradient(0, y - 200, 0, y + blockH + 200);
+    gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(0.3, "rgba(0,0,0,.5)"); gr.addColorStop(0.7, "rgba(0,0,0,.5)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = gr; ctx.fillRect(0, y - 200, W, blockH + 400);
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 18; stack.draw(75, W - 150, y); ctx.restore();
+    if (cta) smallCta(ctx, a, f, 75, W - 150, y + stack.h + 76, "#FFFFFF", oAcc, "center", "#111111");
+    return;
+  }
+  if (co.text === "hero") {
+    // Набор по нижней части большого фото, под сеткой — полоса с призывом.
+    const bar = cta ? 104 : 0, area = H - m * 2 - bar, sum = rows.reduce((t, r) => t + r.wgt, 0);
+    const h0 = co.grid === "mosaic6" ? Math.round((area - g) * 0.66) : ((area - g * (rows.length - 1)) * rows[0].wgt) / sum;
+    fill({ x: m, y: m, w: W - m * 2, h: area }, rows);
+    const gw = co.grid === "mosaic6" ? ((W - m * 2 - g * 2) / 3) * 2 + g : W - m * 2;
+    const st2 = co.grid === "mosaic6" ? wideStack(ctx, a, f, { maxW: gw - 90, maxH: 330, ink: "#FFFFFF", accent: oAcc, maxLines: 3 }) : stack;
+    const gr = ctx.createLinearGradient(0, m + h0 - st2.h - 300, 0, m + h0);
+    gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(0.55, "rgba(0,0,0,.5)"); gr.addColorStop(1, "rgba(0,0,0,.78)");
+    ctx.fillStyle = gr; ctx.fillRect(m, m + h0 - st2.h - 300, gw, st2.h + 300);
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 16; st2.draw(m + 45, gw - 90, m + h0 - st2.h - 54, co.grid === "mosaic6" ? "left" : "center"); ctx.restore();
+    if (bar) { ctx.fillStyle = tone.bg; ctx.fillRect(0, H - bar, W, bar); smallCta(ctx, a, f, 60, W - 120, H - bar / 2 + 10, tone.ink, tone.accent, "center", tone.bg); }
     return;
   }
   if (co.text === "top") { fill({ x: m, y: th, w: W - m * 2, h: H - th - m }, rows); text(0, th); return; }
@@ -1348,6 +1403,21 @@ function starPath(ctx: Ctx2D, cx: number, cy: number, R: number, n: number, dept
   ctx.beginPath();
   for (let i = 0; i < n * 2; i++) { const r = i % 2 ? R * (1 - depth) : R, t = (Math.PI * i) / n - Math.PI / 2; const x = cx + Math.cos(t) * r, y = cy + Math.sin(t) * r; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
   ctx.closePath();
+}
+/** Пятно из широких сухих мазков кисти (за фигурой без фона). */
+function brushBlob(ctx: Ctx2D, cx: number, cy: number, w: number, h: number, color: string, seed: number) {
+  const r = rnd(seed + 3), n = 6, sh = h / n;
+  ctx.save(); ctx.strokeStyle = color; ctx.lineCap = "round";
+  for (let i = 0; i < n; i++) {
+    const y = cy - h / 2 + sh * (i + 0.5), x0 = cx - w / 2 + r() * w * 0.2, x1 = cx + w / 2 - r() * w * 0.2, tilt = sh * 0.42, dir = i % 2 ? -1 : 1;
+    for (let b = 0; b < 28; b++) {
+      const off = (b / 27 - 0.5) * sh * 1.3, e = Math.abs(b / 27 - 0.5) * 2;
+      ctx.lineWidth = 6 + r() * 11; ctx.globalAlpha = (0.6 + r() * 0.4) * (1 - e * 0.3);
+      const ax = x0 + r() * 40 * (1 + e * 2), bx = x1 - r() * (50 + e * 130);
+      ctx.beginPath(); ctx.moveTo(dir > 0 ? ax : bx, y + off + tilt * dir); ctx.lineTo(dir > 0 ? bx : ax, y + off - tilt * dir); ctx.stroke();
+    }
+  }
+  ctx.restore();
 }
 function sparkle(ctx: Ctx2D, cx: number, cy: number, r: number, color: string) { ctx.save(); ctx.fillStyle = color; starPath(ctx, cx, cy, r, 4, 0.72); ctx.fill(); ctx.restore(); }
 function stickerMark(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, cx: number, cy: number, R: number, fill: string, ink: string, rot: number, shape: "burst" | "circle", label: string) {
@@ -1403,6 +1473,37 @@ const drawDeco: Draw = (ctx, a0, f) => {
     return;
   }
   ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
+  if (d.kind === "carousel") {
+    // Имитация карусели: главный кадр по центру, по краям видны соседние, под ним точки-индикатор.
+    const st = mk(W - 150, 300), th = st.h + 124, bot = ctaH + 118;
+    const cy = th, ch = H - th - bot, cw = 690, cx = (W - cw) / 2, rad = d.radius ?? 42, side = Math.round(ch * 0.9), sy = cy + (ch - side) / 2;
+    photo(ctx, a, 1, { x: cx - 26 - cw, y: sy, w: cw, h: side }, "round", rad);
+    photo(ctx, a, 2, { x: cx + cw + 26, y: sy, w: cw, h: side }, "round", rad);
+    ctx.fillStyle = rgba(tone.bg, 0.3); ctx.fillRect(0, sy, cx - 13, side); ctx.fillRect(cx + cw + 13, sy, W, side);
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 40; ctx.shadowOffsetY = 14; ctx.fillStyle = tone.bg; roundRect(ctx, cx, cy, cw, ch, Math.max(rad, 46)); ctx.fill(); ctx.restore();
+    photo(ctx, a, 0, { x: cx, y: cy, w: cw, h: ch }, "round", rad);
+    for (let i = 0; i < 5; i++) { ctx.fillStyle = i === 2 ? tone.accent : rgba(tone.ink, 0.3); ctx.beginPath(); ctx.arc(W / 2 + (i - 2) * 38, cy + ch + 52, i === 2 ? 11 : 7, 0, Math.PI * 2); ctx.fill(); }
+    st.draw(75, W - 150, (th - st.h) / 2 + 4);
+    if (cta) smallCta(ctx, a, f, 75, W - 150, H - 62, tone.ink, tone.accent, "center", tone.bg);
+    return;
+  }
+  if (d.kind === "scrap") {
+    // Доска-скрапбук: бумажное поле, четыре наклонённые карточки со скотчем, искры и наклейка с цифрой.
+    const st = mk(W - 140, 330), th = st.h + ctaH + 96, y0 = top ? th : 30, ah = H - th - 30, r = rnd((a.seed || 1) + 9);
+    const cw = 480, chh = Math.min(Math.round(ah * 0.58), 660);
+    const pos: Array<[number, number, number]> = [[0.27, 0.27, -0.06], [0.73, 0.3, 0.05], [0.3, 0.73, 0.045], [0.72, 0.74, -0.055]];
+    pos.forEach(([px, py, pr], i) => {
+      ctx.save(); ctx.translate(W * px, y0 + ah * py); ctx.rotate(pr * sgn + (r() - 0.5) * 0.03);
+      ctx.save(); ctx.shadowColor = "rgba(0,0,0,.28)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = 12; ctx.fillStyle = "#FFFFFF"; ctx.fillRect(-cw / 2, -chh / 2, cw, chh); ctx.restore();
+      photo(ctx, a, i, { x: -cw / 2 + 18, y: -chh / 2 + 18, w: cw - 36, h: chh - 36 });
+      ctx.fillStyle = rgba(i % 2 ? tone.accent : mix(tone.accent, tone.ink, 0.35), 0.55); ctx.save(); ctx.translate((i % 2 ? 1 : -1) * cw * 0.22, -chh / 2 + 2); ctx.rotate((i % 2 ? 1 : -1) * 0.12); ctx.fillRect(-80, -24, 160, 48); ctx.restore();
+      ctx.restore();
+    });
+    sparkle(ctx, 70, y0 + ah * 0.5, 30, tone.accent); sparkle(ctx, W - 64, y0 + ah * 0.52, 22, tone.accent); sparkle(ctx, W / 2 + 30, y0 + ah - 26, 18, tone.accent);
+    stickerMark(ctx, a, f, W / 2, y0 + ah * 0.5, 104, tone.accent, onAcc, sgn * 0.12, d.shape ?? "burst", label);
+    put(st, 70, W - 140, top ? 0 : H - th, th);
+    return;
+  }
   if (d.kind === "polaroid") {
     // Бумажное поле, фото в белой рамке с наклоном и кусочком скотча; с двумя фото — две карточки внахлёст.
     const st = mk(W - 130, 400), th = st.h + ctaH + 96, y0 = top ? th : 56, ah = H - th - 56;
@@ -1504,14 +1605,14 @@ function edgeCta(ctx: Ctx2D, f: { sans: string }, p: CanvasPalette, label: strin
 
 export const STUDIO_LAYOUTS = Object.keys(LAYOUTS) as StudioLayout[];
 /** Сколько фото нужно раскладке. */
-const COLLAGE_N: Record<string, number> = { rows2: 2, cols2: 2, cols3: 3, hero2: 3, quad: 4, hero3: 4, side3: 4, cols4: 4, g23: 6, g32: 6, top2bot4: 6, g42: 8, mix8: 8, ring8: 8 };
+const COLLAGE_N: Record<string, number> = { rows2: 2, cols2: 2, cols3: 3, hero2: 3, quad: 4, hero3: 4, side3: 4, cols4: 4, g23: 6, g32: 6, top2bot4: 6, g42: 8, mix8: 8, ring8: 8, hero4: 5, mosaic6: 6 };
 /** Сколько фото нужно раскладке; для коллажа и deco-multi число зависит от сетки (передайте spec). */
 export function studioPhotoCount(layout: StudioLayout): 1 | 4;
 export function studioPhotoCount(layout: StudioLayout, spec: StudioSpec): number;
 export function studioPhotoCount(layout: StudioLayout, spec?: StudioSpec): number {
   if (["panel", "overlay", "card", "window", "label", "band", "matte", "highlight", "bigtype", "glass", "deco"].includes(layout)) return 1;
   if (layout === "collage" && spec?.collage) return COLLAGE_N[spec.collage.grid] ?? 4;
-  if (layout === "deco-multi" && spec) return 2;
+  if (layout === "deco-multi" && spec) return spec.deco?.kind === "carousel" ? 3 : spec.deco?.kind === "scrap" ? 4 : 2;
   return 4;
 }
 
