@@ -33,6 +33,10 @@ export type StudioLayout =
 
 export interface StudioSpec {
   layout: StudioLayout;
+  /** Запасные шрифтовые пары шаблона: в разных прогонах берётся разная (по seed), первая — основная из fonts/title. */
+  fontPool?: Array<{ fonts: StudioSpec["fonts"]; title: StudioSpec["title"]; squeeze?: number }>;
+  /** Палитры шаблона чередуются по seed (а не подбираются по тону фото). */
+  rotate?: boolean;
   /** Для panel: где панель с текстом. */
   pos?: "top" | "bottom";
   fonts: { title: string; sans: string; script?: string };
@@ -75,7 +79,9 @@ export interface StudioSpec {
   badgeShape?: "plaque" | "scallop" | "ticket" | "diamond";
   /** collage: сетка фото (quad 2×2, hero2 — большое + 2, hero3 — большое + 3, cols3/cols2 — вертикальные полосы, side3 — большое слева + 3 справа)
    *  и место набора (top/bottom — поле, middle — полоса между рядами, card — карточка по центру). Набор берёт настройки big (акцент, курсив, цифра). */
-  collage?: { grid: "quad" | "hero2" | "hero3" | "cols3" | "cols2" | "side3"; text: "top" | "middle" | "bottom" | "card"; margin?: number; radius?: number; /** Кружок с номером в углу каждого фото. */ numbered?: boolean };
+  collage?: { grid: "quad" | "hero2" | "hero3" | "cols3" | "cols2" | "side3"
+    /** 2 фото друг над другом; 4 полосы; 6 фото: 2×3, 3×2, два крупных + четыре; 8 фото: 4×2, два + три + три, кольцо 3×3 с набором в центре. */
+    | "rows2" | "cols4" | "g23" | "g32" | "top2bot4" | "g42" | "mix8" | "ring8"; text: "top" | "middle" | "bottom" | "card"; margin?: number; radius?: number; /** Кружок с номером в углу каждого фото. */ numbered?: boolean };
   /** deco: вид декоративной раскладки, место набора, зеркало, форма наклейки с цифрой и её подпись. */
   deco?: { kind: "frame" | "sticker" | "polaroid" | "duo" | "vertical" | "arch" | "circle" | "wave" | "diagonal"; pos?: "top" | "bottom"; flip?: boolean; shape?: "burst" | "circle"; label?: string; two?: boolean; stagger?: boolean; radius?: number };
 }
@@ -1273,7 +1279,10 @@ const drawCollage: Draw = (ctx, a0, f) => {
   };
   // Ряды сетки: доли ширины ячеек и вес ряда по высоте.
   const rows: Array<{ n: number; wgt: number }> = co.grid === "quad" ? [{ n: 2, wgt: 1 }, { n: 2, wgt: 1 }] : co.grid === "hero2" ? [{ n: 1, wgt: 1.55 }, { n: 2, wgt: 1 }]
-    : co.grid === "hero3" ? [{ n: 1, wgt: 1.7 }, { n: 3, wgt: 1 }] : co.grid === "cols3" ? [{ n: 3, wgt: 1 }] : [{ n: 2, wgt: 1 }];
+    : co.grid === "hero3" ? [{ n: 1, wgt: 1.7 }, { n: 3, wgt: 1 }] : co.grid === "cols3" ? [{ n: 3, wgt: 1 }]
+    : co.grid === "rows2" ? [{ n: 1, wgt: 1 }, { n: 1, wgt: 1 }] : co.grid === "cols4" ? [{ n: 4, wgt: 1 }] : co.grid === "g23" ? [{ n: 2, wgt: 1 }, { n: 2, wgt: 1 }, { n: 2, wgt: 1 }]
+    : co.grid === "g32" || co.grid === "ring8" ? [{ n: 3, wgt: 1 }, { n: 3, wgt: 1 }] : co.grid === "top2bot4" ? [{ n: 2, wgt: 1.6 }, { n: 4, wgt: 1 }]
+    : co.grid === "g42" ? [{ n: 4, wgt: 1 }, { n: 4, wgt: 1 }] : co.grid === "mix8" ? [{ n: 2, wgt: 1.45 }, { n: 3, wgt: 1 }, { n: 3, wgt: 1 }] : [{ n: 2, wgt: 1 }];
   let idx = 0;
   const row = (b: Box, n: number) => { const cw = (b.w - g * (n - 1)) / n; for (let i = 0; i < n; i++) { const bx = b.x + i * (cw + g); photo(ctx, a, idx++, { x: bx, y: b.y, w: cw, h: b.h }, "rect", rad);
       if (co.numbered) { ctx.save(); ctx.fillStyle = tone.bg; ctx.beginPath(); ctx.arc(bx + 62, b.y + 62, 38, 0, Math.PI * 2); ctx.fill(); setFont(ctx, f.sans, 700, 36); ctx.fillStyle = tone.ink; const t = String(idx), tw0 = ctx.measureText(t).width; ctx.fillText(t, bx + 62 - tw0 / 2, b.y + 75); ctx.restore(); } } };
@@ -1283,6 +1292,15 @@ const drawCollage: Draw = (ctx, a0, f) => {
     const sum = rs.reduce((t, r) => t + r.wgt, 0), hh = b.h - g * (rs.length - 1); let y = b.y;
     for (const r of rs) { const h = (hh * r.wgt) / sum; row({ x: b.x, y, w: b.w, h }, r.n); y += h + g; }
   };
+  if (co.grid === "ring8") {
+    const fullW = W - m * 2 - g * 2, sw8 = fullW * 0.27, cw = fullW - sw8 * 2, xs = [m, m + sw8 + g, m + sw8 + g + cw + g], ws = [sw8, cw, sw8], midH = Math.max(th + 20, 430), rh = (H - m * 2 - g * 2 - midH) / 2;
+    const ys = [m, m + rh + g, m + rh + g + midH + g], hs = [rh, midH, rh];
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { if (r === 1 && c === 1) continue; photo(ctx, a, idx++, { x: xs[c], y: ys[r], w: ws[c], h: hs[r] }, "rect", rad); }
+    const st8 = wideStack(ctx, a, f, { maxW: cw - 36, maxH: midH - 60 - (cta ? 96 : 0), ink: tone.ink, accent: tone.accent, maxLines: 3 });
+    const bh = st8.h + (cta ? 96 : 0), ty = ys[1] + (midH - bh) / 2, x8 = xs[1] + 18;
+    st8.draw(x8, cw - 36, ty); if (cta) smallCta(ctx, a, f, x8, cw - 36, ty + st8.h + 72, tone.ink, tone.accent, "center", tone.bg);
+    return;
+  }
   if (co.text === "top") { fill({ x: m, y: th, w: W - m * 2, h: H - th - m }, rows); text(0, th); return; }
   if (co.text === "bottom") { fill({ x: m, y: m, w: W - m * 2, h: H - th - m }, rows); text(H - th, th); return; }
   if (co.text === "middle" && rows.length === 2 && co.grid !== "side3") {
@@ -1442,7 +1460,16 @@ LAYOUTS.bigtype = drawBigtype; LAYOUTS.glass = drawGlass; LAYOUTS["badge-quad"] 
 
 export const STUDIO_LAYOUTS = Object.keys(LAYOUTS) as StudioLayout[];
 /** Сколько фото нужно раскладке. */
-export const studioPhotoCount = (layout: StudioLayout): 1 | 4 => (["panel", "overlay", "card", "window", "label", "band", "matte", "highlight", "bigtype", "glass", "deco"].includes(layout) ? 1 : 4);
+const COLLAGE_N: Record<string, number> = { rows2: 2, cols2: 2, cols3: 3, hero2: 3, quad: 4, hero3: 4, side3: 4, cols4: 4, g23: 6, g32: 6, top2bot4: 6, g42: 8, mix8: 8, ring8: 8 };
+/** Сколько фото нужно раскладке; для коллажа и deco-multi число зависит от сетки (передайте spec). */
+export function studioPhotoCount(layout: StudioLayout): 1 | 4;
+export function studioPhotoCount(layout: StudioLayout, spec: StudioSpec): number;
+export function studioPhotoCount(layout: StudioLayout, spec?: StudioSpec): number {
+  if (["panel", "overlay", "card", "window", "label", "band", "matte", "highlight", "bigtype", "glass", "deco"].includes(layout)) return 1;
+  if (layout === "collage" && spec?.collage) return COLLAGE_N[spec.collage.grid] ?? 4;
+  if (layout === "deco-multi" && spec) return 2;
+  return 4;
+}
 
 export async function renderStudioPin(a: StudioArgs): Promise<{ jpeg: Buffer; issues: string[] }> {
   if (!a.photos.length) throw new Error("Нет фото для рендера");
@@ -1450,15 +1477,21 @@ export async function renderStudioPin(a: StudioArgs): Promise<{ jpeg: Buffer; is
   if (!draw) throw new Error(`Неизвестная раскладка studio: ${a.studio.layout}`);
   const script = a.script || (/[а-яёіїєґ]/i.test(a.text.title) ? "cyrillic" : "latin");
   const ok = (fam: string | undefined, fb: string) => (fam && fontSupports(fam, script) ? fam : fb);
+  const seed0 = a.seed || 0, pool = a.studio.fontPool;
+  if (pool?.length) {
+    // Шрифтовая пара меняется от прогона к прогону; пара без нужной письменности пропускается.
+    const k = (seed0 >>> 1) % (pool.length + 1), pick = k > 0 ? pool[k - 1] : null;
+    if (pick && fontSupports(pick.fonts.title, script)) a = { ...a, studio: { ...a.studio, fonts: pick.fonts, title: pick.title, big: a.studio.big ? { ...a.studio.big, squeeze: pick.squeeze ?? (pick.fonts.title === a.studio.fonts.title ? a.studio.big.squeeze : undefined) } : a.studio.big } };
+  }
   const f = { title: ok(a.studio.fonts.title, FALLBACK.title), sans: ok(a.studio.fonts.sans, FALLBACK.sans), script: ok(a.studio.fonts.script, FALLBACK.script) };
   loadFontFamilies([f.title, f.sans, f.script]);
-  a = { ...a, palette: matchPalette(a.photos, a.palettes, a.palette, a.seed || 0) };
+  a = { ...a, palette: a.studio.rotate && a.palettes?.length ? a.palettes[seed0 % a.palettes.length] : matchPalette(a.photos, a.palettes, a.palette, seed0) };
   const host = getHost();
   const canvas = host.createCanvas(W, H);
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = a.palette.bg; ctx.fillRect(0, 0, W, H);
   draw(ctx, a, f);
   const issues: string[] = [];
-  if (a.photos.length < studioPhotoCount(a.studio.layout)) issues.push("фото меньше, чем ячеек: кадры повторяются");
+  if (a.photos.length < studioPhotoCount(a.studio.layout, a.studio)) issues.push("фото меньше, чем ячеек: кадры повторяются");
   return { jpeg: await host.encodeJpeg(canvas, 0.94), issues };
 }
