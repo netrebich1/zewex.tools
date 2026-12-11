@@ -53,9 +53,27 @@ export const plan: StageHandler = async (ctx) => {
     const noBlog = ids.filter((id) => !isBlogAiStyle(id));
     return { id: s.id, name: s.name, topic: s.topic, styleIds: noBlog.length ? noBlog : ids };
   });
+  // Владелец 11.12.2026: два пина на один URL не должны быть одного типа. Семья = стиль без номера варианта
+  // (big-type-minimal-1…5): внутри страницы семьи не повторяются, пока в наборе есть другие; учитываем и пины
+  // этой страницы в прогоне, и ИИ-пины того же URL из прошлых прогонов сайта (мягко: кончились семьи — берём любую).
+  const styleFamily = (id: string) => getAiStyle(id)?.variantOf ?? id;
+  const ownStyles = new Map<string, string[]>();
+  for (const it of await prisma.pinRunItem.findMany({ where: { runId: rc.run.id, engine: "OPENAI", status: { notIn: ["REMOVED"] }, pageId: { in: ideaTodo.map((p) => p.id) } }, select: { pageId: true, styleId: true } })) {
+    if (it.styleId) ownStyles.set(it.pageId, [...(ownStyles.get(it.pageId) ?? []), it.styleId]);
+  }
+  const priorStyles = new Map<string, string[]>();
+  const urlsOf = [...new Set(ideaTodo.map((p) => p.url))];
+  for (let i = 0; i < urlsOf.length && perPageAi > 0; i += 300) {
+    const rows = await prisma.pinRunItem.findMany({
+      where: { siteId: rc.site.id, engine: "OPENAI", status: { notIn: ["REMOVED"] }, runId: { not: rc.run.id }, page: { url: { in: urlsOf.slice(i, i + 300) } } },
+      select: { styleId: true, page: { select: { url: true } } },
+    });
+    for (const r of rows) if (r.styleId) priorStyles.set(r.page.url, [...(priorStyles.get(r.page.url) ?? []), r.styleId]);
+  }
   const aiRows = perPageAi > 0
     ? planAiPins({
-        pages: ideaTodo.map((p) => ({ id: p.id, topic: p.topic, existingAiCount: countOf(p.id, "OPENAI"), quota: p.pinQuota })),
+        pages: ideaTodo.map((p) => ({ id: p.id, topic: p.topic, existingAiCount: countOf(p.id, "OPENAI"), quota: p.pinQuota, existingStyleIds: ownStyles.get(p.id), priorStyleIds: priorStyles.get(p.url) })),
+        familyOf: styleFamily,
         sets: ideaSets,
         exclusions,
         perPage: perPageAi,

@@ -42,13 +42,15 @@ export class BalancedPicker {
    * Выбирает до `k` уникальных шаблонов из пула (минус `exclude`) по балансу.
    * `familyOf` — необязательная «семья» шаблона: внутри страницы стараемся не брать
    * два шаблона одной семьи (одинаковая зона текста и т.п.).
+   * `avoid` — шаблоны, чьих семей тоже стараемся избегать, но сами они из пула не убираются
+   * (пины того же URL из прошлых прогонов): семьи кончились — берём любую.
    */
-  pick(pool: readonly string[], k: number, exclude: Iterable<string> = [], familyOf?: (styleId: string) => string): string[] {
+  pick(pool: readonly string[], k: number, exclude: Iterable<string> = [], familyOf?: (styleId: string) => string, avoid: Iterable<string> = []): string[] {
     const skip = new Set(exclude);
     const rest = [...new Set(pool)].filter((id) => id && !skip.has(id));
     const out: string[] = [];
     const families = new Set<string>();
-    if (familyOf) for (const id of skip) families.add(familyOf(id));
+    if (familyOf) { for (const id of skip) families.add(familyOf(id)); for (const id of avoid) if (id) families.add(familyOf(id)); }
 
     for (let i = 0; i < k && rest.length; i++) {
       const fresh = familyOf ? rest.filter((id) => !families.has(familyOf(id))) : rest;

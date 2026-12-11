@@ -18,6 +18,8 @@ export interface AiPlanPage {
   setId?: string | null;
   /** Шаблоны уже созданных пинов страницы — чтобы не повторять их при дозаполнении. */
   existingStyleIds?: string[];
+  /** Шаблоны ИИ-пинов этого же URL из прошлых прогонов сайта: их семьи стараемся не повторять (мягко, из пула не убираются). */
+  priorStyleIds?: string[];
 }
 
 export interface AiPlanInput {
@@ -73,7 +75,7 @@ export function planAiPins(input: AiPlanInput): AiPlanRow[] {
       for (let i = 0; i < need; i++) {
         const set = sets[(existing + i + shift) % sets.length];
         const allowed = set.styleIds.filter((id) => !excluded.has(`${topic}|${id}`));
-        const [styleId] = picker.pick(allowed.length ? allowed : set.styleIds, 1, have, input.familyOf);
+        const [styleId] = picker.pick(allowed.length ? allowed : set.styleIds, 1, have, input.familyOf, page.priorStyleIds);
         if (!styleId) continue;
         have.push(styleId);
         out.push({ pageId: page.id, styleId, setId: set.id, sortOrder: existing + i });
@@ -90,7 +92,7 @@ export function planAiPins(input: AiPlanInput): AiPlanRow[] {
     const allowed = set.styleIds.filter((id) => !excluded.has(`${topic.trim()}|${id}`));
     const pool = allowed.length ? allowed : set.styleIds;
     const have = (page.existingStyleIds ?? []).filter(Boolean);
-    const picked = picker.pick(pool, need, have, input.familyOf);
+    const picked = picker.pick(pool, need, have, input.familyOf, page.priorStyleIds);
     picked.forEach((styleId, i) => {
       out.push({ pageId: page.id, styleId, setId: set.id, sortOrder: existing + i });
     });
