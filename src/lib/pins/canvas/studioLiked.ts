@@ -1,8 +1,9 @@
 /**
- * Canvas по образцам стилей, которые отметил владелец (11.12.2026): 12 семейств по 5 шаблонов, женские темы.
+ * Canvas по образцам стилей, которые отметил владелец (11.12.2026): 14 семейств по 5 шаблонов, женские темы.
  * У каждого шаблона своя подборка: 3 палитры одного настроения и 3 шрифта одного характера;
  * меняются по seed (rotate + fontPool в studio.ts), а не подбираются под фото.
- * Семейства с вырезанной фигурой (Bold Pop, Brushstroke) сюда не входят: на портале нет удаления фона.
+ * Семейства «Яркий поп» и «Мазок кисти» ставят фигуру без фона (canvas/cutout.ts); если фото не фигура в рост
+ * или вырезка не прошла проверку — рисуются обычным фото сбоку на ровном поле.
  */
 import type { CanvasPalette } from "./recipe";
 import type { StudioSpec } from "./studio";
@@ -12,6 +13,7 @@ type Pl = [string, string, string, Partial<CanvasPalette>?];
 type Fo = [string, number, number?, number?, string?]; // семейство, кегль, вес, сжатие, рукописный для акцента
 const SANS = "Montserrat", PF = "Playfair Display";
 const up = (max: number, min: number, leading = 1, weight = 400, tracking = 0) => ({ case: "upper" as const, weight, max, min, leading, tracking });
+const side = (extra: object = {}) => ({ mode: "side" as const, solid: true, ...extra });
 const tc = (max: number, min: number, leading = 1.08, weight = 700) => ({ case: "title" as const, weight, max, min, leading });
 const lumOf = (h: string) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
 const ratio = (a: string, b: string) => { const x = lumOf(a), y = lumOf(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
@@ -24,6 +26,32 @@ const mkV = (id: string, spec: StudioSpec, pals: Pl[], alts: Fo[], _year?: "line
 });
 
 const VARIANTS: Record<string, V[]> = {
+  // 1. Bold Pop Beauty — фигура без фона на ярком поле, огромная цифра, наклейка.
+  pop: [
+    mkV("hot-pink", { layout: "bigtype", big: side({ numberHero: true, accent: "year", sticker: "NEW" }), fonts: { title: "Anton", sans: SANS }, title: up(290, 120, 1.02), cta: "pill", ctaMode: "tab", number: "above" },
+      [["#FFE3EE", "#2A0F1C", "#FF2E88", { accent2: "#FFD23F" }], ["#FFF0D6", "#2A1A0F", "#FF5A1F", { accent2: "#FF2E88" }], ["#F3E4FF", "#22103A", "#8A2BE2", { accent2: "#FFD23F" }]], [["League Gothic", 360], ["Bebas Neue", 340]]),
+    mkV("cobalt-yellow", { layout: "bigtype", big: side({ numberHero: true, accent: "number", sticker: "TOP PICKS" }), fonts: { title: "League Gothic", sans: SANS }, title: up(360, 140, 0.98), cta: "pill", ctaMode: "tab", number: "above" },
+      [["#1238B0", "#FFFFFF", "#FFD81A", { accent2: "#FF4D6D" }], ["#0F5C4D", "#FFFFFF", "#FFE14A", { accent2: "#FF7A59" }], ["#5B1FA6", "#FFFFFF", "#FFD84A", { accent2: "#3EE0C5" }]], [["Antonio", 280, 700], ["Fjalla One", 270]]),
+    mkV("red-black", { layout: "bigtype", big: side({ numberHero: true, accent: "number", sticker: "HOT LIST" }), fonts: { title: "Anton", sans: SANS }, title: up(290, 120, 1.02), cta: "pill", ctaMode: "tab", number: "above" },
+      [["#B3121B", "#FFFFFF", "#FFD9A0", { accent2: "#111111" }], ["#141414", "#FFFFFF", "#FF3B3B", { accent2: "#FF3B3B" }], ["#7A0F2B", "#FFFFFF", "#FFC2D1", { accent2: "#111111" }]], [["Oswald", 250, 700], ["Bebas Neue", 340]]),
+    mkV("lemon-pop", { layout: "bigtype", big: side({ numberHero: true, accent: "year", sticker: "MUST SEE", flip: true }), fonts: { title: "League Gothic", sans: SANS }, title: up(360, 140, 0.98), cta: "pill", ctaMode: "tab", number: "above" },
+      [["#FFE45C", "#151515", "#E0115F", { accent2: "#151515" }], ["#C8F169", "#14210F", "#E0115F", { accent2: "#14210F" }], ["#FFB8D2", "#1A1014", "#D0021B", { accent2: "#1A1014" }]], [["Anton", 290], ["Sofia Sans Extra Condensed", 350, 800]]),
+    mkV("white-cutout", { layout: "bigtype", big: side({ numberHero: true, accent: "year", sticker: "NEW" }), fonts: { title: "Oswald", sans: SANS }, title: up(250, 110, 1.04, 700), cta: "pill", ctaMode: "tab", number: "above" },
+      [["#FFFFFF", "#0E2A5C", "#E11D48", { accent2: "#E11D48" }], ["#FFFFFF", "#14342B", "#FF5A1F", { accent2: "#FF5A1F" }], ["#FFFFFF", "#3B0D4F", "#FF2E88", { accent2: "#FF2E88" }]], [["League Gothic", 360], ["Barlow Condensed", 300, 800]]),
+  ],
+  // 2. Peach Brushstroke Poster — фигура на мягком поле, мазки кисти за ней, антиква + рукописное слово.
+  brushposter: [
+    mkV("cream-peach", { layout: "bigtype", big: side({ numberHero: true, accent: "focus", italicAccent: true, orb: "brush" }), fonts: { title: "Playfair Display", sans: SANS, script: "Parisienne" }, title: tc(190, 90, 1.0, 700), cta: "text", ctaMode: "none", number: "above" },
+      [["#FBF1E6", "#3A2A22", "#D9825B"], ["#F6EEE3", "#33302A", "#B8875A"], ["#FFF4EC", "#402A2A", "#E07A6B"]], [["Cormorant Garamond", 220, 700, undefined, "Great Vibes"], ["DM Serif Display", 190, 400, undefined, "Marck Script"]]),
+    mkV("sage-peach", { layout: "bigtype", big: side({ numberHero: true, accent: "focus", italicAccent: true, orb: "brush", flip: true }), fonts: { title: "DM Serif Display", sans: SANS, script: "Great Vibes" }, title: tc(190, 90, 1.0, 400), cta: "text", ctaMode: "none", number: "above" },
+      [["#E3E8DA", "#2B3326", "#C97B56"], ["#DDE7E1", "#24332E", "#B5704F"], ["#E9E4D4", "#3A3524", "#A8693C"]], [["Playfair Display", 190, 700, undefined, "Parisienne"], ["Prata", 170, 400, undefined, "Marck Script"]]),
+    mkV("terracotta", { layout: "bigtype", big: side({ numberHero: true, accent: "focus", italicAccent: true, orb: "brush" }), fonts: { title: "Cormorant Garamond", sans: SANS, script: "Parisienne" }, title: tc(220, 100, 0.98, 700), cta: "text", ctaMode: "none", number: "above" },
+      [["#B4553A", "#FFF6EC", "#FFE2C7"], ["#A6573F", "#FFF3E6", "#FFD9B8"], ["#A2603F", "#FFF8F0", "#FFE9D2"]], [["Playfair Display", 190, 700, undefined, "Great Vibes"], ["Yeseva One", 170, 400, undefined, "Marck Script"]]),
+    mkV("soft-black", { layout: "bigtype", big: side({ accent: "focus", orb: "brush" }), fonts: { title: "Montserrat", sans: SANS }, title: tc(170, 80, 1.02, 800), cta: "text", ctaMode: "none" },
+      [["#F7EFE8", "#1E1A18", "#C7754F"], ["#F4EEE9", "#1E1A18", "#B0685C"], ["#F3EFE6", "#1E1A18", "#A8874F"]], [["Poppins", 170, 800], ["Jost", 180, 700]]),
+    mkV("coral-warm", { layout: "bigtype", big: side({ numberHero: true, accent: "focus", italicAccent: true, orb: "brush", flip: true }), fonts: { title: "Yeseva One", sans: SANS, script: "Parisienne" }, title: tc(170, 80, 1.0, 400), cta: "text", ctaMode: "none", number: "above" },
+      [["#FBE6DC", "#3A1F1A", "#E2583E"], ["#FDEBD9", "#3A2416", "#E0732E"], ["#F9E1E4", "#3A1A24", "#D6456B"]], [["Abril Fatface", 170, 400, undefined, "Great Vibes"], ["Playfair Display", 190, 800, undefined, "Parisienne"]]),
+  ],
   // 3. Cutout Sticker Board / Collage Cutout Board — доска-скрапбук: карточки со скотчем, наклейка с цифрой.
   scrap: [
     mkV("cream-paper", { layout: "deco-multi", deco: { kind: "scrap", pos: "top" }, big: { mode: "full", accent: "focus", mark: "highlight" }, fonts: { title: "Anton", sans: SANS }, title: up(150, 80, 1.04), cta: "text", ctaMode: "none" },
@@ -185,7 +213,7 @@ const VARIANTS: Record<string, V[]> = {
 const GROUP_NAME: Record<string, string> = {
   scrap: "Доска-скрапбук", badge: "Печать по центру", herostrip: "Большое фото и лента", overlaycta: "Крупный текст по фото",
   bigminimal: "Сверхкрупный набор", carousel: "Карусель", softglass: "Матовое стекло", blocktop: "Цветной блок сверху",
-  stackrow: "Заголовок и ряд фото", split: "Два фото рядом", grids: "Сетки", texton: "Заголовок по фото",
+  pop: "Яркий поп (фигура без фона)", brushposter: "Мазок кисти (фигура без фона)", stackrow: "Заголовок и ряд фото", split: "Два фото рядом", grids: "Сетки", texton: "Заголовок по фото",
 };
 /** Приставка id стилей этой пачки (после `zxw:`). */
 export const LIKED_PREFIX = "lk-";

@@ -7,6 +7,7 @@ import { approvedStylesForSite } from "@/lib/pins/canvas/catalog";
 import { pageAudience, stylesForAudience } from "@/lib/pins/canvas/studioStyles";
 import { generateHooks, pageHasSeason, seasonSafeHook, type CanvasHook } from "@/lib/pins/canvas/hooks";
 import { cachedPhoto } from "@/lib/pins/canvas/photos";
+import { cutoutFor, cutoutAvailable } from "@/lib/pins/canvas/cutout";
 import { rankPhotos, subjectBoxFor, BAD_PHOTO_FLAGS, type PhotoRank } from "@/lib/pins/canvas/subject";
 import { assignPhotos, candidateCount, spreadIndices } from "@/lib/pins/canvas/photoPick";
 import { planCanvasPins, type CanvasPlanRow } from "@/lib/pins/plan/canvasPlan";
@@ -137,7 +138,9 @@ export const canvasStage: StageHandler = async (ctx) => {
   type PageChoice = { byRow: Map<number, string[]>; ranks: Map<string, PhotoRank> };
   const choiceOnce = new Map<string, Promise<PageChoice>>();
   const subjectOnce = new Map<string, ReturnType<typeof subjectBoxFor>>();
-  let assessed = 0;
+  let assessed = 0, cutTried = 0, cutUsed = 0;
+  const cutOnce = new Map<string, ReturnType<typeof cutoutFor>>();
+  const cutOn = cutoutAvailable();
   const choiceFor = (page: (typeof rc.pages)[number]): Promise<PageChoice> => {
     let c = choiceOnce.get(page.id);
     if (c) return c;
@@ -182,6 +185,23 @@ export const canvasStage: StageHandler = async (ctx) => {
         if (!sb) { sb = subjectBoxFor(rc.ai, u, photos[i], accent, (m) => ctx.log(m)); subjectOnce.set(key, sb); }
         return sb;
       }));
+      // Фигура без фона (2026-12-12): только шаблонам «фигура на ровном поле» и только фото в рост (по оценке фото).
+      // Вырезку берём, лишь если она прошла строгую проверку (canvas/cutout.ts); иначе пин идёт обычным фото.
+      let cutout: Buffer | null = null;
+      const big = style.spec.studio?.layout === "bigtype" ? style.spec.studio.big : undefined;
+      const framing = choice.ranks.get(photoUrls[0])?.framing;
+      if (cutOn && photos.length === 1 && big?.mode === "side" && big.solid && (!framing || framing === "full")) {
+        let c = cutOnce.get(photoUrls[0]);
+        if (!c) { c = cutoutFor(photoUrls[0], (m) => ctx.log(m), ctx.signal); cutOnce.set(photoUrls[0], c); cutTried++; }
+        const cut = await c;
+        if (cut) {
+          cutout = cut.png; cutUsed++;
+          // Рамка фигуры — точно по маске; точку фокуса (лицо) оставляем от модели со зрением, если она внутри рамки.
+          const s0 = subjects[0], b = cut.box;
+          const inside = s0 && s0.fx >= b.x0 && s0.fx <= b.x1 && s0.fy >= b.y0 && s0.fy <= b.y1;
+          subjects[0] = { ...b, fx: inside ? s0.fx : (b.x0 + b.x1) / 2, fy: inside ? s0.fy : b.y0 + (b.y1 - b.y0) * 0.15 };
+        }
+      }
       const hooks = (page.canvasHooks as unknown as CanvasHook[] | null) ?? [];
       const keepSeason = pageHasSeason({ season: page.seasonWord || page.season, keyword: page.keyword, title: page.pageTitle || page.h1 });
       const hook = seasonSafeHook(hooks.length ? hooks[row.sortOrder % hooks.length] : { title: page.keyword }, keepSeason);
@@ -203,9 +223,9 @@ export const canvasStage: StageHandler = async (ctx) => {
       const kicker = blogKind ? [kindKicker(blogKind, rc.recipe.text.language), yearTxt].filter(Boolean).join(" ") : kickerParts.length ? kickerParts.join(" ") : hook.kicker;
       // Наборы шрифтов отбираются по письменности языка пина (латинские наборы не идут на кириллицу).
       const recipe = { ...toRecipe(style.spec, seed, photos.length, { script: scriptForLanguage(lang) }), accent };
-      const r = await renderPin({ recipe, photos, subjects, texts: { title: hook.title, focus: hook.focus, kicker, cta: tags.cta ? hook.cta : undefined, domain: tags.siteName ? (rc.recipe.text.siteName.trim() || domainFor(page.finalUrl || page.url)) : undefined, number: showNumber ? String(ideaCount) : undefined }, seed });
+      const r = await renderPin({ recipe, photos, subjects, cutout, texts: { title: hook.title, focus: hook.focus, kicker, cta: tags.cta ? hook.cta : undefined, domain: tags.siteName ? (rc.recipe.text.siteName.trim() || domainFor(page.finalUrl || page.url)) : undefined, number: showNumber ? String(ideaCount) : undefined }, seed });
       const item = await prisma.pinRunItem.create({
-        data: { runId: rc.run.id, pageId: page.id, siteId: rc.site.id, kind: "pin", engine: "CANVAS", styleId: row.styleId, sourceImageUrl: chosen[0] ?? "", sortOrder: 2000 + row.sortOrder, status: "PENDING", title: "", styleParams: { hook, tags, ideaCount, photos: photoUrls, photoScores: photoUrls.map((u) => choice.ranks.get(u)?.score ?? null), photoCount: photos.length, issues: r.issues } as object },
+        data: { runId: rc.run.id, pageId: page.id, siteId: rc.site.id, kind: "pin", engine: "CANVAS", styleId: row.styleId, sourceImageUrl: chosen[0] ?? "", sortOrder: 2000 + row.sortOrder, status: "PENDING", title: "", styleParams: { hook, tags, ideaCount, photos: photoUrls, photoScores: photoUrls.map((u) => choice.ranks.get(u)?.score ?? null), photoCount: photos.length, cutout: !!cutout, issues: r.issues } as object },
       });
       const rel = itemImageRel(rc.run.id, item.id);
       await writeFileAtomic(rel, r.jpeg);
@@ -220,5 +240,5 @@ export const canvasStage: StageHandler = async (ctx) => {
     await ctx.tick({ done, total: plan.length, label: `Canvas ${done}/${plan.length}` });
   }, ctx.signal);
   if (ctx.signal.aborted) throw ctx.signal.reason instanceof Error ? ctx.signal.reason : new Error("aborted");
-  return { summary: `canvas: ${done - failed} готово, ${failed} с ошибкой; фото оценено: ${assessed}` };
+  return { summary: `canvas: ${done - failed} готово, ${failed} с ошибкой; фото оценено: ${assessed}${cutTried ? `; фигур без фона: ${cutUsed} из ${cutTried} проверенных фото` : ""}` };
 };

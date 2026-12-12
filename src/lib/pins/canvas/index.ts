@@ -58,6 +58,8 @@ export interface RenderPinArgs {
   options?: RenderPinOptions;
   /** Рамки объектов по индексам photos (lib/pins/canvas/subject.ts). */
   subjects?: Array<SubjectRect | null | undefined>;
+  /** Вырезанная фигура первого фото (PNG с прозрачным фоном, размер как у фото) — canvas/cutout.ts; только Studio. */
+  cutout?: Buffer | null;
 }
 
 export interface RenderPinResult {
@@ -101,6 +103,8 @@ export async function renderPin(args: RenderPinArgs): Promise<RenderPinResult> {
     recipe,
     photos: images,
     subjects: args.subjects,
+    cutout: args.cutout ? await host.loadImage(args.cutout) : null,
+    cutoutFree: !!args.cutout,
     text: { title: args.texts.title, kicker: args.texts.kicker, cta: args.texts.cta, focus: args.texts.focus },
     domain: args.texts.domain,
     seed: args.seed,
