@@ -8,9 +8,9 @@ import { copySettings } from "./build";
 import { buildCopyArticle, copySitesToday, siteNiches } from "./auto";
 import { SHARED_TEAM, VOL_CLASSES, VOL_LABEL, clusterWords, groupOf, isSeasonal, isSkipped, nicheLabel, topicSig } from "./keys";
 
-const ITEMS_PER_TICK = 15;
+const ITEMS_PER_TICK = 30;
 /** Сколько пунктов собирается одновременно: с проверкой каждого кадра зрением (14.12) сборка статьи идёт ~1–1,5 мин. */
-const BUILD_PARALLEL = 3;
+const BUILD_PARALLEL = 6;
 let running = false;
 
 export type QuotaClass = (typeof VOL_CLASSES)[number] | "any";
