@@ -8,6 +8,7 @@
  * что не скачалось, заменяется следующим кадром. Меньше minPhotos кадров — ядро пропускается.
  * Таблицы статей только читаются, новая статья и её фото создаются одной транзакцией.
  */
+import { acquire } from "@/lib/pins/ai/limiter";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
@@ -129,10 +130,18 @@ const MAX_REL_CHECKS = 60;
  * Не прошедший кадр заменяется следующим из очереди; на статью — не больше MAX_OWN_CHECKS проверок.
  */
 const MAX_OWN_CHECKS = 90;
+/**
+ * Одновременных проверок зрением на весь воркер. 14.12: своя полоса на 16 мест поверх 16 мест написания статей —
+ * провайдер отвечал отказами, тормоз ключа срабатывал 7 минут из 22 (до этого ~3,5 раза в час). 6 проверок по ~1 с
+ * хватает на ~700 статей в час, написание идёт медленнее.
+ */
+const VISION_PARALLEL = 6;
 async function visionOk(ctx: { userId: string; teamId: string; siteId: string }, path: string, core: string, niche: string, why?: Record<string, number>): Promise<boolean> {
   const no = (k: string) => { if (why) why[k] = (why[k] ?? 0) + 1; return false; };
   // Сбой запроса (лимит, таймаут) — одна повторная попытка: иначе хороший кадр терялся бы как отклонённый.
   for (let attempt = 0; attempt < 2; attempt++) try {
+    const img = imagePart(await readFile(absPath(path)), "image/jpeg", "low");
+    const release = await acquire("copy:vision", VISION_PARALLEL);
     const r = await aiChat(ctx, {
       slot: SLOTS.vision, lane: "copycheck", model: REL_VISION_MODEL, json: true, temperature: 0, maxTokens: 200,
       system: [
@@ -148,8 +157,8 @@ async function visionOk(ctx: { userId: string; teamId: string; siteId: string },
         "- interiors: the room type must match, style/color must match if named.",
         'Return JSON {"seen":"<=20 words: subject, color, shape/style","main":"base color of the main subject in 1-2 words (for hair: the base/root color, not highlights)","collage":true|false,"text":true|false,"fit":"yes"|"no"}.',
       ].join("\n"),
-      user: [{ type: "text", text: `Topic: "${core}" (${nicheLabel(niche)})` }, imagePart(await readFile(absPath(path)), "image/jpeg", "low")],
-    });
+      user: [{ type: "text", text: `Topic: "${core}" (${nicheLabel(niche)})` }, img],
+    }).finally(release);
     const j = r.json as { fit?: string; collage?: boolean; text?: boolean; main?: string } | null;
     // Основной цвет, названный моделью, сверяется с темой кодом: «copper» не пройдёт в «brown hair color».
     if (j?.collage === true) return no("collage");
