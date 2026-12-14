@@ -134,7 +134,7 @@ async function visionOk(ctx: { userId: string; teamId: string; siteId: string },
   // Сбой запроса (лимит, таймаут) — одна повторная попытка: иначе хороший кадр терялся бы как отклонённый.
   for (let attempt = 0; attempt < 2; attempt++) try {
     const r = await aiChat(ctx, {
-      slot: SLOTS.vision, model: REL_VISION_MODEL, json: true, temperature: 0, maxTokens: 200,
+      slot: SLOTS.vision, lane: "copycheck", model: REL_VISION_MODEL, json: true, temperature: 0, maxTokens: 200,
       system: [
         "You check whether ONE photo can illustrate a Pinterest article with the given topic. Be strict: a wrong photo is worse than no photo.",
         "First describe what you actually see, then decide.",
