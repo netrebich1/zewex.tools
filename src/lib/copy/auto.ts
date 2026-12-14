@@ -51,7 +51,7 @@ type Cand = {
 type Stored = { c: Cand; photoId: string; path: string; thumbPath: string; width: number | null; height: number | null };
 
 export type CopyPlanResult =
-  | { ok: true; articleId: string | null; keyword: string; core: string; niche: string; modifier: string; site: string; photos: number; fromReserve: number; fromPublished: number; donors: number; lost: number; /** Кадров без слова темы в описании (добраны до минимума). */ offTopic: number; /** Кадров из похожих тем (прошли проверку зрением). */ related: number; /** Кадров похожих тем, отклонённых проверкой. */ relRejected: number }
+  | { ok: true; articleId: string | null; keyword: string; core: string; niche: string; modifier: string; site: string; photos: number; fromReserve: number; fromPublished: number; donors: number; lost: number; /** Кадров без слова темы в описании (добраны до минимума). */ offTopic: number; /** Кадров из похожих тем (прошли проверку зрением). */ related: number; /** Кадров похожих тем, отклонённых проверкой. */ relRejected: number; /** Своих кадров проверено зрением / отклонено (коллаж, надпись, не по теме). */ ownChecks: number; ownRejected: number }
   | { ok: false; core: string; reason: string };
 
 const yearOf = (k: string) => Math.max(0, ...(k.match(/20\d\d/g) ?? []).map(Number));
@@ -122,6 +122,36 @@ function conflicts(text: string, core: string, niche: string): boolean {
 const REL_VISION_MODEL = "openrouter:google/gemini-3.1-flash-lite";
 /** Лимит проверок зрением на статью (≈ $0.0002 за кадр). */
 const MAX_REL_CHECKS = 60;
+/**
+ * Проверка зрением КАЖДОГО кадра мешапа (владелец 14.12.2026: в статьи попадали коллажи и чужие фото резерва).
+ * Замер на 200 кадрах опубликованных мешапов 30.11–01.12: коллажи 1,5 %, надписи/водяные знаки/@ники 8,5 %,
+ * не по теме 5,5 % (в резерве хуже, чем в опубликованных). Один вызов flash-lite с картинкой low ≈ $0.0001.
+ * Не прошедший кадр заменяется следующим из очереди; на статью — не больше MAX_OWN_CHECKS проверок.
+ */
+const MAX_OWN_CHECKS = 90;
+async function visionOk(ctx: { userId: string; teamId: string; siteId: string }, path: string, core: string, niche: string): Promise<boolean> {
+  try {
+    const r = await aiChat(ctx, {
+      slot: SLOTS.vision, model: REL_VISION_MODEL, json: true, temperature: 0, maxTokens: 200,
+      system: [
+        "You check whether ONE photo can illustrate a Pinterest article with the given topic. Be strict: a wrong photo is worse than no photo.",
+        "First describe what you actually see, then decide.",
+        "collage=true when the file holds two or more separate photos: a grid, side-by-side panels, before/after, an inset picture-in-picture, frames divided by borders.",
+        "text=true when there is ANY added text: caption, title, watermark, @username, website address, logo, sticker, price, app or social-media screenshot (text printed on clothing is fine).",
+        "fit=no when: the main subject is not what the topic is about; it looks AI-generated or illustrated; ANY specific in the topic clearly differs from the photo:",
+        "- hair: the overall color family and shade must match (brown ≠ copper/auburn/red/blonde; dark ≠ light; balayage/highlights must be visible if named), texture, cut or style;",
+        "- nails: shape, color and design must match;",
+        "- outfits: the named garment/shoe must be clearly visible and central, color must match if named;",
+        "- interiors: the room type must match, style/color must match if named.",
+        'Return JSON {"seen":"<=20 words: subject, color, shape/style","main":"base color of the main subject in 1-2 words (for hair: the base/root color, not highlights)","collage":true|false,"text":true|false,"fit":"yes"|"no"}.',
+      ].join("\n"),
+      user: [{ type: "text", text: `Topic: "${core}" (${nicheLabel(niche)})` }, imagePart(await readFile(absPath(path)), "image/jpeg", "low")],
+    });
+    const j = r.json as { fit?: string; collage?: boolean; text?: boolean; main?: string } | null;
+    // Основной цвет, названный моделью, сверяется с темой кодом: «copper» не пройдёт в «brown hair color».
+    return j?.fit === "yes" && j.collage !== true && j.text !== true && !conflicts(String(j.main ?? "").toLowerCase(), core, niche);
+  } catch { return false; }
+}
 
 export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { niche: string; core: string; formulations: unknown }, opts: BuildOpts = {}): Promise<CopyPlanResult> {
   const { niche, core } = coreRow;
@@ -264,17 +294,27 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
     }
   };
   const cursor = new Map<Cand[], number>();
+  const vctx = { userId: createdById, teamId: site.teamId, siteId: site.id };
+  let ownChecks = 0, ownRejected = 0;
   const fill = async (queue: Cand[], want: number) => {
     let i = cursor.get(queue) ?? 0;
-    while (picked.length < want && i < queue.length) {
+    while (picked.length < want && i < queue.length && ownChecks < MAX_OWN_CHECKS) {
       const batch: Cand[] = [];
       while (batch.length < Math.min(BATCH, want - picked.length) && i < queue.length) {
         const c = queue[i++];
         if (canTake(c)) { mark(c, 1); batch.push(c); }
       }
       if (!batch.length) break;
-      const got = await Promise.all(batch.map(store));
-      got.forEach((g, k) => { if (g) picked.push(g); else { mark(batch[k], -1); lost++; } });
+      ownChecks += batch.length;
+      const got = await Promise.all(batch.map(async (c) => { const s = await store(c); return { s, ok: s ? (opts.dry ? true : await visionOk(vctx, s.path, core, niche)) : false }; }));
+      for (let k = 0; k < got.length; k++) {
+        const g = got[k];
+        if (g.s && g.ok) { picked.push(g.s); continue; }
+        mark(batch[k], -1);
+        if (!g.s) { lost++; continue; }
+        ownRejected++;
+        if (!opts.dry) { await removePath(g.s.path).catch(() => {}); await removePath(g.s.thumbPath).catch(() => {}); }
+      }
     }
     cursor.set(queue, i);
   };
@@ -319,30 +359,7 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
     }
     for (const c of relCands) c.used = articlesOf.get(c.sha)?.size ?? 0;
     const relQ = relCands.sort(order);
-    const label = nicheLabel(niche);
-    const fits = async (s: Stored): Promise<boolean> => {
-      if (opts.dry) return true;
-      try {
-        const r = await aiChat({ userId: createdById, teamId: site.teamId, siteId: site.id }, {
-          slot: SLOTS.vision, model: REL_VISION_MODEL, json: true, temperature: 0, maxTokens: 200,
-          system: [
-            "You check whether ONE photo can illustrate a Pinterest article with the given topic. Be strict: a wrong photo is worse than no photo.",
-            "First describe what you actually see, then decide.",
-            "Reject (fit=no) when: the image is a collage, grid, before/after or several photos in one frame; it has big text, captions or app screenshots;",
-            "the main subject is not what the topic is about; ANY specific in the topic differs from the photo:",
-            "- hair: the overall color family and shade must match (brown ≠ copper/auburn/red/blonde; dark ≠ light; balayage/highlights must be visible if named), length, texture, cut or style;",
-            "- nails: shape, length, color and design must match;",
-            "- outfits: the named garment/shoe must be clearly visible and central, color must match if named;",
-            "- interiors: the room type must match, style/color must match if named.",
-            'Return JSON {"seen":"<=20 words: subject, color, length/shape/style","main":"base color of the main subject in 1-2 words, e.g. dark brown, copper, light blonde (for hair: the base/root color, not highlights)","collage":true|false,"fit":"yes"|"no"}.',
-          ].join("\n"),
-          user: [{ type: "text", text: `Topic: "${core}" (${label})` }, imagePart(await readFile(absPath(s.path)), "image/jpeg", "low")],
-        });
-        const j = r.json as { fit?: string; collage?: boolean; main?: string } | null;
-        // Основной цвет, названный моделью, сверяется с темой кодом: «copper» не пройдёт в «brown hair color».
-        return j?.fit === "yes" && j.collage !== true && !conflicts(String(j.main ?? "").toLowerCase(), core, niche);
-      } catch { return false; }
-    };
+    const fits = async (s: Stored): Promise<boolean> => (opts.dry ? true : visionOk(vctx, s.path, core, niche));
     let i = 0, checks = 0;
     while (picked.length < n && i < relQ.length && checks < MAX_REL_CHECKS && !(checks >= 24 && related === 0)) {
       const batch: Cand[] = [];
@@ -372,7 +389,7 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
     if (!opts.dry) await removePath(articleDir(articleId)).catch(() => {});
     return fail(`набралось ${picked.length} кадров из ${n} (минимум ${st.minPhotos}; не скачалось ${lost})`);
   }
-  const summary = { keyword, core, niche, modifier, site: site.name, photos: picked.length, fromReserve, fromPublished: picked.length - fromReserve, donors: usedDonors, lost, offTopic, related, relRejected };
+  const summary = { keyword, core, niche, modifier, site: site.name, photos: picked.length, fromReserve, fromPublished: picked.length - fromReserve, donors: usedDonors, lost, offTopic, related, relRejected, ownChecks, ownRejected };
   if (opts.dry) return { ok: true, articleId: null, ...summary };
 
   // ── Статья: снимок сценария, факты темы без вызова ИИ, старт с этапа «План по фото» ──
@@ -417,7 +434,7 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
         data: {
           id: articleId, teamId: site.teamId, siteId: site.id, runId: run.id, recipeId: shape.id, createdById, keyword, format: "REAL_PHOTO", photoCount: picked.length,
           photoReview: false, publishMode: "auto", recipe: snapshot as unknown as Prisma.InputJsonValue, status: "PENDING", stage: "plan", priority: opts.priority ?? 0,
-          cursor: { ...(review ? {} : { reviewApproved: true }), copy: { core, modifier, donors: [...new Set(picked.map((p) => p.c.donorId))], related, relRejected, relatedShas: picked.filter((p) => p.c.kind === "rel").map((p) => p.c.sha) } } as Prisma.InputJsonValue,
+          cursor: { ...(review ? {} : { reviewApproved: true }), copy: { core, modifier, donors: [...new Set(picked.map((p) => p.c.donorId))], related, relRejected, ownChecks, ownRejected, relatedShas: picked.filter((p) => p.c.kind === "rel").map((p) => p.c.sha) } } as Prisma.InputJsonValue,
           facts: facts as unknown as Prisma.InputJsonValue, note: "Article Copy: собрана из готовых фото",
         },
       }),
