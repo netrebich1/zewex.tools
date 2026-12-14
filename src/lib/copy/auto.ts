@@ -129,8 +129,10 @@ const MAX_REL_CHECKS = 60;
  * Не прошедший кадр заменяется следующим из очереди; на статью — не больше MAX_OWN_CHECKS проверок.
  */
 const MAX_OWN_CHECKS = 90;
-async function visionOk(ctx: { userId: string; teamId: string; siteId: string }, path: string, core: string, niche: string): Promise<boolean> {
-  try {
+async function visionOk(ctx: { userId: string; teamId: string; siteId: string }, path: string, core: string, niche: string, why?: Record<string, number>): Promise<boolean> {
+  const no = (k: string) => { if (why) why[k] = (why[k] ?? 0) + 1; return false; };
+  // Сбой запроса (лимит, таймаут) — одна повторная попытка: иначе хороший кадр терялся бы как отклонённый.
+  for (let attempt = 0; attempt < 2; attempt++) try {
     const r = await aiChat(ctx, {
       slot: SLOTS.vision, model: REL_VISION_MODEL, json: true, temperature: 0, maxTokens: 200,
       system: [
@@ -150,8 +152,13 @@ async function visionOk(ctx: { userId: string; teamId: string; siteId: string },
     });
     const j = r.json as { fit?: string; collage?: boolean; text?: boolean; main?: string } | null;
     // Основной цвет, названный моделью, сверяется с темой кодом: «copper» не пройдёт в «brown hair color».
-    return j?.fit === "yes" && j.collage !== true && j.text !== true && !conflicts(String(j.main ?? "").toLowerCase(), core, niche);
-  } catch { return false; }
+    if (j?.collage === true) return no("collage");
+    if (j?.text === true) return no("text");
+    if (j?.fit !== "yes") return no("fit");
+    if (conflicts(String(j.main ?? "").toLowerCase(), core, niche)) return no("conflict");
+    return true;
+  } catch { if (attempt) return no("error"); await new Promise((r) => setTimeout(r, 1500)); }
+  return no("error");
 }
 
 export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { niche: string; core: string; formulations: unknown }, opts: BuildOpts = {}): Promise<CopyPlanResult> {
@@ -297,6 +304,8 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
   const cursor = new Map<Cand[], number>();
   const vctx = { userId: createdById, teamId: site.teamId, siteId: site.id };
   let ownChecks = 0, ownRejected = 0;
+  /** Причины отказов проверки зрением: collage | text | fit | conflict | error. */
+  const why: Record<string, number> = {};
   const fill = async (queue: Cand[], want: number) => {
     let i = cursor.get(queue) ?? 0;
     while (picked.length < want && i < queue.length && ownChecks < MAX_OWN_CHECKS) {
@@ -307,7 +316,7 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
       }
       if (!batch.length) break;
       ownChecks += batch.length;
-      const got = await Promise.all(batch.map(async (c) => { const s = await store(c); return { s, ok: s ? (opts.dry ? true : await visionOk(vctx, s.path, core, niche)) : false }; }));
+      const got = await Promise.all(batch.map(async (c) => { const s = await store(c); return { s, ok: s ? (opts.dry ? true : await visionOk(vctx, s.path, core, niche, why)) : false }; }));
       for (let k = 0; k < got.length; k++) {
         const g = got[k];
         if (g.s && g.ok) { picked.push(g.s); continue; }
@@ -360,7 +369,7 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
     }
     for (const c of relCands) c.used = articlesOf.get(c.sha)?.size ?? 0;
     const relQ = relCands.sort(order);
-    const fits = async (s: Stored): Promise<boolean> => (opts.dry ? true : visionOk(vctx, s.path, core, niche));
+    const fits = async (s: Stored): Promise<boolean> => (opts.dry ? true : visionOk(vctx, s.path, core, niche, why));
     let i = 0, checks = 0;
     while (picked.length < n && i < relQ.length && checks < MAX_REL_CHECKS && !(checks >= 24 && related === 0)) {
       const batch: Cand[] = [];
@@ -435,7 +444,7 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
         data: {
           id: articleId, teamId: site.teamId, siteId: site.id, runId: run.id, recipeId: shape.id, createdById, keyword, format: "REAL_PHOTO", photoCount: picked.length,
           photoReview: false, publishMode: "auto", recipe: snapshot as unknown as Prisma.InputJsonValue, status: "PENDING", stage: "plan", priority: opts.priority ?? 0,
-          cursor: { ...(review ? {} : { reviewApproved: true }), copy: { core, modifier, donors: [...new Set(picked.map((p) => p.c.donorId))], related, relRejected, ownChecks, ownRejected, relatedShas: picked.filter((p) => p.c.kind === "rel").map((p) => p.c.sha) } } as Prisma.InputJsonValue,
+          cursor: { ...(review ? {} : { reviewApproved: true }), copy: { core, modifier, donors: [...new Set(picked.map((p) => p.c.donorId))], related, relRejected, ownChecks, ownRejected, why, relatedShas: picked.filter((p) => p.c.kind === "rel").map((p) => p.c.sha) } } as Prisma.InputJsonValue,
           facts: facts as unknown as Prisma.InputJsonValue, note: "Article Copy: собрана из готовых фото",
         },
       }),

@@ -6,9 +6,11 @@
 import { prisma } from "@/lib/db";
 import { copySettings } from "./build";
 import { buildCopyArticle, copySitesToday, siteNiches } from "./auto";
-import { SHARED_TEAM, VOL_CLASSES, VOL_LABEL, clusterWords, groupOf, isSeasonal, nicheLabel, topicSig } from "./keys";
+import { SHARED_TEAM, VOL_CLASSES, VOL_LABEL, clusterWords, groupOf, isSeasonal, isSkipped, nicheLabel, topicSig } from "./keys";
 
 const ITEMS_PER_TICK = 15;
+/** Сколько пунктов собирается одновременно: с проверкой каждого кадра зрением (14.12) сборка статьи идёт ~1–1,5 мин. */
+const BUILD_PARALLEL = 3;
 let running = false;
 
 export type QuotaClass = (typeof VOL_CLASSES)[number] | "any";
@@ -28,7 +30,7 @@ export async function availability(word = "", noSeason = true): Promise<Record<s
   });
   const out: Record<string, Record<string, number>> = {};
   for (const r of rows) {
-    if (!r.core.includes(" ") || (noSeason && isSeasonal(r.core))) continue;
+    if (!r.core.includes(" ") || isSkipped(r.core) || (noSeason && isSeasonal(r.core))) continue;
     const n = (out[r.niche] ??= { hi: 0, mid: 0, low: 0, any: 0 });
     n.any++;
     if (r.volClass && r.volClass in n) n[r.volClass]++;
@@ -87,7 +89,7 @@ export async function planBatch(input: BatchInput): Promise<{ id: string; planne
       for (const c of cores) {
         if (got >= want) break;
         // Тема в партии один раз — по смыслу и во всех нишах (bantu knots бывает и в «Волосах», и в «Образах»).
-        if (c.niche !== niche || !c.core.includes(" ") || (input.noSeason && isSeasonal(c.core)) || usedCores.has(topicSig(c.core))) continue;
+        if (c.niche !== niche || !c.core.includes(" ") || isSkipped(c.core) || (input.noSeason && isSeasonal(c.core)) || usedCores.has(topicSig(c.core))) continue;
         if (cls !== "any" && c.volClass !== cls) continue;
         if (!diverse(c.core)) continue;
         // Сайт с наименьшим числом статей в партии, которому тема подходит, — раскладка получается ровной.
@@ -141,7 +143,7 @@ async function pickReplacement(b: { id: string; noSeason: boolean }, it: { siteI
     select: { niche: true, core: true, volClass: true, volume: true, siteIds: true },
   });
   // Только ядра с известной частотностью: без неё в замену шли обрывки вроде «looks nail», «hand nails» (30.11).
-  const ok = cores.filter((c) => c.volClass && c.volClass in VOL_RANK && !(b.noSeason && isSeasonal(c.core)) && !((c.siteIds as string[] | null) ?? []).includes(it.siteId) && !taken.has(topicSig(c.core)));
+  const ok = cores.filter((c) => c.volClass && c.volClass in VOL_RANK && !isSkipped(c.core) && !(b.noSeason && isSeasonal(c.core)) && !((c.siteIds as string[] | null) ?? []).includes(it.siteId) && !taken.has(topicSig(c.core)));
   // Того же класса, иначе ближайший по частотности (ВЧ → СЧ → НЧ), с большим резервом кадров.
   const want = VOL_RANK[it.volClass ?? "mid"] ?? 1;
   return ok.find((c) => c.volClass === it.volClass) ?? [...ok].sort((a, b) => Math.abs(VOL_RANK[a.volClass!] - want) - Math.abs(VOL_RANK[b.volClass!] - want))[0] ?? null;
@@ -169,9 +171,8 @@ export async function copyBatchTick(): Promise<{ built: number; failed: number }
     for (const q of queues) if (q.b.priority > 0) for (const it of q.items) order.push({ b: q.b, it });
     for (let k = 0; k < per; k++) for (const q of queues) if (q.b.priority <= 0 && q.items[k]) order.push({ b: q.b, it: q.items[k] });
     const stopped = new Set<string>();
-    for (const { b, it } of order) {
-      if (built + failed >= ITEMS_PER_TICK) break;
-      if (stopped.has(b.id)) continue;
+    const one = async ({ b, it }: (typeof order)[number]) => {
+      if (stopped.has(b.id)) return;
       {
         const site = await prisma.artSite.findUnique({ where: { id: it.siteId }, select: { id: true, teamId: true, name: true, nicheCode: true } });
         const row = site && (await prisma.copyCore.findFirst({ where: { teamId: st.sharedBank ? SHARED_TEAM : site.teamId, niche: it.niche, core: it.core }, select: { niche: true, core: true, formulations: true } }));
@@ -202,7 +203,9 @@ export async function copyBatchTick(): Promise<{ built: number; failed: number }
         const fresh = await prisma.copyBatch.findUnique({ where: { id: b.id }, select: { status: true } });
         if (fresh?.status !== "running") stopped.add(b.id);
       }
-    }
+    };
+    // Порядок — по кругу между партиями, так что соседние пункты обычно из разных партий (разные сайты).
+    for (let k = 0; k < order.length && built + failed < ITEMS_PER_TICK; k += BUILD_PARALLEL) await Promise.all(order.slice(k, k + BUILD_PARALLEL).map(one));
     return { built, failed };
   } finally {
     running = false;

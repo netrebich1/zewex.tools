@@ -67,6 +67,25 @@ export const fmtVolume = (v: number | null | undefined) => (v == null ? "—" : 
 const SEASONAL = /\b(christmas|xmas|holiday|halloween|thanksgiving|easter|valentine|valentines|new year|nye|winter|summer|spring|fall|autumn|july 4th|4th of july|fourth of july|st patrick|back to school|prom|graduation|festival|coachella|snow)\b/i;
 export const isSeasonal = (core: string) => SEASONAL.test(core);
 
+/**
+ * Темы, которые не пишем (владелец 14.12.2026): обрывки ключей, инфо-запросы, знаменитости, причёски в нише образов,
+ * сезонное мимо фильтра, неудачные формулировки. Не попадают ни в партии, ни в замены несобравшихся тем.
+ */
+const SKIP_CORES = new Set([
+  "bunk bed", "bob the builder", "length hair", "lengths bob", "dye hair", "hand nails", "looks nail", "up dress",
+  "under outfits", "styling dress", "photo outfit", "monday outfit", "dresses simple", "nails easy", "transition nail", "bride nail",
+  "mujer outfits", "dresses hairstyles", "outfit hair", "wig hair", "brush hair", "back haircuts", "length locs", "length braids",
+  "down locs", "korea nail", "queen dress", "house outfit", "dress as your type", "necklines dress", "dresses to wear", "diy dress",
+  "hair growth tips", "hair care routine", "curly hair products", "curly hair routine", "hair color chart", "hair types chart", "haircuts tutorial", "how to style curtain bangs",
+  "color analysis", "types of dresses", "jewelry trends", "hair pictures", "hailey bieber nails", "jennifer aniston hair", "kendall jenner outfits", "zara larsson outfits",
+  "karol g outfits", "euphoria outfits", "celebrities dresses", "dress like a celebrity", "red carpet dresses", "red carpet outfits", "movies dresses", "iconic dresses",
+  "quick weave", "quick weave styles", "side part", "money piece", "beach waves", "hollywood waves", "hime cut", "top knot",
+  "wash and go", "90s blowout", "new years nails", "new years eve outfit", "festive outfit", "festive nails", "sweater nails", "skull nails",
+  "web nails", "web nail designs", "negros outfits", "lesbian haircuts", "white girl hairstyles", "braided hairstyles white girl", "curly hair costumes", "curly hair outfits",
+  "strapless dresses hairstyles",
+]);
+export const isSkipped = (core: string) => SKIP_CORES.has(core.trim().toLowerCase());
+
 export type KeyParts = { core: string; modifier: string };
 
 export function splitKeyword(keyword: string): KeyParts {
