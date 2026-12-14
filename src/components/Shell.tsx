@@ -31,29 +31,40 @@ const SHORT: Record<string, string> = { pins: "Пины", articles: "Стать�
 /** Раздел Pinterest в меню идёт по ходу работы: сайт, статьи, пины, заливка. */
 const PIN_ORDER = ["projects", "articles", "copy", "blog", "pins", "uploader", "pin-analytics", "keywords"];
 
+/** Иконка инструмента в меню: по одной на инструмент, чтобы пункт узнавался без чтения. */
+const TOOL_ICON: Record<string, IconName> = {
+  projects: "folder", articles: "doc", copy: "copy", blog: "book", pins: "pin", uploader: "upload", "pin-analytics": "chart", keywords: "search",
+  domains: "globe", deepl: "lang", news: "news", social: "share", competitors: "target", finance: "wallet", tasks: "checklist", analytics: "trend", stylist: "hanger",
+};
+
 /** Постоянное меню слева (и оно же в выдвижной панели на телефоне): из любого инструмента в соседний за один клик. */
 function SideNav({ nav, items, pathname }: { nav: NavSection[]; items: NavItem[]; pathname: string }) {
-  const link = (href: string, label: string, exact = false) => {
+  const link = (href: string, label: string, icon: IconName, exact = false) => {
     const active = exact ? pathname === href : pathname === href || pathname.startsWith(href + "/");
-    return <Link key={href} href={href} className={`side-link ${active ? "active" : ""}`} aria-current={active ? "page" : undefined}>{label}</Link>;
+    const I = Icon[icon];
+    return (
+      <Link key={href} href={href} className={`side-link ${active ? "active" : ""}`} aria-current={active ? "page" : undefined}>
+        <I width={17} height={17} className="side-ico" aria-hidden="true" /><span className="truncate">{label}</span>
+      </Link>
+    );
   };
   const manage = items.filter((n) => n.href !== "/account");
   return (
-    <nav aria-label="Разделы" className="flex flex-col gap-0.5 p-3">
-      {link("/", "Все инструменты", true)}
+    <nav aria-label="Разделы" className="flex flex-col px-2.5 py-3">
+      {link("/", "Все инструменты", "grid", true)}
       {nav.filter((s) => s.items.length > 0).map((s) => {
         const list = s.slug === "pinterest" ? [...s.items].sort((a, b) => (PIN_ORDER.indexOf(a.slug) + 100) % 100 - (PIN_ORDER.indexOf(b.slug) + 100) % 100) : s.items;
         return (
-          <div key={s.slug} className="mt-3 flex flex-col gap-0.5">
+          <div key={s.slug} className="side-group">
             <div className="side-title">{s.name}</div>
-            {list.map((i) => link(i.url, SHORT[i.slug] ?? i.name))}
+            {list.map((i) => link(i.url, SHORT[i.slug] ?? i.name, TOOL_ICON[i.slug] ?? "grid"))}
           </div>
         );
       })}
       {manage.length > 0 && (
-        <div className="mt-3 flex flex-col gap-0.5">
+        <div className="side-group">
           <div className="side-title">Управление</div>
-          {manage.map((n) => link(n.href, n.label))}
+          {manage.map((n) => link(n.href, n.label, n.icon))}
         </div>
       )}
     </nav>
@@ -120,7 +131,7 @@ export function Shell({ user, nav, children }: { user: ShellUser; nav: NavSectio
           </div>
           <div className="relative flex shrink-0 items-center gap-2" ref={ref}>
             {/* Имя в шапке не помещается рядом с сервером, балансами и переключателем — оно в меню и в подсказке. */}
-            <button type="button" onClick={() => setOpen((v) => !v)} className="flex items-center gap-2 h-9 rounded-full border border-line bg-surface pl-1 pr-2.5 hover:border-line-2 transition" aria-haspopup="menu" aria-expanded={open} title={user.name} aria-label={`Меню: ${user.name}`}>
+            <button type="button" onClick={() => setOpen((v) => !v)} className="flex items-center gap-2 h-9 rounded-md border border-line bg-surface pl-1 pr-2.5 hover:border-line-2 transition" aria-haspopup="menu" aria-expanded={open} title={user.name} aria-label={`Меню: ${user.name}`}>
               <span className="view-avatar inline-flex h-7 w-7 items-center justify-center rounded-full bg-ink text-bg text-[12px] font-bold">{initials(user.name)}</span>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`text-muted transition ${open ? "rotate-180" : ""}`}><path d="m6 9 6 6 6-6" /></svg>
             </button>
@@ -159,7 +170,7 @@ export function Shell({ user, nav, children }: { user: ShellUser; nav: NavSectio
         </div>
       </header>
       <div className="flex flex-1 min-w-0">
-        <aside className="hidden lg:block w-56 shrink-0 self-start sticky top-14 h-[calc(100dvh-3.5rem)] overflow-y-auto border-r border-line bg-surface">
+        <aside className="side hidden lg:block w-60 shrink-0 self-start sticky top-14 h-[calc(100dvh-3.5rem)] overflow-y-auto border-r border-line bg-side">
           <SideNav nav={nav} items={items} pathname={pathname} />
         </aside>
         <main className="flex-1 min-w-0">
@@ -169,7 +180,7 @@ export function Shell({ user, nav, children }: { user: ShellUser; nav: NavSectio
       {navOpen && (
         <div className="lg:hidden fixed inset-0 z-50">
           <button type="button" className="absolute inset-0 bg-black/40" aria-label="Закрыть меню" onClick={() => setNavOpen(false)} />
-          <div className="absolute left-0 top-0 h-full w-64 max-w-[85vw] overflow-y-auto border-r border-line bg-surface pt-[env(safe-area-inset-top)]">
+          <div className="absolute left-0 top-0 h-full w-64 max-w-[85vw] overflow-y-auto border-r border-line bg-side pt-[env(safe-area-inset-top)] side">
             <SideNav nav={nav} items={items} pathname={pathname} />
           </div>
         </div>

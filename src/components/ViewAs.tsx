@@ -20,7 +20,7 @@ export function ViewModeSwitch({ memberView }: { memberView: boolean }) {
         onClick={() => set(on)}
         aria-pressed={active}
         title={hint}
-        className={`h-7 rounded-full px-3 text-[12.5px] font-semibold transition ${active ? (on ? "text-white" : "bg-ink text-bg") : "text-muted hover:text-ink"}`}
+        className={`h-7 rounded-md px-3 text-[12.5px] font-semibold transition ${active ? (on ? "text-white" : "bg-ink text-bg") : "text-muted hover:text-ink"}`}
         style={active && on ? { background: "var(--view-member)" } : undefined}
       >
         {label}
@@ -28,7 +28,7 @@ export function ViewModeSwitch({ memberView }: { memberView: boolean }) {
     );
   };
   return (
-    <div className={`hidden sm:inline-flex items-center gap-0.5 rounded-full border border-line bg-surface p-0.5 ${pending ? "opacity-60" : ""}`} role="group" aria-label="Режим интерфейса">
+    <div className={`hidden sm:inline-flex items-center gap-0.5 rounded-md border border-line bg-surface p-0.5 ${pending ? "opacity-60" : ""}`} role="group" aria-label="Режим интерфейса">
       {btn(false, "Админ", "Полный доступ: все сайты, прогоны, ключи и настройки")}
       {btn(true, "Сотрудник", "Как обычный сотрудник: только ваши команды, сайты и инструменты")}
     </div>
@@ -119,7 +119,7 @@ export function ImpersonationBar({ name, email, by }: { name: string; email: str
         <span className="font-semibold">Вы в кабинете: {name}</span>
         <span className="opacity-80 hidden md:inline">{email} · всё, что вы делаете, делается от имени этого сотрудника</span>
         <form action={stopImpersonation} className="ml-auto">
-          <button className="inline-flex h-8 items-center rounded-full bg-white/95 px-3.5 text-[12.5px] font-semibold hover:bg-white" style={{ color: "var(--view-as)" }} title={`Вернуться в кабинет ${by}`}>
+          <button className="inline-flex h-8 items-center rounded-md bg-white/95 px-3.5 text-[12.5px] font-semibold hover:bg-white" style={{ color: "var(--view-as)" }} title={`Вернуться в кабинет ${by}`}>
             Вернуться в свой кабинет
           </button>
         </form>
@@ -145,13 +145,13 @@ export function TeamSwitch({ teams, activeTeamId }: { teams: TeamOption[]; activ
     const active = id === activeTeamId;
     return (
       <button key={id ?? "all"} type="button" onClick={() => set(id)} aria-pressed={active} title={hint}
-        className={`h-7 rounded-full px-3 text-[12.5px] font-semibold transition max-w-[160px] truncate ${active ? "bg-ink text-bg" : "text-muted hover:text-ink"}`}>
+        className={`h-7 rounded-md px-3 text-[12.5px] font-semibold transition max-w-[160px] truncate ${active ? "bg-ink text-bg" : "text-muted hover:text-ink"}`}>
         {label}
       </button>
     );
   };
   return (
-    <div className={`hidden md:inline-flex items-center gap-0.5 rounded-full border border-line bg-surface p-0.5 ${pending ? "opacity-60" : ""}`} role="group" aria-label="Активная команда">
+    <div className={`hidden md:inline-flex items-center gap-0.5 rounded-md border border-line bg-surface p-0.5 ${pending ? "opacity-60" : ""}`} role="group" aria-label="Активная команда">
       {btn(null, "Все", "Все ваши команды сразу")}
       {teams.map((t) => btn(t.id, t.name, `Только команда «${t.name}»: её сайты, ключи, расход и прогоны`))}
     </div>

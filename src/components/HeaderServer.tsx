@@ -15,8 +15,8 @@ function diskTone(freePct: number) {
   return "text-ok";
 }
 const bar = (pct: number, cls: string) => (
-  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-ink/5">
-    <div className={`h-full rounded-full ${cls.replace("text-", "bg-")}`} style={{ width: `${Math.max(2, Math.min(100, pct))}%` }} />
+  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-md bg-ink/5">
+    <div className={`h-full rounded-md ${cls.replace("text-", "bg-")}`} style={{ width: `${Math.max(2, Math.min(100, pct))}%` }} />
   </div>
 );
 
@@ -77,7 +77,7 @@ export function HeaderServer() {
       <button
         type="button"
         onClick={() => setOpen((x) => !x)}
-        className="flex shrink-0 items-center gap-2 h-9 whitespace-nowrap rounded-full border border-line bg-surface px-3 hover:border-line-2 transition text-[13px]"
+        className="flex shrink-0 items-center gap-2 h-9 whitespace-nowrap rounded-md border border-line bg-surface px-3 hover:border-line-2 transition text-[13px]"
         aria-haspopup="dialog"
         aria-expanded={open}
         title="Состояние сервера"

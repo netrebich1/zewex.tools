@@ -38,7 +38,7 @@ export function ThemeSwitch({ className = "" }: { className?: string }) {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-line bg-surface text-ink-2 hover:text-ink hover:border-line-2 transition"
+        className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-line bg-surface text-ink-2 hover:text-ink hover:border-line-2 transition"
         aria-label={`Тема: ${THEME_LABELS[theme]}`}
         title={`Тема: ${THEME_LABELS[theme]}`}
         aria-haspopup="menu"

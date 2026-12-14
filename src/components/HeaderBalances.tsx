@@ -76,7 +76,7 @@ export function HeaderBalances({ mine = false, teamName = null }: { mine?: boole
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex max-w-full min-w-0 items-center gap-2 h-9 overflow-hidden rounded-full border border-line bg-surface px-3 hover:border-line-2 transition text-[13px]"
+        className="flex max-w-full min-w-0 items-center gap-2 h-9 overflow-hidden rounded-md border border-line bg-surface px-3 hover:border-line-2 transition text-[13px]"
         aria-haspopup="dialog"
         aria-expanded={open}
         title={title}
