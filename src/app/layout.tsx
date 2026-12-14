@@ -1,12 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Golos_Text } from "next/font/google";
 import { cookies } from "next/headers";
 import Script from "next/script";
 import { THEME_BOOT_SCRIPT, THEME_COOKIE, isTheme } from "@/lib/theme";
 import "./globals.css";
 
 // Self-hosted at build time: no runtime request to a third-party font CDN.
-const inter = Inter({ subsets: ["latin", "cyrillic"], variable: "--font-inter", display: "swap" });
+const golos = Golos_Text({ subsets: ["latin", "cyrillic"], variable: "--font-golos", display: "swap" });
 
 export const metadata: Metadata = {
   title: { default: "Zewex Tools", template: "%s · Zewex Tools" },
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   themeColor: [
     { media: "(prefers-color-scheme: dark)", color: "#0f1115" },
-    { media: "(prefers-color-scheme: light)", color: "#f5f6f8" },
+    { media: "(prefers-color-scheme: light)", color: "#fbfbfa" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -28,7 +28,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const saved = (await cookies()).get(THEME_COOKIE)?.value;
   const theme = isTheme(saved) ? saved : undefined;
   return (
-    <html lang="ru" className={inter.variable} data-theme={theme} suppressHydrationWarning>
+    <html lang="ru" className={golos.variable} data-theme={theme} suppressHydrationWarning>
       <head>
         <Script id="zx-theme-boot" strategy="beforeInteractive">{THEME_BOOT_SCRIPT}</Script>
       </head>

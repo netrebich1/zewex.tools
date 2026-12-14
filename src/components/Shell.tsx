@@ -24,6 +24,42 @@ const MENU: NavItem[] = [
   { href: "/account", label: "Аккаунт", icon: "user" },
 ];
 
+export type NavSection = { slug: string; name: string; items: { slug: string; name: string; url: string }[] };
+
+/** Названия в боковом меню: так инструменты называют в работе (в базе они длиннее и частью по-английски). */
+const SHORT: Record<string, string> = { pins: "Пины", articles: "Статьи", blog: "Блог", copy: "Мешап", uploader: "Заливка", projects: "Проекты", "pin-analytics": "Аналитика пинов", news: "Новости" };
+/** Раздел Pinterest в меню идёт по ходу работы: сайт, статьи, пины, заливка. */
+const PIN_ORDER = ["projects", "articles", "copy", "blog", "pins", "uploader", "pin-analytics", "keywords"];
+
+/** Постоянное меню слева (и оно же в выдвижной панели на телефоне): из любого инструмента в соседний за один клик. */
+function SideNav({ nav, items, pathname }: { nav: NavSection[]; items: NavItem[]; pathname: string }) {
+  const link = (href: string, label: string, exact = false) => {
+    const active = exact ? pathname === href : pathname === href || pathname.startsWith(href + "/");
+    return <Link key={href} href={href} className={`side-link ${active ? "active" : ""}`} aria-current={active ? "page" : undefined}>{label}</Link>;
+  };
+  const manage = items.filter((n) => n.href !== "/account");
+  return (
+    <nav aria-label="Разделы" className="flex flex-col gap-0.5 p-3">
+      {link("/", "Все инструменты", true)}
+      {nav.filter((s) => s.items.length > 0).map((s) => {
+        const list = s.slug === "pinterest" ? [...s.items].sort((a, b) => (PIN_ORDER.indexOf(a.slug) + 100) % 100 - (PIN_ORDER.indexOf(b.slug) + 100) % 100) : s.items;
+        return (
+          <div key={s.slug} className="mt-3 flex flex-col gap-0.5">
+            <div className="side-title">{s.name}</div>
+            {list.map((i) => link(i.url, SHORT[i.slug] ?? i.name))}
+          </div>
+        );
+      })}
+      {manage.length > 0 && (
+        <div className="mt-3 flex flex-col gap-0.5">
+          <div className="side-title">Управление</div>
+          {manage.map((n) => link(n.href, n.label))}
+        </div>
+      )}
+    </nav>
+  );
+}
+
 function initials(name: string) {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? "").join("") || "•";
 }
@@ -41,14 +77,14 @@ type ShellUser = Actor & {
   activeTeamId: string | null;
 };
 
-export function Shell({ user, children }: { user: ShellUser; children: ReactNode }) {
+export function Shell({ user, nav, children }: { user: ShellUser; nav: NavSection[]; children: ReactNode }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const items = MENU.filter((n) => !n.show || n.show(user));
   // Админу переключатель не нужен: он видит всё независимо от команд. В режиме сотрудника — нужен.
   const teamSwitch = user.role !== "ADMIN" && user.teams.length > 1;
-  const isTools = pathname === "/" || pathname.startsWith("/projects") || pathname.startsWith("/pinterest") || pathname.startsWith("/gambling") || pathname.startsWith("/finance") || pathname.startsWith("/tasks") || pathname.startsWith("/discovery") || pathname.startsWith("/analytics");
 
   useEffect(() => {
     if (!open) return;
@@ -58,7 +94,7 @@ export function Shell({ user, children }: { user: ShellUser; children: ReactNode
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
   }, [open]);
-  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => { setOpen(false); setNavOpen(false); }, [pathname]);
 
   // Цвет шапки показывает режим: синий — вы смотрите как сотрудник, фиолетовый — вы в чужом кабинете.
   const view = user.impersonator ? "view-as" : user.memberView ? "view-member" : "";
@@ -67,12 +103,9 @@ export function Shell({ user, children }: { user: ShellUser; children: ReactNode
     <div className={`min-h-dvh flex flex-col ${view}`}>
       {user.impersonator && <ImpersonationBar name={user.name} email={user.email} by={user.impersonator.name} />}
       <header className="view-header sticky top-0 z-40 border-b border-line bg-surface/85 backdrop-blur-md">
-        <div className="mx-auto max-w-7xl h-14 flex items-center gap-2 sm:gap-3 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6">
+        <div className="h-14 flex items-center gap-2 sm:gap-3 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:px-6">
+          <button type="button" onClick={() => setNavOpen(true)} className="lg:hidden inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line bg-surface" aria-label="Открыть меню разделов" aria-expanded={navOpen}><Icon.menu width={18} height={18} /></button>
           <Link href="/" className="shrink-0" aria-label="Zewex Tools"><LogoFull className="h-6 w-auto hidden sm:block" /><LogoMark className="h-6 w-auto sm:hidden" /></Link>
-          {/* На телефоне вкладку не показываем: логотип и так ведёт к инструментам, а места в шапке нет. */}
-          <nav className="hidden sm:flex items-center gap-1 ml-2">
-            <Link href="/" className={`tab ${isTools ? "active" : ""}`} title="Инструменты" aria-label="Инструменты"><Icon.grid width={15} height={15} /> <span className="hidden xl:inline">Инструменты</span></Link>
-          </nav>
           {/*
             Правая группа может сжиматься, но уступают место только балансы (min-w-0 у их плашки: обрезаются целыми суммами),
             остальные плашки не меньше своего содержимого. Раньше при нехватке места группа наезжала на аватар (2026-10-24).
@@ -125,9 +158,22 @@ export function Shell({ user, children }: { user: ShellUser; children: ReactNode
           </div>
         </div>
       </header>
-      <main className="flex-1 min-w-0">
-        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">{children}</div>
-      </main>
+      <div className="flex flex-1 min-w-0">
+        <aside className="hidden lg:block w-56 shrink-0 self-start sticky top-14 h-[calc(100dvh-3.5rem)] overflow-y-auto border-r border-line bg-surface">
+          <SideNav nav={nav} items={items} pathname={pathname} />
+        </aside>
+        <main className="flex-1 min-w-0">
+          <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">{children}</div>
+        </main>
+      </div>
+      {navOpen && (
+        <div className="lg:hidden fixed inset-0 z-50">
+          <button type="button" className="absolute inset-0 bg-black/40" aria-label="Закрыть меню" onClick={() => setNavOpen(false)} />
+          <div className="absolute left-0 top-0 h-full w-64 max-w-[85vw] overflow-y-auto border-r border-line bg-surface pt-[env(safe-area-inset-top)]">
+            <SideNav nav={nav} items={items} pathname={pathname} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
