@@ -53,6 +53,9 @@ export async function createRun(me: CurrentUser, input: CreateRunInput): Promise
       skipped.push({ siteName: s.name, reason });
       tasks.push({ pinSiteId: s.id, profileId: acc?.profileId ?? "", day: input.day, phase: "upload", steps: [{ kind: "upload_csv" }], status: "SKIPPED", order: order++, error: reason.slice(0, 255), errorKind, finishedAt: now });
     };
+    // Сначала файл: сайт без пинов на день — не ошибка (15.12.2026: два сайта без пинов висели как «не залито с ошибкой»).
+    const preview = await previewDay(s.id, s.name, input.day, now);
+    if (!preview) { skip(ERROR_LABELS.no_file, "no_file"); continue; }
     if (!acc?.profileId) { skip("профиль Dolphin не сопоставлен", "profile_not_found"); continue; }
     if (agentTeam && profileTeam.get(acc.profileId) !== agentTeam) { skip("профиль из Dolphin другой команды — запускайте агентом этой команды", "profile_not_found"); continue; }
     if (acc.status === "needs_login") { skip(ERROR_LABELS.not_logged_in, "not_logged_in"); continue; }
@@ -61,9 +64,7 @@ export async function createRun(me: CurrentUser, input: CreateRunInput): Promise
     if (!input.force && uploaded.has(s.id)) { skip("уже отмечено залитым за этот день"); continue; }
     const open = await prisma.uplTask.findFirst({ where: { pinSiteId: s.id, day: input.day, phase: "upload", status: { in: ["QUEUED", "LEASED"] } }, select: { id: true } });
     if (open) { skip("уже в очереди другого запуска"); continue; }
-    const preview = await previewDay(s.id, s.name, input.day, now);
-    if (preview && !preview.count) { skip("все пины дня уже залиты — дубли не заливаем", "no_file"); continue; }
-    if (!preview) { skip(ERROR_LABELS.no_file, "no_file"); continue; }
+    if (!preview.count) { skip("все пины дня уже залиты — дубли не заливаем", "no_file"); continue; }
     tasks.push({ pinSiteId: s.id, profileId: acc.profileId, day: input.day, phase: "upload", steps: [{ kind: "upload_csv" }], status: "QUEUED", order: order++, fileName: preview.fileName, rows: preview.count });
   }
   const queued = tasks.filter((t) => t.status === "QUEUED").length;

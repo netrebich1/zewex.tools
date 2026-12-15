@@ -62,7 +62,7 @@ const ORDER: string[] = ["proxy_failed", "not_logged_in", "profile_not_found", "
 
 export function dayDigest(rows: TodayRow[]): DayDigest {
   // После заливки пины помечены «залитыми», и файл дня становится пустым (count 0) — такие сайты тоже считаем.
-  const withFile = rows.filter((r) => (r.file && r.file.count > 0) || r.uploaded || (r.lastTask && r.lastTask.errorKind !== "no_file"));
+  const withFile = rows.filter((r) => (r.file && r.file.count > 0) || r.uploaded || (r.lastTask && r.lastTask.errorKind !== "no_file" && !(r.lastTask.status === "SKIPPED" && !r.file)));
   const failed = new Map<string, string[]>();
   let uploaded = 0, queued = 0, notStarted = 0;
   const checking: string[] = [], missing: string[] = [];

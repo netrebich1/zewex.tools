@@ -11,7 +11,7 @@ import { todayKey } from "@/lib/pins/schedule/math";
 /** count 0 при dupes — на день есть пины, но все они дубли (уже залиты): файла нет, заливать нечего. */
 export type DayPreview = { fileName: string; count: number; issues: number; dupes: DupeReport };
 
-const hasDupes = (d: DupeReport) => d.uploaded > 0 || d.sameImage > 0;
+const hasDupes = (d: DupeReport) => d.uploaded > 0 || d.sameImage > 0 || (d.own ?? 0) > 0;
 
 /** Сколько пинов попадёт в файл сайта на день и как он будет называться (без записи в базу). */
 export async function previewDay(siteId: string, siteName: string, day: string, now = new Date()): Promise<DayPreview | null> {

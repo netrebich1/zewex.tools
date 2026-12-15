@@ -40,7 +40,8 @@ export async function dayItems(siteId: string, day: string): Promise<ExportItem[
 }
 
 /** Сколько пинов дня убрано как дубли: уже залиты (их дата могла сдвинуться) или с картинкой, уже залитой на этот аккаунт. */
-export type DupeReport = { uploaded: number; sameImage: number };
+/** own — пины дня, залитые заливкой этого же дня (обычный итог дня, не дубли; в `uploaded` не входят). */
+export type DupeReport = { uploaded: number; sameImage: number; own?: number };
 
 /** Пины дня без дублей + отчёт, сколько и каких дублей убрано. */
 export async function dayItemsChecked(siteId: string, day: string): Promise<{ items: ExportItem[]; dupes: DupeReport }> {
@@ -52,10 +53,23 @@ export async function dayItemsChecked(siteId: string, day: string): Promise<{ it
       orderBy: { scheduledAt: "asc" },
       include: { page: { select: { keyword: true } } },
     }),
-    prisma.pinRunItem.count({ where: { siteId, scheduledAt: { gte: from, lt: to }, status: "READY", moderation: "APPROVED", uploadedAt: { not: null } } }),
+    prisma.pinRunItem.findMany({ where: { siteId, scheduledAt: { gte: from, lt: to }, status: "READY", moderation: "APPROVED", uploadedAt: { not: null } }, select: { id: true, uploadedAt: true } }),
   ]);
   const kept = await dropSameImage(siteId, rows);
-  return { items: kept.rows.map(toExportItem), dupes: { uploaded, sameImage: kept.dropped } };
+  // 15.12.2026: пины, залитые заливкой этого же дня, — не дубли (раньше после каждой заливки экран показывал «дублей 100»).
+  // Свои = из списка успешного задания заливки за этот день или помеченные вместе с отметкой дня (ручная отметка «залито»).
+  let own = 0;
+  if (uploaded.length) {
+    const [tasks, mark] = await Promise.all([
+      prisma.uplTask.findMany({ where: { pinSiteId: siteId, day, phase: "upload", status: "DONE" }, select: { pinIds: true } }),
+      prisma.prjUpload.findUnique({ where: { pinSiteId_day: { pinSiteId: siteId, day } }, select: { uploadedAt: true } }),
+    ]);
+    const ids = new Set<string>();
+    for (const t of tasks) if (Array.isArray(t.pinIds)) for (const x of t.pinIds) if (typeof x === "string") ids.add(x);
+    const at = mark?.uploadedAt.getTime();
+    own = uploaded.filter((p) => ids.has(p.id) || (at != null && p.uploadedAt != null && Math.abs(p.uploadedAt.getTime() - at) < 10 * 60_000)).length;
+  }
+  return { items: kept.rows.map(toExportItem), dupes: { uploaded: uploaded.length - own, sameImage: kept.dropped, own } };
 }
 
 /** Убирает пины, чья картинка уже залита на этот сайт (другой строкой) или повторяется в самом наборе. */
