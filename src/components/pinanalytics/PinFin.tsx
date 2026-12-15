@@ -110,6 +110,16 @@ export function PinFin({ data }: { data: Data }) {
   const ours = clusters.filter((c) => !["rest", "?", ""].includes(c.key));
   const clMax = Math.max(1, ...ours.map((c) => Math.max(c.rev, c.cost)));
 
+  // ── темы статей: факт из отчёта страниц (доход на 1000 просмотров) ──
+  const niches = useMemo(() => {
+    const rows = inPeriod(inTeam(data.niches ?? []));
+    const by = new Map<string, { niche: string; usd: number; pv: number; pages: number; sites: Set<string> }>();
+    for (const r of rows) { const x = by.get(r.niche) ?? by.set(r.niche, { niche: r.niche, usd: 0, pv: 0, pages: 0, sites: new Set() }).get(r.niche)!; x.usd += r.usd; x.pv += r.pv; x.pages += r.pages; x.sites.add(r.site); }
+    return [...by.values()].map((x) => ({ ...x, sites: x.sites.size, rpm: x.pv > 0 ? (x.usd / x.pv) * 1000 : 0 })).filter((x) => x.pv >= 100).sort((a, b) => b.rpm - a.rpm);
+  }, [data.niches, team, period]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rpmMax = Math.max(1, ...niches.map((n) => n.rpm));
+  const rpmAll = sum(niches, (n) => n.pv) > 0 ? (sum(niches, (n) => n.usd) / sum(niches, (n) => n.pv)) * 1000 : 0;
+
   // ── сайты ──
   const sites = useMemo(() => {
     const by = new Map<string, { site: string; team: string; rev: number; n: Record<string, number>; cost: number; g: Record<string, number> }>();
@@ -247,6 +257,30 @@ export function PinFin({ data }: { data: Data }) {
         </div>
         <div className="mt-1 text-[13px] text-muted">«Старые статьи» — страницы, написанные не порталом, на которые мы запускали пины (расход — только пины). «Прочие страницы» — всё остальное на сайтах: главная, рубрики, старые материалы без наших пинов. «Вне кластеров» — статьи из мелких прогонов и тестов. Мелкие страницы (меньше 10 визитов в неделю) в прошлых неделях разнесены по группам по сегодняшним пропорциям — это оценка. «По факту» — часть дохода, взятая из отчёта страниц Mediavine (точный доход каждой страницы), а не из расчёта.</div>
       </section>
+
+      {niches.length > 0 && (
+        <section>
+          <div className="mb-1 text-[17px] font-semibold">Темы статей: доход на 1000 просмотров (факт) · {periodName}</div>
+          <div className="mb-2 text-[13.5px] text-muted">Точные цифры из отчёта страниц Mediavine: сколько просмотров и дохода у страниц каждой темы. Показывает, какие темы приносят больше денег на единицу трафика, а не просто больше трафика. Только сайты Mediavine; средний RPM по всем темам — ${rpmAll.toFixed(2)}.</div>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Тема</th><th className="text-right">Сайтов</th><th className="text-right">Просмотры</th><th className="text-right">Доход</th><th className="text-right">RPM (на 1000 просмотров)</th><th className="w-[200px]" /><th className="text-right">К среднему</th></tr></thead>
+              <tbody>{niches.map((n) => (
+                <tr key={n.niche}>
+                  <td className="font-semibold">{n.niche}</td>
+                  <td className="text-right tabular-nums">{n.sites}</td>
+                  <td className="text-right tabular-nums">{nf(n.pv)}</td>
+                  <td className="text-right tabular-nums">{usd(n.usd)}</td>
+                  <td className="text-right font-semibold tabular-nums">${n.rpm.toFixed(2)}</td>
+                  <td><Bar value={n.rpm} max={rpmMax} color="#0e6245" /></td>
+                  <td className={`text-right tabular-nums ${tone(n.rpm - rpmAll)}`}>{rpmAll > 0 ? `${n.rpm >= rpmAll ? "+" : "−"}${Math.abs(Math.round((n.rpm / rpmAll - 1) * 100))}%` : "—"}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <div className="mt-1 text-[13px] text-muted">Тема берётся из сценария, которым писалась статья. «Старые статьи» и «прочие страницы» написаны не порталом — их тему портал не знает. Темы с менее чем 100 просмотрами за период скрыты.</div>
+        </section>
+      )}
 
       <section>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">

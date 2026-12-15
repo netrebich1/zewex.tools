@@ -112,7 +112,7 @@ function clusterTraffic(urls: PageRef[], site: Map<string, UrlWeek> | undefined,
 
 /** Сводка по сайтам команды: кластеры статей, покрытие пинами (по URL страниц прогонов и истории), расписание, заливка, трафик кластеров. */
 /** Для PinFin: в какой кластер попала каждая статья (id → ключ кластера) и каждая страница сайта (домен → путь → ключ; "old" — старые статьи под пинами). */
-export type GridTags = { art: Map<string, ClusterKey>; path: Map<string, Map<string, ClusterKey>>; /** домен → путь → день публикации (у старых статей нет) */ at?: Map<string, Map<string, string>> };
+export type GridTags = { art: Map<string, ClusterKey>; path: Map<string, Map<string, ClusterKey>>; /** домен → путь → день публикации (у старых статей нет) */ at?: Map<string, Map<string, string>>; /** домен → путь → тема статьи (подниша рецепта: outfits, nails, hair, living-room…) */ niche?: Map<string, Map<string, string>> };
 export async function collectGrid(teamSlug: string, today = todayStr(), weeks: Map<string, Map<string, UrlWeek>> = new Map(), tags?: GridTags): Promise<GridSite[]> {
   const team = await prisma.team.findUnique({ where: { slug: teamSlug }, select: { id: true } });
   if (!team) return [];
@@ -136,6 +136,7 @@ export async function collectGrid(teamSlug: string, today = todayStr(), weeks: M
   ]);
   const copySet = new Set(copyArts.map((c) => c.articleId));
   const recNiche = new Map(recipes.map((r) => [r.id, r.nicheCode]));
+  const recTopic = new Map(recipes.map((r) => [r.id, r.subnicheCode || r.nicheCode || null]));
   const recGroup = new Map(recipes.map((r) => [r.id, r.subnicheCode?.startsWith("kids-") ? "kids" : r.subnicheCode?.startsWith("mens-") ? "men" : null]));
   const accDom = new Map(access.map((a) => [a.id, dom(a.baseUrl) || dom(a.name)]));
   const artDom = new Map(artSites.map((s) => [s.id, (s.accessId && accDom.get(s.accessId)) || dom(s.name)]));
@@ -166,14 +167,14 @@ export async function collectGrid(teamSlug: string, today = todayStr(), weeks: M
   for (const u of uploads) { const d = pinDom.get(u.pinSiteId); if (d) get(d).uploads.push(u.day); }
 
   const used = new Set<string>();
-  const tagPath = (d: string, path: string, key: ClusterKey, at?: Date | null) => { if (!tags) return; const m = tags.path.get(d) ?? tags.path.set(d, new Map()).get(d)!; if (!m.has(path)) { m.set(path, key); if (at && tags.at) (tags.at.get(d) ?? tags.at.set(d, new Map()).get(d)!).set(path, at.toISOString().slice(0, 10)); } };
-  const add = (s: Site, key: ClusterKey, status: string, wpUrl: string | null, at: Date | null, id?: string) => {
+  const tagPath = (d: string, path: string, key: ClusterKey, at?: Date | null, niche?: string | null) => { if (!tags) return; const m = tags.path.get(d) ?? tags.path.set(d, new Map()).get(d)!; if (!m.has(path)) { m.set(path, key); if (niche && tags.niche) (tags.niche.get(d) ?? tags.niche.set(d, new Map()).get(d)!).set(path, niche); if (at && tags.at) (tags.at.get(d) ?? tags.at.set(d, new Map()).get(d)!).set(path, at.toISOString().slice(0, 10)); } };
+  const add = (s: Site, key: ClusterKey, status: string, wpUrl: string | null, at: Date | null, id?: string, niche?: string | null) => {
     const c = (s.cl[key] ??= { total: 0, pub: 0, pinned: 0, pinRuns: new Set(), urls: [] });
     c.total++;
     if (id) tags?.art.set(id, key);
     if (status !== "COMPLETED" || !wpUrl) return;
     c.pub++;
-    tagPath(s.domain, urlPath(wpUrl), key, at);
+    tagPath(s.domain, urlPath(wpUrl), key, at, niche);
     c.urls.push({ path: urlPath(wpUrl), at });
     const u = nurl(wpUrl);
     const rs = urlRuns.get(s.domain + "|" + u);
@@ -185,7 +186,7 @@ export async function collectGrid(teamSlug: string, today = todayStr(), weeks: M
   // на общих сценариях (prom на женских причёсках/ногтях в детском прогоне).
   const runGroup = new Map<string, string>();
   for (const a of arts) { const g = a.recipeId ? recGroup.get(a.recipeId) : null; if (g && a.runId && !runGroup.has(a.runId)) runGroup.set(a.runId, g); }
-  const picked: { s: Site; key: ClusterKey; season: ClusterKey | null; status: string; wpUrl: string | null; at: Date | null; id: string }[] = [];
+  const picked: { s: Site; key: ClusterKey; season: ClusterKey | null; status: string; wpUrl: string | null; at: Date | null; id: string; niche: string | null }[] = [];
   const seasonCount = new Map<string, number>();
   for (const a of arts) {
     const d = artDom.get(a.siteId); if (!d) continue;
@@ -195,16 +196,16 @@ export async function collectGrid(teamSlug: string, today = todayStr(), weeks: M
     const n = a.recipeId ? recNiche.get(a.recipeId) : null; if (n) bump(s, "art:" + n);
     const year = Math.max(0, ...(a.keyword.match(/20\d\d/g) ?? []).map(Number));
     const grp = !isCopy && a.runId ? runGroup.get(a.runId) : undefined;
-    if (grp) { add(s, `${grp}:${year || ""}`, a.status, a.wpUrl, a.publishedAt ?? a.finishedAt ?? a.createdAt, a.id); continue; }
+    if (grp) { add(s, `${grp}:${year || ""}`, a.status, a.wpUrl, a.publishedAt ?? a.finishedAt ?? a.createdAt, a.id, a.recipeId ? recTopic.get(a.recipeId) : null); continue; }
     // Christmas и всё с годом 2026 — постоянный кластер CHRISTMAS 2026; Christmas 2027 и дальше — уже отдельные кластеры по году.
     const key = isCopy ? "copy" : (XMAS.test(a.keyword) && year < 2027) || year === 2026 ? "xmas" : "y2027";
     const name = key === "y2027" ? SEASONS.find(([, , re]) => re.test(a.keyword))?.[0] ?? (year >= 2028 ? "year" : null) : null;
     const season = name ? `${name}:${year || ""}` : null;
     if (season) seasonCount.set(d + "|" + season, (seasonCount.get(d + "|" + season) ?? 0) + 1);
-    picked.push({ s, key, season, status: a.status, wpUrl: a.wpUrl, at: a.publishedAt ?? a.finishedAt ?? a.createdAt, id: a.id });
+    picked.push({ s, key, season, status: a.status, wpUrl: a.wpUrl, at: a.publishedAt ?? a.finishedAt ?? a.createdAt, id: a.id, niche: (a.recipeId ? recTopic.get(a.recipeId) : null) ?? null });
   }
-  for (const p of picked) add(p.s, p.season && (seasonCount.get(p.s.domain + "|" + p.season) ?? 0) >= MIN_RUN ? p.season : p.key, p.status, p.wpUrl, p.at, p.id);
-  for (const p of posts) { const d = blogDom.get(p.siteId); if (d) add(get(d), "blog", p.status, p.wpUrl, p.publishedAt ?? p.finishedAt ?? p.createdAt); }
+  for (const p of picked) add(p.s, p.season && (seasonCount.get(p.s.domain + "|" + p.season) ?? 0) >= MIN_RUN ? p.season : p.key, p.status, p.wpUrl, p.at, p.id, p.niche);
+  for (const p of posts) { const d = blogDom.get(p.siteId); if (d) add(get(d), "blog", p.status, p.wpUrl, p.publishedAt ?? p.finishedAt ?? p.createdAt, undefined, "blog"); }
 
   const out: GridSite[] = [];
   for (const s of sites.values()) {

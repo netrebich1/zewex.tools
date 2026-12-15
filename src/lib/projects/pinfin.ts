@@ -27,7 +27,9 @@ export type FinCost = { m: string; team: string; site: string; tool: string; kin
 /** Расчётный доход группы страниц: месяц, команда, сайт, ключ кластера ("rest" — страницы вне кластеров, "?" — нет данных о страницах), доход, визиты. */
 export type FinCl = { m: string; team: string; site: string; cl: string; usd: number; visits: number; /** часть usd, посчитанная по факту — по отчёту страниц сети */ fact?: number };
 export type FinRev = { m: string; team: string; site: string; src: string; usd: number; visits: number };
-export type PinFin = { v?: number; at: string; months: string[]; teams: { id: string; name: string }[]; costs: FinCost[]; revs: FinRev[]; cls?: FinCl[]; clTitles?: Record<string, string>; histFrom?: string };
+/** Факт по темам статей (только сайты с отчётом страниц — Mediavine): месяц начала недели, команда, сайт, тема, кластер, доход, просмотры, страниц. */
+export type FinNiche = { m: string; team: string; site: string; niche: string; cl: string; usd: number; pv: number; pages: number };
+export type PinFin = { v?: number; niches?: FinNiche[]; at: string; months: string[]; teams: { id: string; name: string }[]; costs: FinCost[]; revs: FinRev[]; cls?: FinCl[]; clTitles?: Record<string, string>; histFrom?: string };
 const TEAM_SLUGS = ["zewex", "pinora", "wexora"];
 const CL_FIXED: Record<string, string> = { old: "СТАРЫЕ СТАТЬИ", rest: "Прочие страницы сайта", "?": "Нет данных о страницах", "": "Вне кластеров" };
 
@@ -122,19 +124,25 @@ const plus6 = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 6 * 86_
  * визитов Метрики за неделю (PrjStatDay). Разница — «хвост» мелких страниц: его делим между кластерами так же, как сейчас делятся
  * визиты мелких страниц в PrjUrlWeek (там хвост есть), беря только страницы, уже опубликованные к той неделе.
  */
-async function clusterRevs(tags: GridTags): Promise<{ cls: FinCl[]; histFrom: string }> {
+async function clusterRevs(tags: GridTags): Promise<{ cls: FinCl[]; histFrom: string; niches: FinNiche[] }> {
   const [hist, days, stat, cur, pages] = await Promise.all([
     prisma.prjUrlHist.findMany({ where: { NOT: { path: "*" } }, select: { site: true, path: true, week: true, visits: true } }),
     prisma.$queryRaw<Array<{ day: string; teamId: string; site: string; usd: number | null }>>`SELECT day, teamId, site, SUM(revenue) AS usd FROM PrjRevStat WHERE day >= ${`${FIRST_MONTH}-01`} GROUP BY 1, 2, 3`,
     prisma.prjStatDay.findMany({ where: { source: "metrika", day: { gte: `${FIRST_MONTH}-01` }, visits: { not: null } }, select: { site: true, day: true, visits: true } }),
     prisma.prjUrlWeek.findMany({ where: { visits7: { gt: 0 } }, select: { site: true, path: true, visits7: true } }),
-    prisma.prjRevPage.findMany({ where: { revenue: { gt: 0 } }, select: { site: true, path: true, week: true, revenue: true } }),
+    prisma.prjRevPage.findMany({ select: { site: true, teamId: true, path: true, week: true, revenue: true, pageviews: true } }),
   ]);
   // Факт: доход страниц из отчёта сети (Mediavine) — сайт → неделя → кластер → доход. Где он есть, делим доход дня по нему.
   const factW = new Map<string, Map<string, number>>();
+  const nAgg = new Map<string, FinNiche & { set: Set<string> }>();
   for (const p of pages) {
-    const site = dom(p.site), k = `${site}|${p.week}`;
-    const cl = tags.path.get(site)?.get(urlPath(`https://${site}${p.path}`)) ?? "rest";
+    const site = dom(p.site), k = `${site}|${p.week}`, path = urlPath(`https://${site}${p.path}`);
+    const cl = tags.path.get(site)?.get(path) ?? "rest";
+    const niche = tags.niche?.get(site)?.get(path) ?? (cl === "old" ? "старые статьи" : cl === "rest" ? "прочие страницы" : "без темы");
+    const nk = [p.week.slice(0, 7), site, niche, cl].join("|");
+    const nx = nAgg.get(nk) ?? nAgg.set(nk, { m: p.week.slice(0, 7), team: p.teamId, site, niche, cl, usd: 0, pv: 0, pages: 0, set: new Set() }).get(nk)!;
+    nx.usd += p.revenue; nx.pv += p.pageviews; nx.set.add(path);
+    if (p.revenue <= 0) continue;
     const m = factW.get(k) ?? factW.set(k, new Map()).get(k)!; m.set(cl, (m.get(cl) ?? 0) + p.revenue);
   }
   type Week = { listed: number; by: Map<string, number>; paths: Set<string>; total: number };
@@ -187,7 +195,7 @@ async function clusterRevs(tags: GridTags): Promise<{ cls: FinCl[]; histFrom: st
     const team = teamOf.get(site); if (!team) continue;
     for (const [week, x] of w) for (const [cl, v] of x.by) put(week.slice(0, 7), team, site, cl, 0, v);
   }
-  return { cls: [...agg.values()].map((c) => ({ ...c, usd: r4(c.usd), visits: Math.round(c.visits), fact: r4(c.fact ?? 0) })).filter((c) => c.usd > 0 || c.visits > 0), histFrom };
+  return { cls: [...agg.values()].map((c) => ({ ...c, usd: r4(c.usd), visits: Math.round(c.visits), fact: r4(c.fact ?? 0) })).filter((c) => c.usd > 0 || c.visits > 0), histFrom, niches: [...nAgg.values()].map(({ set, ...n }) => ({ ...n, usd: r4(n.usd), pages: set.size })) };
 }
 
 export async function loadPinFin(): Promise<PinFin | null> {
@@ -202,7 +210,7 @@ export async function pinfinTick(full = false): Promise<{ months: number; costs:
   const months: string[] = []; for (let m = FIRST_MONTH; m <= now; m = nextMonth(m)) months.push(m);
   const prev0 = full ? null : await loadPinFin();
   const prev = prev0?.v === 2 ? prev0 : null; // снимок прежнего формата пересчитываем целиком
-  const tags: GridTags = { art: new Map(), path: new Map(), at: new Map() };
+  const tags: GridTags = { art: new Map(), path: new Map(), at: new Map(), niche: new Map() };
   for (const slug of TEAM_SLUGS) await collectGrid(slug, undefined, new Map(), tags);
   const fresh = new Set(months.slice(-2));
   const costs: FinCost[] = [];
@@ -212,10 +220,10 @@ export async function pinfinTick(full = false): Promise<{ months: number; costs:
   }
   const revs = await revenues();
   const teams = await prisma.team.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } });
-  const { cls, histFrom } = await clusterRevs(tags);
+  const { cls, histFrom, niches } = await clusterRevs(tags);
   const clTitles: Record<string, string> = { ...CL_FIXED };
   for (const k of new Set([...cls.map((c) => c.cl), ...costs.map((c) => c.cl ?? "")])) if (!(k in clTitles)) clTitles[k] = k === "copy" ? "МЕШАП" : clusterTitle(k);
-  const data: PinFin = { v: 2, at: new Date().toISOString(), months, teams, costs, revs, cls, clTitles, histFrom };
+  const data: PinFin = { v: 2, niches, at: new Date().toISOString(), months, teams, costs, revs, cls, clTitles, histFrom };
   const json = JSON.stringify(data);
   await prisma.prjTplResult.upsert({ where: { scope: PINFIN_SCOPE }, create: { scope: PINFIN_SCOPE, json }, update: { json } });
   return { months: months.length, costs: costs.length, revs: revs.length };
