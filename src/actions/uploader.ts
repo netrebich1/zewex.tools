@@ -16,7 +16,7 @@ import { suggestProfiles } from "@/lib/uploader/match";
 import { setFor } from "@/lib/uploader/sets";
 import { agentTeamId, agentTeamOptions, profileAllowed, profileScope, teamTokenRows } from "@/lib/uploader/teams";
 import { metrikaCounters } from "@/lib/projects/stats";
-import { ezoicDomains } from "@/lib/projects/revenue";
+import { ezoicDomains, mediavineKeyInfo, mediavineSites } from "@/lib/projects/revenue";
 import { PL_PERIODS, proxyTeamIds } from "@/lib/uploader/proxyline";
 
 export type FormState = { error?: string; ok?: string };
@@ -381,6 +381,34 @@ export async function addEzoicAccountAction(_p: FormState, f: FormData): Promise
     else await prisma.prjRevAccount.create({ data: { teamId, source: "ezoic", ...data } });
     refresh(`${BASE}/settings`);
     return { ok: `Ключ принят: в аккаунте Ezoic сайтов — ${domains.length}. Первый сбор начнётся в течение 10 минут, дальше — каждые 6 часов; цифры появятся на вкладке «Доходы» в таблицах команд, чьи это сайты.` };
+  } catch (e) { return fail(e); }
+}
+
+/**
+ * Аккаунт Mediavine команды: ключ — JWT из браузера (localStorage кабинета), проверяем запросом списка сайтов, храним зашифрованным.
+ * Новый ключ того же пользователя Mediavine заменяет старый (ключ живёт 7 дней), собранные дни остаются.
+ */
+export async function addMediavineAccountAction(_p: FormState, f: FormData): Promise<FormState> {
+  const me = await requireUploader();
+  if (!me.superAdmin) return { error: "Аккаунты рекламных сетей подключает только главный администратор" };
+  const teamId = str(f, "teamId");
+  const team = await prisma.team.findUnique({ where: { id: teamId }, select: { name: true } });
+  if (!team) return { error: "Команда не найдена" };
+  const key = str(f, "key").replace(/^"+|"+$/g, "").replace(/^Bearer\s+/i, "").trim();
+  const info = mediavineKeyInfo(key);
+  if (!info) return { error: "Это не похоже на ключ Mediavine. Нужна строка jwt: около 270 символов, начинается с «eyJ», внутри две точки. Скопируйте её кнопкой из инструкции ниже." };
+  if (Date.parse(info.exp) < Date.now()) return { error: `Этот ключ уже истёк ${new Date(info.exp).toLocaleDateString("ru-RU")}. Откройте кабинет Mediavine заново (выйдите и войдите) и скопируйте свежий.` };
+  try {
+    const sites = await mediavineSites(key);
+    const hint = `id ${info.userId}`;
+    const till = new Date(info.exp).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
+    const label = (str(f, "label") || `Mediavine ${sites[0]?.domain ?? hint}`).slice(0, 120);
+    const same = await prisma.prjRevAccount.findFirst({ where: { source: "mediavine", hint }, select: { id: true, label: true } });
+    const data = { secretEnc: encryptSecret(key), hint, label: str(f, "label") ? label : same?.label ?? label, updatedById: me.id, lastSyncAt: null, lastTryAt: null, lastError: null };
+    if (same) await prisma.prjRevAccount.update({ where: { id: same.id }, data });
+    else await prisma.prjRevAccount.create({ data: { teamId, source: "mediavine", ...data } });
+    refresh(`${BASE}/settings`);
+    return { ok: `Ключ принят: в аккаунте Mediavine сайтов — ${sites.length} (${sites.map((x) => x.domain).join(", ")}). Ключ действует до ${till} — после этого вставьте новый. Первый сбор начнётся в течение 10 минут, дальше — каждые 6 часов.` };
   } catch (e) { return fail(e); }
 }
 

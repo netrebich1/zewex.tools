@@ -49,6 +49,8 @@ export type CrmSite = {
   since: string; fresh: boolean;
   /** Визиты (Метрика) и доход по дням за 30 дней до последнего дня Метрики команды — для графика. */
   sVisits: number[]; sRevenue: number[];
+  /** Для графиков карточки: клики Pinterest за 30 дней до pDay сайта; доход по сетям (ezoic / adsense / mediavine) за 30 дней до дня дохода команды; vEnd / rEnd — последние дни рядов визитов и дохода. */
+  sClicks: number[]; sRevBy: Record<string, number[]>; vEnd: string; rEnd: string;
 };
 export type CrmSignal = { sev: "bad" | "warn" | "good"; group: "traffic" | "revenue" | "upload" | "pins" | "data"; type: string; site: string; team: string; text: string; score: number };
 export type CrmTeam = { slug: string; name: string; sites: number; mDay: string; rDay: string; pDay: string; hasMetrika: boolean; hasRevenue: boolean };
@@ -86,9 +88,9 @@ async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; 
     prisma.siteAccess.findMany({ where: { teamId: team.id }, select: { id: true, baseUrl: true, name: true } }),
   ]);
   // Ряды по сайтам.
-  type S = { v: Series; pv: Series; c: Series; im: Series; r: Series; ez: Series; ad: Series; mDay: string; pDay: string; rDay: string };
+  type S = { v: Series; pv: Series; c: Series; im: Series; r: Series; ez: Series; ad: Series; rs: Map<string, Series>; mDay: string; pDay: string; rDay: string };
   const by = new Map<string, S>();
-  const get = (site: string) => by.get(site) ?? by.set(site, { v: new Map(), pv: new Map(), c: new Map(), im: new Map(), r: new Map(), ez: new Map(), ad: new Map(), mDay: "", pDay: "", rDay: "" }).get(site)!;
+  const get = (site: string) => by.get(site) ?? by.set(site, { v: new Map(), pv: new Map(), c: new Map(), im: new Map(), r: new Map(), ez: new Map(), ad: new Map(), rs: new Map(), mDay: "", pDay: "", rDay: "" }).get(site)!;
   const add = (s: Series, day: string, n: number) => s.set(day, (s.get(day) ?? 0) + n);
   for (const r of stat) {
     const s = get(dom(r.site));
@@ -99,7 +101,8 @@ async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; 
   for (const r of rev) {
     const s = get(dom(r.site));
     add(s.r, r.day, r.revenue);
-    if (r.source === "ezoic") { if (r.visits != null) add(s.ez, r.day, r.visits); } else if (r.pageviews != null) add(s.ad, r.day, r.pageviews);
+    add(s.rs.get(r.source) ?? s.rs.set(r.source, new Map()).get(r.source)!, r.day, r.revenue);
+    if (r.source === "ezoic" || r.source === "mediavine") { if (r.visits != null) add(s.ez, r.day, r.visits); } else if (r.pageviews != null) add(s.ad, r.day, r.pageviews);
     if (r.day > s.rDay) s.rDay = r.day;
     if (r.day > (lastBySource.get(r.source) ?? "")) lastBySource.set(r.source, r.day);
   }
@@ -175,6 +178,9 @@ async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; 
       since: first.get(site) ?? "", fresh: !!first.get(site) && first.get(site)! >= addDays(today, -CRM_RULES.newDays),
       sVisits: mDay && s?.v.size ? Array.from({ length: 30 }, (_, i) => s.v.get(addDays(mDay, i - 29)) ?? 0) : [],
       sRevenue: rDay && s?.r.size ? Array.from({ length: 30 }, (_, i) => round2(s.r.get(addDays(rDay, i - 29)) ?? 0)) : [],
+      sClicks: s?.pDay && s.c.size ? Array.from({ length: 30 }, (_, i) => s.c.get(addDays(s.pDay, i - 29)) ?? 0) : [],
+      sRevBy: rDay && s?.rs.size ? Object.fromEntries([...s.rs].map(([src, m]) => [src, Array.from({ length: 30 }, (_, i) => round2(m.get(addDays(rDay, i - 29)) ?? 0))])) : {},
+      vEnd: mDay, rEnd: rDay,
     });
   }
   const clusters: CrmCluster[] = [];
@@ -258,7 +264,13 @@ export async function buildCrm(): Promise<CrmData> {
   const today = new Date().toLocaleDateString("en-CA", { timeZone: process.env.SHEETS_TZ || "Europe/Kyiv" });
   const teams: CrmTeam[] = []; const sites: CrmSite[] = []; const clusters: CrmCluster[] = [];
   for (const slug of CRM_TEAMS) { const r = await buildTeam(slug, today); if (r) { teams.push(r.team); sites.push(...r.sites); clusters.push(...r.clusters); } }
-  return { at: new Date().toISOString(), today, teams, sites, signals: crmSignals(sites, teams, today), clusters };
+  const signals = crmSignals(sites, teams, today);
+  const slugOf = new Map((await prisma.team.findMany({ select: { id: true, slug: true } })).map((t) => [t.id, t.slug]));
+  for (const a of await prisma.prjRevAccount.findMany({ where: { lastError: { not: null } }, select: { source: true, label: true, teamId: true, lastError: true } })) {
+    if (/не собраны/.test(a.lastError ?? "")) continue;
+    signals.unshift({ sev: "bad", group: "data", type: "data", site: `${a.source}:${a.label}`.slice(0, 150), team: slugOf.get(a.teamId) ?? "", text: `доходы «${a.label}» не собираются: ${a.lastError}`, score: 50 });
+  }
+  return { at: new Date().toISOString(), today, teams, sites, signals, clusters };
 }
 
 export async function crmTick(): Promise<{ sites: number; signals: number }> {

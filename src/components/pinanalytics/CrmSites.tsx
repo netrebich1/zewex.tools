@@ -9,6 +9,7 @@ type Period = "d" | "w" | "m";
 const VIEWS: [View, string][] = [["traffic", "Трафик"], ["revenue", "Доход"], ["upload", "Заливка"], ["pins", "Пины"]];
 const PERIODS: [Period, string][] = [["d", "День"], ["w", "7 дней"], ["m", "30 дней"]];
 const PREV: Record<Period, "dp" | "wp" | "mp"> = { d: "dp", w: "wp", m: "mp" };
+const NET: Record<string, [string, string]> = { ezoic: ["Ezoic", "#0e6245"], adsense: ["AdSense", "#2563eb"], mediavine: ["Mediavine", "#b45309"] };
 const UP_TONE: Record<UpDay["state"], string> = { ok: "bg-ok-soft text-ok", fail: "bg-danger-soft text-danger", wait: "bg-warn-soft text-warn", skip: "bg-warn-soft text-warn", none: "bg-ink/5 text-muted" };
 
 const cur = (c: Cmp, p: Period) => c[p];
@@ -43,18 +44,40 @@ function reason(s: CrmSite, p: Period): { text: string; tone: string } {
   return { text: "без изменений", tone: "text-muted" };
 }
 
-/** График за 30 дней: одна линия, без осей — только форма и крайние значения. */
-function Spark({ data, color, label, fmt }: { data: number[]; color: string; label: string; fmt: (n: number) => string }) {
-  if (data.length < 2) return <div className="text-[13px] text-muted">{label}: нет данных</div>;
-  const max = Math.max(...data, 1), W = 420, H = 70;
-  const pts = data.map((v, i) => `${((i / (data.length - 1)) * W).toFixed(1)},${(H - 4 - (v / max) * (H - 10)).toFixed(1)}`).join(" ");
+const addD = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * График за 30 дней: одна или несколько линий на общей шкале. При наведении — вертикальная метка и точные значения за этот день.
+ * end — дата последней точки; у каждого ряда свой цвет, подпись и сумма за 30 дней.
+ */
+function Chart({ title, end, series, fmt }: { title: string; end: string; series: { name: string; color: string; data: number[] }[]; fmt: (n: number) => string }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const live = series.filter((x) => x.data.length > 1);
+  if (!live.length || !end) return <div className="text-[13px] text-muted">{title}: нет данных</div>;
+  const n = live[0].data.length, max = Math.max(1, ...live.flatMap((x) => x.data)), W = 420, H = 80;
+  const x = (i: number) => (i / (n - 1)) * W, y = (v: number) => H - 4 - (v / max) * (H - 12);
+  const i = hover ?? n - 1; const day = addD(end, i - (n - 1));
   return (
     <div>
-      <div className="mb-1 flex items-baseline justify-between text-[13px]"><span className="text-muted">{label}, 30 дней</span><span className="tabular-nums text-muted">макс. {fmt(max)} · последний день {fmt(data[data.length - 1])}</span></div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-[70px] w-full" preserveAspectRatio="none" role="img" aria-label={`${label} за 30 дней`}>
+      <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3 text-[13px]">
+        <span className="text-muted">{title}, 30 дней по {dm(end)}</span>
+        <span className="tabular-nums">
+          <span className={hover == null ? "text-muted" : "font-semibold"}>{wd(day)} {dm(day)}:</span>{" "}
+          {live.map((sr, k) => <span key={sr.name}>{k > 0 ? " · " : ""}{live.length > 1 ? <><span className="inline-block h-2 w-2 rounded-full align-middle" style={{ background: sr.color }} /> {sr.name} </> : null}<b>{fmt(sr.data[i])}</b></span>)}
+        </span>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-[80px] w-full cursor-crosshair" preserveAspectRatio="none" role="img" aria-label={`${title} за 30 дней`}
+        onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setHover(Math.max(0, Math.min(n - 1, Math.round(((e.clientX - r.left) / r.width) * (n - 1))))); }} onMouseLeave={() => setHover(null)}>
         <line x1="0" y1={H - 4} x2={W} y2={H - 4} stroke="var(--color-line-2)" strokeWidth="1" />
-        <polyline fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" points={pts} />
+        {live.map((sr) => <polyline key={sr.name} fill="none" stroke={sr.color} strokeWidth="2" vectorEffect="non-scaling-stroke" points={sr.data.map((v, k) => `${x(k).toFixed(1)},${y(v).toFixed(1)}`).join(" ")} />)}
+        {hover != null && <line x1={x(i)} y1="0" x2={x(i)} y2={H - 4} stroke="var(--color-muted)" strokeWidth="1" vectorEffect="non-scaling-stroke" strokeDasharray="3 3" />}
+        {hover != null && live.map((sr) => <circle key={sr.name} cx={x(i)} cy={y(sr.data[i])} r="3" fill={sr.color} vectorEffect="non-scaling-stroke" />)}
       </svg>
+      <div className="mt-0.5 flex flex-wrap justify-between gap-x-3 text-[12.5px] text-muted tabular-nums">
+        <span>{dm(addD(end, -(n - 1)))}</span>
+        <span>{live.map((sr, k) => <span key={sr.name}>{k > 0 ? " · " : ""}{live.length > 1 ? `${sr.name} ` : "за 30 дней "}<b className="text-ink-2">{fmt(sr.data.reduce((a, b) => a + b, 0))}</b></span>)}{live.length === 1 ? ` · макс. за день ${fmt(Math.max(...live[0].data))}` : ""}</span>
+        <span>{dm(end)}</span>
+      </div>
     </div>
   );
 }
@@ -295,10 +318,10 @@ export function CrmSites({ sites, teams, signals, clusters, today, initialQ, ini
               </tr>
               {isOpen && (
                 <tr className="!bg-surface-2/60 hover:!bg-surface-2/60"><td colSpan={cols}>
-                  <div className="grid gap-5 py-2 lg:grid-cols-2">
+                  <div className="sticky left-0 grid w-[min(1500px,calc(100vw-22rem))] max-w-full gap-6 py-2 lg:grid-cols-2">
                     <div className="space-y-4">
                       <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-[14px] sm:grid-cols-3">
-                        {([["Визиты, день", s.visits, "d", false], ["Визиты, 7 дн", s.visits, "w", false], ["Визиты, 30 дн", s.visits, "m", false], ["Доход, день", s.revenue, "d", true], ["Доход, 7 дн", s.revenue, "w", true], ["Доход, 30 дн", s.revenue, "m", true], ["RPM, 7 дн", s.rpm, "w", true], ["Клики Pinterest, 7 дн", s.clicks, "w", false], ["С Pinterest, 7 дн", s.pinVisits, "w", false]] as [string, Cmp, Period, boolean][]).map(([label, c, p, money]) => (
+                        {([["Визиты, день", s.visits, "d", false], ["Визиты, 7 дн", s.visits, "w", false], ["Визиты, 30 дн", s.visits, "m", false], ["Доход, день", s.revenue, "d", true], ["Доход, 7 дн", s.revenue, "w", true], ["Доход, 30 дн", s.revenue, "m", true], ["RPM, 7 дн", s.rpm, "w", true], ["Клики Pinterest, 7 дн", s.clicks, "w", false], ["Клики Pinterest, 30 дн", s.clicks, "m", false], ["С Pinterest (Метрика), 30 дн", s.pinVisits, "m", false]] as [string, Cmp, Period, boolean][]).map(([label, c, p, money]) => (
                           <div key={label}><div className="text-[12.5px] text-muted">{label}</div><Val c={c} p={p} money={money} /></div>
                         ))}
                       </div>
@@ -311,8 +334,14 @@ export function CrmSites({ sites, teams, signals, clusters, today, initialQ, ini
                       <SiteClusters site={s} clusters={clusters} today={today} />
                     </div>
                     <div className="space-y-4">
-                      <Spark data={s.sVisits} color="var(--color-info)" label="Визиты людей" fmt={nf} />
-                      <Spark data={s.sRevenue} color="var(--color-ok)" label="Доход" fmt={usd} />
+                      <Chart title="Визиты людей (Метрика)" end={s.vEnd ?? s.mDay} fmt={nf} series={[{ name: "Метрика", color: "var(--color-info)", data: s.sVisits }]} />
+                      <Chart title="Клики на сайт (Pinterest)" end={s.pDay} fmt={nf} series={[{ name: "Pinterest", color: "#c8232c", data: s.sClicks ?? [] }]} />
+                      <Chart title="Доход по сетям" end={s.rEnd ?? s.rDay} fmt={usd} series={Object.keys(s.sRevBy ?? {}).length > 1
+                        ? [{ name: "Всего", color: "var(--color-ink)", data: s.sRevenue }, ...Object.entries(s.sRevBy).map(([src, data]) => ({ name: NET[src]?.[0] ?? src, color: NET[src]?.[1] ?? "var(--color-muted)", data }))]
+                        : [{ name: NET[Object.keys(s.sRevBy ?? {})[0]]?.[0] ?? "Доход", color: "var(--color-ok)", data: s.sRevenue }]} />
+                      {Object.keys(s.sRevBy ?? {}).length > 0 && (
+                        <div className="text-[13px] text-ink-2">Доход за 30 дней по сетям: {Object.entries(s.sRevBy).map(([src, data], k) => <span key={src}>{k > 0 ? " · " : ""}{NET[src]?.[0] ?? src} <b>{usd(data.reduce((a, b) => a + b, 0))}</b></span>)}</div>
+                      )}
                       <Link href={`/pinterest/analytics/urls?site=${encodeURIComponent(s.site)}`} className="mr-4 inline-block text-[13.5px] text-brand hover:underline" onClick={(e) => e.stopPropagation()}>Страницы этого сайта →</Link>
                       <a href={`https://${s.site}`} target="_blank" rel="noreferrer" className="inline-block text-[13.5px] text-brand hover:underline" onClick={(e) => e.stopPropagation()}>Открыть сайт ↗</a>
                     </div>

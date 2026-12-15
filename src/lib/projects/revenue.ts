@@ -9,6 +9,9 @@
  * AdSense: Management API v2 (`reports:generate`, DATE × DOMAIN_NAME, доход в USD и просмотры страниц; визитов AdSense не отдаёт).
  *   Вход — OAuth (`/api/revenue/oauth/{start,callback}`, scope adsense.readonly), клиент Google Cloud — `PrjGoogleClient`
  *   (вводится там же в настройках) или `GOOGLE_OAUTH_CLIENT_ID/SECRET` из .env.
+ * Mediavine: официального API нет. Берём те же отчёты, что рисует кабинет reporting.mediavine.com: `dashboard.mediavine.com/api/v1`,
+ *   заголовок `Authorization: Bearer <jwt>`. Ключ — JWT из браузера владельца (localStorage → dashboard → jwt), живёт 7 дней: владелец
+ *   вставляет его в настройках сам, по истечении сбор встаёт с ошибкой «ключ истёк». Только GET отчётов, раз в 6 часов.
  * `revenueTick` раз в 6 часов перезаписывает последние 75 дней каждого аккаунта (сети уточняют цифры прошедших дней) в `PrjRevStat`.
  * Сравнения: день к тому же дню недели неделей раньше, 7 дней к предыдущим 7, 30 к предыдущим 30; от 5% — зелёным / красным.
  */
@@ -93,6 +96,78 @@ async function fetchEzoic(key: string): Promise<Fetched> {
   }
   if (domains.length && failed.length === domains.length) throw new Error(firstErr ?? "Ezoic: ни один сайт не собран");
   return { rows, sites: domains.map((d) => d.domain), failed, firstErr, date1 };
+}
+
+// ───────────────────────────── Mediavine ─────────────────────────────
+
+const MEDIAVINE = "https://dashboard.mediavine.com/api/v1";
+
+/** Что зашито в ключ Mediavine (JWT): номер пользователя и срок. Подпись не проверяем — это делает сам Mediavine. */
+export function mediavineKeyInfo(jwt: string): { userId: number; exp: string } | null {
+  const parts = jwt.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const p = JSON.parse(Buffer.from(parts[1].replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8")) as { user_id?: unknown; exp?: unknown };
+    const userId = Number(p.user_id), exp = Number(p.exp);
+    return userId > 0 && exp > 0 ? { userId, exp: new Date(exp * 1000).toISOString() } : null;
+  } catch { return null; }
+}
+
+async function mv<T>(jwt: string, path: string, attempt = 0): Promise<T> {
+  const r = await fetch(`${MEDIAVINE}${path}`, { headers: { Authorization: `Bearer ${jwt}`, Accept: "application/json" }, signal: AbortSignal.timeout(30_000) });
+  if (r.status === 401 || r.status === 403) { const e = new Error("Mediavine: ключ истёк или не подходит — вставьте новый в «Заливка в Pinterest → Настройки»") as ApiError; e.status = r.status; throw e; }
+  if ((r.status === 429 || r.status >= 500) && attempt < 2) { await sleep(3000 * (attempt + 1)); return mv<T>(jwt, path, attempt + 1); }
+  if (!r.ok) { const e = new Error(`Mediavine ${path.split("?")[0]}: HTTP ${r.status}`) as ApiError; e.status = r.status; throw e; }
+  return (await r.json()) as T;
+}
+
+/** Первое значение ключа name в глубине ответа (формат ответов внутреннего API не описан — ищем терпимо). */
+function deep(o: unknown, name: string, depth = 0): unknown {
+  if (!o || typeof o !== "object" || depth > 5) return undefined;
+  const rec = o as Record<string, unknown>;
+  if (name in rec && rec[name] != null) return rec[name];
+  for (const v of Object.values(rec)) { const x = deep(v, name, depth + 1); if (x !== undefined) return x; }
+  return undefined;
+}
+
+/** Сайты аккаунта Mediavine: номера сайтов пользователя → домены. */
+export async function mediavineSites(jwt: string): Promise<Array<{ id: number; domain: string }>> {
+  const info = mediavineKeyInfo(jwt);
+  if (!info) throw new Error("Mediavine: это не ключ входа (нужна строка jwt из трёх частей через точку)");
+  const user = await mv<unknown>(jwt, `/users/${info.userId}`);
+  const ids = deep(user, "site_ids");
+  if (!Array.isArray(ids) || !ids.length) throw new Error("Mediavine: в ответе нет списка сайтов (site_ids) — формат кабинета изменился");
+  const out: Array<{ id: number; domain: string }> = [];
+  for (const id of ids.map(Number).filter((n) => n > 0)) {
+    try { const d = dom(String(deep(await mv<unknown>(jwt, `/sites/${id}`), "domain") ?? "")); if (d) out.push({ id, domain: d }); }
+    catch (e) { if ((e as ApiError).status === 401 || (e as ApiError).status === 403) throw e; }
+    await sleep(300);
+  }
+  return out;
+}
+
+async function fetchMediavine(jwt: string): Promise<Fetched> {
+  const sites = await mediavineSites(jwt);
+  // Дни Mediavine — по времени восточного побережья США; «вчера» кабинет отдаёт уже с утра (сначала оценкой, потом уточняет).
+  const date2 = addDays(todayIn("America/New_York"), -1), date1 = addDays(date2, -(KEEP_DAYS - 1));
+  const rows: Row[] = [], failed: string[] = []; let firstErr: string | null = null;
+  for (const s of sites) {
+    try {
+      const j = await mv<{ earnings?: Array<Record<string, unknown>> }>(jwt, `/sites/${s.id}/reports/metrics/earnings?start_date=${date1}&end_date=${date2}`);
+      if (!Array.isArray(j.earnings)) throw new Error("в ответе нет earnings");
+      for (const r of j.earnings) {
+        const day = String(r.date ?? "").replace(/\//g, "-").slice(0, 10);
+        if (isDay(day) && day >= date1 && day <= date2) rows.push({ site: s.domain, day, revenue: num(r.revenue), visits: r.sessions == null ? null : Math.round(num(r.sessions)), pageviews: r.pageviews == null ? null : Math.round(num(r.pageviews)) });
+      }
+    } catch (e) {
+      const st = (e as ApiError).status; if (st === 401 || st === 403) throw e;
+      failed.push(s.domain); firstErr ??= e instanceof Error ? e.message.slice(0, 120) : String(e);
+      console.warn(`[revenue] mediavine ${s.domain}: не собран: ${e instanceof Error ? e.message.slice(0, 160) : String(e)}`);
+    }
+    await sleep(500);
+  }
+  if (sites.length && failed.length === sites.length) throw new Error(firstErr ?? "Mediavine: ни один сайт не собран");
+  return { rows, sites: sites.map((s) => s.domain), failed, firstErr, date1 };
 }
 
 // ───────────────────────────── Google AdSense ─────────────────────────────
@@ -211,7 +286,7 @@ export async function syncAccount(id: string): Promise<RevSync> {
   await prisma.prjRevAccount.update({ where: { id }, data: { lastTryAt: new Date() } });
   try {
     const secret = decryptSecret(acc.secretEnc);
-    const f = acc.source === "adsense" ? await fetchAdsense(secret) : await fetchEzoic(secret);
+    const f = acc.source === "adsense" ? await fetchAdsense(secret) : acc.source === "mediavine" ? await fetchMediavine(secret) : await fetchEzoic(secret);
     const teams = await siteTeams();
     const teamOf = (site: string) => teams.get(site) ?? acc.teamId;
     const uniq = [...new Map(f.rows.map((r) => [`${r.site}|${r.day}`, r])).values()];
@@ -285,7 +360,7 @@ function revSeries(rows: RevRow[]): { by: Map<string, S>; end: string } {
   for (const r of rows) {
     const s = by.get(r.site) ?? by.set(r.site, blank(r.site)).get(r.site)!;
     add(s.all, r.day, r.revenue);
-    if (r.source === "ezoic") { s.hasEz = true; add(s.ez, r.day, r.revenue); if (r.visits != null) add(s.vis, r.day, r.visits); if (r.day > s.lastEz) s.lastEz = r.day; }
+    if (r.source === "ezoic" || r.source === "mediavine") { s.hasEz = true; add(s.ez, r.day, r.revenue); if (r.visits != null) add(s.vis, r.day, r.visits); if (r.day > s.lastEz) s.lastEz = r.day; }
     else { s.hasAd = true; add(s.ad, r.day, r.revenue); if (r.pageviews != null) add(s.pv, r.day, r.pageviews); }
     if (r.day > lastAny) lastAny = r.day;
   }
