@@ -6,7 +6,7 @@
  *                с сервера (до 3 раз через 10 мин); ожил → «временный глюк», повтор заливки через час; второй глюк за сутки
  *                или мёртв все 3 раза → replace.
  *   2. renew   — продление на срок из настроек команды; не вышло — ещё раз через 15 мин, всего 3 попытки → replace.
- *   3. replace — покупка нового прокси той же страны и типа (ключом команды сайта) и замена в профиле Dolphin;
+ *   3. replace — покупка нового прокси в США (тип как у старого; ключом команды сайта) и замена в профиле Dolphin;
  *                не вышло — ещё 2 попытки через 15 мин → manual. Новый прокси куплен, а Dolphin не обновился — второй раз не покупаем.
  *   4. retry   — новый запуск заливки сайта за тот же день (если ещё не залит и день не прошёл).
  * Пределы трат на команду в сутки: продлений RENEW_PER_DAY, покупок BUY_PER_DAY. Без ключа Proxyline или с выключенной
@@ -26,6 +26,8 @@ import {
 const CLOUD = "https://dolphin-anty-api.com";
 export const RENEW_PER_DAY = 10;
 export const BUY_PER_DAY = 5;
+/** Страна новых прокси: всегда США (владелец 15.12.2026). */
+export const BUY_COUNTRY = "us";
 const RENEW_TRIES = 3;
 const BUY_TRIES = 3;
 const CHECK_TRIES = 3;
@@ -192,10 +194,14 @@ async function stepRenew(c: UplProxyCase): Promise<void> {
   const days = await period(teamId);
   const tries = c.tries + 1;
   try {
+    // Proxyline не сообщает цену продления заранее — считаем по балансу до и после.
+    const before = (await teamProxyBalance(teamId, true))?.balance ?? null;
     const out = await plRenew(key, c.plProxyId, days);
     const p = out.find((x) => x.id === c.plProxyId) ?? out[0];
     forgetTeamProxies(teamId); forgetTeamBalance(teamId);
-    await note(c, `продлён на ${days} дн.${p?.date_end ? `, теперь до ${fmtEnd(p.date_end)}` : ""} — повтор заливки через ${RETRY_AFTER_FIX_MIN} мин`, { tries, renewedAt: new Date(), stage: "retry", result: `продлён на ${days} дн.`, retryAt: inMin(RETRY_AFTER_FIX_MIN), nextAt: inMin(RETRY_AFTER_FIX_MIN) });
+    const after = before != null ? (await teamProxyBalance(teamId, true))?.balance ?? null : null;
+    const cost = before != null && after != null && before > after ? Math.round((before - after) * 100) / 100 : null;
+    await note(c, `продлён на ${days} дн.${p?.date_end ? `, теперь до ${fmtEnd(p.date_end)}` : ""}${cost != null ? `, списано ${cost}` : ""} — повтор заливки, как только прокси ответит`, { tries, renewedAt: new Date(), spent: cost, stage: "retry", result: `продлён на ${days} дн.`, retryAt: inMin(RETRY_AFTER_FIX_MIN), nextAt: inMin(RETRY_AFTER_FIX_MIN) });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     if (tries < RENEW_TRIES) await note(c, `продление не прошло (${msg}) — ещё раз через 15 мин (${tries} из ${RENEW_TRIES})`, { tries, nextAt: inMin(15) });
@@ -217,9 +223,9 @@ async function stepReplace(c: UplProxyCase, token: string): Promise<void> {
       if (!key) throw new ProxylineError("ключ Proxyline команды пропал");
       const bought = await prisma.uplProxyCase.count({ where: { buyTeamId: buyTeam, boughtAt: { gte: startOfDay() } } });
       if (bought >= BUY_PER_DAY) { await note(c, `за сутки уже куплено ${bought} прокси по команде — предел ${BUY_PER_DAY}, замените руками`, { stage: "manual", result: "предел покупок за сутки" }); return; }
-      // Страна и тип — как у старого прокси (его можно не найти, если он удалён: тогда выделенный IPv4 страны из Dolphin неизвестен → US).
+      // Страна новой покупки — всегда США (владелец 15.12.2026), тип — как у старого (обычно выделенный IPv4).
       const old = c.plTeamId && c.ip ? (await teamProxies(c.plTeamId))?.find((x) => x.ip === c.ip) : undefined;
-      const country = old?.country ?? "us";
+      const country = BUY_COUNTRY;
       const type = old ? plOrderType(old) : "dedicated_ipv4";
       const days = await period(buyTeam);
       const amount = await plOrderAmount(key, type, country, days).catch(() => null);
@@ -233,7 +239,7 @@ async function stepReplace(c: UplProxyCase, token: string): Promise<void> {
       c = await note(c, `куплен новый прокси ${np.ip} (${country}, ${type}, ${days} дн.${amount != null ? `, ${amount}` : ""}) до ${fmtEnd(np.date_end)}`, { newProxy: np as unknown as Prisma.InputJsonValue, buyTeamId: buyTeam, boughtAt: new Date(), spent: amount });
     }
     const how = await setProfileProxy(token, c.profileId, dp, np);
-    await note(c, `прокси профиля заменён: ${dp.host} → ${np.ip} (${how}); повтор заливки через ${RETRY_AFTER_FIX_MIN} мин`, { tries, ip: np.ip, plProxyId: np.id, plTeamId: buyTeam, stage: "retry", result: `заменён на ${np.ip}`, retryAt: inMin(RETRY_AFTER_FIX_MIN), nextAt: inMin(RETRY_AFTER_FIX_MIN) });
+    await note(c, `прокси профиля заменён: ${dp.host} → ${np.ip} (${how}); повтор заливки, как только новый прокси ответит`, { tries, ip: np.ip, plProxyId: np.id, plTeamId: buyTeam, stage: "retry", result: `заменён на ${np.ip}`, retryAt: inMin(RETRY_AFTER_FIX_MIN), nextAt: inMin(RETRY_AFTER_FIX_MIN) });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     if (tries < BUY_TRIES) await note(c, `замена не прошла (${msg}) — ещё раз через 15 мин (${tries} из ${BUY_TRIES})`, { tries, nextAt: inMin(15) });
@@ -242,7 +248,30 @@ async function stepReplace(c: UplProxyCase, token: string): Promise<void> {
 }
 
 /** Повтор заливки: сайт за день ещё не залит, день не прошёл, в очереди его нет → новый запуск тем же агентом. */
+/**
+ * После продления или покупки прокси включается не сразу (15.12.2026: купленный 45.147.15.20 через 5 мин отвечал ECONNREFUSED).
+ * Повтор заливки на неживом прокси снова упадёт и откроет новый случай — с покупкой ещё одного. Поэтому ждём, пока прокси
+ * ответит с сервера (проверка раз в 5 мин, до READY_WAIT_MIN); не ожил — «нужны руки», повтор не создаём.
+ */
+const READY_WAIT_MIN = 60;
+async function proxyReady(c: UplProxyCase): Promise<"ok" | "wait" | "dead"> {
+  const fixedAt = c.boughtAt ?? c.renewedAt;
+  if (!fixedAt || !c.ip || !c.plTeamId) return "ok";
+  const p = (await teamProxies(c.plTeamId, true))?.find((x) => x.ip === c.ip);
+  if (!p) return "ok";
+  if ((await plAlive(p)).ok) return "ok";
+  return Date.now() - fixedAt.getTime() < READY_WAIT_MIN * 60_000 ? "wait" : "dead";
+}
+
 async function stepRetry(c: UplProxyCase): Promise<void> {
+  const ready = await proxyReady(c);
+  if (ready === "wait") {
+    const log = (c.log as LogLine[] | null) ?? [];
+    if (!log.at(-1)?.text.startsWith("жду, пока")) c = await note(c, `жду, пока прокси ${c.ip} начнёт отвечать (Proxyline включает его не сразу) — проверяю раз в 5 мин, до ${READY_WAIT_MIN} мин`);
+    await prisma.uplProxyCase.update({ where: { id: c.id }, data: { nextAt: inMin(5) } });
+    return;
+  }
+  if (ready === "dead") { await note(c, `прокси ${c.ip} не ответил за ${READY_WAIT_MIN} мин после ${c.boughtAt ? "покупки" : "продления"} — проверьте его в кабинете Proxyline, повтор заливки не создаю`, { stage: "manual", result: "прокси не включился" }); return; }
   // Сбой был в визите за аналитикой/проверкой, а не в заливке — прокси исправлен, заливку не трогаем.
   const task = c.taskId ? await prisma.uplTask.findUnique({ where: { id: c.taskId }, select: { phase: true } }) : null;
   if (task && task.phase !== "upload") { await note(c, "сбой был не в заливке — повтор заливки не нужен", { stage: "done", retryAt: null }); return; }

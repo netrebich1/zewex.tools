@@ -210,12 +210,12 @@ export async function providerBalances(force = false): Promise<ProviderBalance[]
     if (p.apiKeys.length === 0) return { ...base, remaining: null, total: null, used: null, note: "Нет активных ключей", checkedAt: null };
     if (p.slug === "proxyline") {
       // Прокси профилей Dolphin: расход за месяц — покупки автопочинки (src/lib/uploader/proxy.ts), остаток — по каждой команде.
-      const spent = await prisma.uplProxyCase.aggregate({ _sum: { spent: true }, where: { boughtAt: { gte: monthStart() } } });
+      const spent = await prisma.uplProxyCase.aggregate({ _sum: { spent: true }, where: { OR: [{ boughtAt: { gte: monthStart() } }, { renewedAt: { gte: monthStart() } }] } });
       const keys = await Promise.all(p.apiKeys.map(async (k) => ({ keyId: k.id, label: k.label, hint: k.secretHint, owner: keyOwnerLabel(k), ...(await cached(`key:${k.id}`, force, () => probeProxyline(decryptSecret(k.secretEnc)))) })));
       const known = keys.filter((k) => k.remaining != null);
       return {
         ...base, monthSpendUsd: spent._sum.spent ?? 0, remaining: known.length ? known.reduce((a, k) => a + (k.remaining ?? 0), 0) : null, total: null, used: null,
-        note: known.length ? "Прокси профилей Dolphin; «Расход за месяц» — покупки прокси автопочинкой" : keys.find((k) => k.note)?.note ?? null,
+        note: known.length ? "Прокси профилей Dolphin; «Расход за месяц» — продления и покупки прокси автопочинкой" : keys.find((k) => k.note)?.note ?? null,
         keys: keys.map(({ keyId, label, hint, owner, remaining, note }) => ({ keyId, label, hint, owner, remaining, note })),
       };
     }
