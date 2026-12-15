@@ -8,6 +8,7 @@ const ITEMS: { href: string; label: string; exact?: boolean; crm?: boolean; also
   { href: BASE, label: "Сегодня", exact: true, crm: true },
   { href: `${BASE}/sites`, label: "Сайты", crm: true },
   { href: `${BASE}/tasks`, label: "Задачи", crm: true },
+  { href: `${BASE}/finance`, label: "PinFin", crm: true },
   { href: `${BASE}/urls`, label: "Страницы" },
   { href: `${BASE}/pins`, label: "Пины", also: `${BASE}/result` },
 ];

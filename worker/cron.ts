@@ -25,6 +25,7 @@ import { copyBatchTick } from "@/lib/copy/batch";
 import { copySheetTick, copyTeamSheetTick } from "@/lib/copy/sheet";
 import { prjGridTick } from "@/lib/projects/grid";
 import { crmTick } from "@/lib/projects/crm";
+import { pinfinTick } from "@/lib/projects/pinfin";
 import { metrikaTick } from "@/lib/projects/stats";
 import { revenueTick } from "@/lib/projects/revenue";
 import { oldUrlsTick } from "@/lib/projects/oldurls";
@@ -124,6 +125,9 @@ ${r.note}`); }).catch((e) => log.warn("copy auto failed", e)), 60_000));
   // CRM Pinterest в веб-интерфейсе (/pinterest/analytics): сводка по сайтам всех команд и сигналы — через 4 мин после старта и раз в 15 минут.
   const crm = () => crmTick().then((r) => log.info(`crm snapshot: ${r.sites} sites, ${r.signals} signals`)).catch((e) => log.warn("crm snapshot failed", e));
   timers.push(setTimeout(crm, 4 * 60_000), setInterval(crm, 15 * 60_000));
+  // PinFin (/pinterest/analytics/finance): доход сетей против расхода на ключи API по месяцам — через 9 минут после старта, дальше раз в час.
+  const pinfin = () => pinfinTick().then((r) => log.info(`pinfin snapshot: ${r.months} months, ${r.costs} cost rows`)).catch((e) => log.warn("pinfin snapshot failed", e));
+  timers.push(setTimeout(pinfin, 9 * 60_000), setInterval(pinfin, 60 * 60_000));
   // Проекты: таблица «Старые URL» (ниши, кандидаты, пачки старых страниц под новые пины) — через 6 мин после старта и раз в 30 минут, только при изменениях.
   const oldUrls = () => oldUrlsTick().then((r) => { if (r.written) log.info(`old urls sheet rewritten, ${r.tabs} tabs`); if (r.error) log.warn(`old urls sheet failed: ${r.error}`); }).catch((e) => log.warn("old urls failed", e));
   timers.push(setTimeout(oldUrls, 6 * 60_000), setInterval(oldUrls, 30 * 60_000));

@@ -1,0 +1,20 @@
+/** PinFin: пересчитать снимок денег Pinterest (то же делает воркер раз в час) и показать итоги по месяцам. `npx tsx scripts/projects/pinfin.ts [full] [kinds]`. */
+import { loadPinFin, pinfinTick } from "@/lib/projects/pinfin";
+
+(async () => {
+  const t = Date.now();
+  const r = await pinfinTick(process.argv.includes("full"));
+  const d = (await loadPinFin())!;
+  console.log(`месяцев ${r.months}, строк расхода ${r.costs}, строк дохода ${r.revs}, ${((Date.now() - t) / 1000).toFixed(1)} c`);
+  const name = new Map(d.teams.map((x) => [x.id, x.name]));
+  const sum = (a: { usd: number }[]) => a.reduce((s, x) => s + x.usd, 0);
+  for (const m of d.months) {
+    const c = d.costs.filter((x) => x.m === m), v = d.revs.filter((x) => x.m === m);
+    console.log(`${m}: доход $${sum(v).toFixed(2)} · расход API $${sum(c).toFixed(2)} · из него без сайта $${sum(c.filter((x) => !x.site)).toFixed(2)} · вызовов без цены ${c.reduce((s, x) => s + x.noPrice, 0)}`);
+    if (!process.argv.includes("kinds")) continue;
+    const by = new Map<string, number>();
+    for (const x of c) { const k = `${name.get(x.team) ?? "без команды"} / ${x.kind}`; by.set(k, (by.get(k) ?? 0) + x.usd); }
+    for (const [k, u] of [...by].sort((a, b) => b[1] - a[1]).slice(0, 25)) console.log(`   ${k}: $${u.toFixed(2)}`);
+  }
+  process.exit(0);
+})().catch((e) => { console.error(e); process.exit(1); });
