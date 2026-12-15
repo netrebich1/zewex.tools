@@ -16,5 +16,13 @@ import { loadPinFin, pinfinTick } from "@/lib/projects/pinfin";
     for (const x of c) { const k = `${name.get(x.team) ?? "без команды"} / ${x.kind}`; by.set(k, (by.get(k) ?? 0) + x.usd); }
     for (const [k, u] of [...by].sort((a, b) => b[1] - a[1]).slice(0, 25)) console.log(`   ${k}: $${u.toFixed(2)}`);
   }
+  if (process.argv.includes("clusters")) {
+    const by = new Map<string, { rev: number; cost: number }>();
+    const g = (k: string) => by.get(k) ?? by.set(k, { rev: 0, cost: 0 }).get(k)!;
+    for (const c of d.cls ?? []) g(c.cl).rev += c.usd;
+    for (const c of d.costs) if (c.tool === "articles" || c.tool === "blog") g(c.cl ?? "").cost += c.usd;
+    console.log(`история страниц с ${d.histFrom}`);
+    for (const [k, v] of [...by].sort((a, b) => b[1].rev - a[1].rev)) console.log(`   ${d.clTitles?.[k] ?? k}: доход ~$${v.rev.toFixed(2)} · расход на статьи $${v.cost.toFixed(2)}`);
+  }
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
