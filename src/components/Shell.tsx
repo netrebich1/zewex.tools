@@ -9,6 +9,7 @@ import { HeaderBalances } from "./HeaderBalances";
 import { HeaderServer } from "./HeaderServer";
 import { ImpersonationBar, TeamMenuItems, TeamSwitch, ViewAsPicker, ViewModeMenuItem, ViewModeSwitch } from "./ViewAs";
 import { stopImpersonation } from "@/actions/viewAs";
+import { TOOL_ICON, TOOL_SHORT, byWorkOrder } from "@/lib/toolNames";
 import { canSeeBalances, showsBalances, canViewKeys, canViewProviders, canViewTeams, canViewUsage, canViewUsers, type Actor } from "@/lib/permissions";
 
 type NavItem = { href: string; label: string; icon: IconName; show?: (u: Actor) => boolean };
@@ -26,17 +27,6 @@ const MENU: NavItem[] = [
 
 export type NavSection = { slug: string; name: string; items: { slug: string; name: string; url: string }[] };
 
-/** Названия в боковом меню: так инструменты называют в работе (в базе они длиннее и частью по-английски). */
-const SHORT: Record<string, string> = { pins: "Пины", articles: "Статьи", blog: "Блог", copy: "Мешап", uploader: "Заливка", projects: "Проекты", "pin-analytics": "CRM Pinterest", news: "Новости" };
-/** Раздел Pinterest в меню идёт по ходу работы: сайт, статьи, пины, заливка. */
-const PIN_ORDER = ["projects", "articles", "copy", "blog", "pins", "uploader", "pin-analytics", "keywords"];
-
-/** Иконка инструмента в меню: по одной на инструмент, чтобы пункт узнавался без чтения. */
-const TOOL_ICON: Record<string, IconName> = {
-  projects: "folder", articles: "doc", copy: "copy", blog: "book", pins: "pin", uploader: "upload", "pin-analytics": "chart", keywords: "search",
-  domains: "globe", deepl: "lang", news: "news", social: "share", competitors: "target", finance: "wallet", tasks: "checklist", analytics: "trend", stylist: "hanger",
-};
-
 /** Постоянное меню слева (и оно же в выдвижной панели на телефоне): из любого инструмента в соседний за один клик. */
 function SideNav({ nav, items, pathname }: { nav: NavSection[]; items: NavItem[]; pathname: string }) {
   const link = (href: string, label: string, icon: IconName, exact = false) => {
@@ -53,11 +43,11 @@ function SideNav({ nav, items, pathname }: { nav: NavSection[]; items: NavItem[]
     <nav aria-label="Разделы" className="flex flex-col px-2.5 py-3">
       {link("/", "Все инструменты", "grid", true)}
       {nav.filter((s) => s.items.length > 0).map((s) => {
-        const list = s.slug === "pinterest" ? [...s.items].sort((a, b) => (PIN_ORDER.indexOf(a.slug) + 100) % 100 - (PIN_ORDER.indexOf(b.slug) + 100) % 100) : s.items;
+        const list = byWorkOrder(s.slug, s.items);
         return (
           <div key={s.slug} className="side-group">
             <div className="side-title">{s.name}</div>
-            {list.map((i) => link(i.url, SHORT[i.slug] ?? i.name, TOOL_ICON[i.slug] ?? "grid"))}
+            {list.map((i) => link(i.url, TOOL_SHORT[i.slug] ?? i.name, TOOL_ICON[i.slug] ?? "grid"))}
           </div>
         );
       })}

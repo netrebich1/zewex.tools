@@ -105,7 +105,9 @@ body {
 
 /* ───────── Поверхности ───────── */
 .card { @apply bg-surface border border-line rounded-2xl shadow-[var(--shadow-card)]; }
-.card-hover { @apply transition hover:border-line-2 hover:shadow-[var(--shadow-pop)] hover:-translate-y-px; }
+.card-hover { @apply transition hover:border-ink/40; }
+/* Заголовок группы в списке инструментов на главной: под ним строки, разделённые тонкой линией. */
+.tool-group { @apply flex items-baseline gap-2 border-b-2 border-ink pb-2 text-[17px] font-semibold; }
 /* Числа-показатели: без коробки, сверху черта — так ряд чисел читается строкой, а не набором плиток. */
 .kpi { @apply border-t-2 border-ink pt-3 pb-1 flex flex-col gap-1; }
 .kpi-value { @apply text-[26px] sm:text-[30px] font-semibold tracking-tight leading-none; font-family: var(--font-display); }

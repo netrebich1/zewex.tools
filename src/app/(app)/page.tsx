@@ -2,7 +2,6 @@ import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { Alert, sp, type SearchParams } from "@/components/ui";
-import { Icon } from "@/components/Icons";
 import { ToolsBrowser, type ToolSection } from "@/components/tools/ToolsBrowser";
 import { canViewKeys, canViewProviders, canViewUsage, keyWhere, toolWhere, usageWhere } from "@/lib/permissions";
 
@@ -44,18 +43,16 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <div>
           <p className="text-[13px] text-muted mb-1">Привет, {firstName(me.name)}</p>
           <h1 className="h1">Инструменты</h1>
-          <p className="help mt-1">Работает {live} из {total}. Звёздочка на карточке добавляет инструмент в избранное.</p>
+          <p className="help mt-1">Работает {live} из {total}. Звёздочка в строке добавляет инструмент в избранное.</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-x-5 gap-y-1 text-[14px]">
           {[
-            { label: "ключей", value: keys, href: "/keys", icon: Icon.key, show: canViewKeys(me) },
-            { label: "правил", value: rules, href: "/providers", icon: Icon.route, show: canViewProviders(me) },
-            { label: "вызовов за 7 дней", value: calls, href: "/usage", icon: Icon.chart, show: canViewUsage(me) },
+            { label: "ключей", value: keys, href: "/keys", show: canViewKeys(me) },
+            { label: "правил", value: rules, href: "/providers", show: canViewProviders(me) },
+            { label: "вызовов за 7 дней", value: calls, href: "/usage", show: canViewUsage(me) },
           ].filter((s) => s.show).map((s) => (
-            <Link key={s.href} href={s.href} className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3.5 py-1.5 text-[13px] hover:border-line-2 hover:shadow-[var(--shadow-card)] transition">
-              <s.icon width={14} height={14} className="text-muted" />
-              <span className="font-semibold tabular-nums">{s.value}</span>
-              <span className="text-muted">{s.label}</span>
+            <Link key={s.href} href={s.href} className="text-muted hover:text-ink transition">
+              <span className="font-semibold tabular-nums text-ink">{s.value.toLocaleString("ru-RU")}</span> {s.label}
             </Link>
           ))}
         </div>
