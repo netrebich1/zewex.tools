@@ -173,6 +173,9 @@ async function fetchMediavine(jwt: string): Promise<Fetched> {
     try {
       const j = await mv<{ earnings?: Array<Record<string, unknown>> }>(jwt, `/sites/${s.id}/reports/metrics/earnings?start_date=${date1}&end_date=${date2}`);
       if (!Array.isArray(j.earnings)) throw new Error("в ответе нет earnings");
+      // Сайт заведён в Mediavine, но реклама на нём не запущена (доход 0 за всё окно): строки не пишем, иначе его сессии
+      // сложатся с визитами Ezoic того же сайта и испортят RPM.
+      if (!j.earnings.some((r) => num(r.revenue) > 0)) { await sleep(300); continue; }
       for (const r of j.earnings) {
         const day = String(r.date ?? "").replace(/\//g, "-").slice(0, 10);
         if (isDay(day) && day >= date1 && day <= date2) rows.push({ site: s.domain, day, revenue: num(r.revenue), visits: r.sessions == null ? null : Math.round(num(r.sessions)), pageviews: r.pageviews == null ? null : Math.round(num(r.pageviews)) });
