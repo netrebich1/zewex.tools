@@ -53,7 +53,9 @@ export type CrmSite = {
 export type CrmSignal = { sev: "bad" | "warn" | "good"; group: "traffic" | "revenue" | "upload" | "pins" | "data"; type: string; site: string; team: string; text: string; score: number };
 export type CrmTeam = { slug: string; name: string; sites: number; mDay: string; rDay: string; pDay: string; hasMetrika: boolean; hasRevenue: boolean };
 /** Общий трафик кластера статей на сайте (Метрика, страницы входа): все статьи кластера старше 3 дней, без порога по визитам. */
-export type CrmCluster = { team: string; site: string; kind: string; key: string; title: string; total: number; pages: number; young: number; v7: number; p7: number; d1: number; pd1: number };
+export type CrmCluster = { team: string; site: string; kind: string; key: string; title: string; total: number; pages: number; young: number; v7: number; p7: number; d1: number; pd1: number;
+  /** pub — опубликовано статей, pinned — из них с пинами; last — дата последней статьи; traffic — есть ли данные Метрики по страницам сайта. */
+  pub: number; pinned: number; last: string; traffic: boolean };
 export type CrmData = { at: string; today: string; teams: CrmTeam[]; sites: CrmSite[]; signals: CrmSignal[]; clusters: CrmCluster[] };
 
 const KIND: Record<string, string> = { women: "женские", decor: "декор", food: "кулинария" };
@@ -178,8 +180,11 @@ async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; 
   const clusters: CrmCluster[] = [];
   for (const g of grid) {
     const kind = KIND[g.kind] ?? g.kind;
-    for (const [key, c] of Object.entries(g.clusters)) if (c?.traffic) clusters.push({ team: slug, site: g.domain, kind, key, title: clusterTitle(key), total: c.total, pages: c.traffic.n, young: c.traffic.young, v7: c.traffic.v7, p7: c.traffic.p7, d1: c.traffic.d1, pd1: c.traffic.pd1 });
-    if (g.old?.traffic) clusters.push({ team: slug, site: g.domain, kind, key: "old", title: "СТАРЫЕ СТАТЬИ", total: g.old.pages, pages: g.old.traffic.n, young: g.old.traffic.young, v7: g.old.traffic.v7, p7: g.old.traffic.p7, d1: g.old.traffic.d1, pd1: g.old.traffic.pd1 });
+    for (const [key, c] of Object.entries(g.clusters)) {
+      if (!c) continue; const t = c.traffic;
+      clusters.push({ team: slug, site: g.domain, kind, key, title: clusterTitle(key), total: c.total, pub: c.pub, pinned: c.pinned, last: c.lastAt ?? "", traffic: !!t, pages: t?.n ?? 0, young: t?.young ?? 0, v7: t?.v7 ?? 0, p7: t?.p7 ?? 0, d1: t?.d1 ?? 0, pd1: t?.pd1 ?? 0 });
+    }
+    if (g.old?.traffic) clusters.push({ team: slug, site: g.domain, kind, key: "old", title: "СТАРЫЕ СТАТЬИ", total: g.old.pages, pub: g.old.pages, pinned: g.old.pages, last: "", traffic: true, pages: g.old.traffic.n, young: g.old.traffic.young, v7: g.old.traffic.v7, p7: g.old.traffic.p7, d1: g.old.traffic.d1, pd1: g.old.traffic.pd1 });
   }
   return { team: { slug, name: team.name, sites: sites.length, mDay, rDay, pDay, hasMetrika: !!mDay, hasRevenue: !!rDay }, sites, clusters };
 }
@@ -270,7 +275,7 @@ export async function loadCrm(): Promise<CrmData | null> {
 }
 
 /** Запись уведомления для экранов. site у сигналов типа «data» — имя источника, а не сайт. */
-export type CrmNote = { id: string; team: string; site: string; type: string; sev: string; text: string; active: boolean; state: string; until: string; note: string; firstAt: string; lastAt: string; stateAt: string };
+export type CrmNote = { id: string; team: string; site: string; type: string; sev: string; text: string; active: boolean; state: string; until: string; note: string; kind: string; steps: string[]; firstAt: string; lastAt: string; stateAt: string };
 
 /**
  * Свежие сигналы → таблица уведомлений. Уведомление не исчезает само: «новое» и «в задаче» лежат, пока владелец не решит (даже если причина прошла —
@@ -299,5 +304,5 @@ export async function syncSignals(signals: CrmSignal[], today: string): Promise<
 export async function loadNotes(states: string[]): Promise<CrmNote[]> {
   const rows = await prisma.prjCrmSignal.findMany({ where: { state: { in: states } }, orderBy: [{ score: "desc" }] });
   const iso = (d: Date | null) => (d ? d.toISOString() : "");
-  return rows.map((r) => ({ id: r.id, team: r.team, site: r.site, type: r.type, sev: r.sev, text: r.text, active: r.active, state: r.state, until: r.until ?? "", note: r.note ?? "", firstAt: iso(r.firstAt), lastAt: iso(r.lastAt), stateAt: iso(r.stateAt) }));
+  return rows.map((r) => ({ id: r.id, team: r.team, site: r.site, type: r.type, sev: r.sev, text: r.text, active: r.active, state: r.state, until: r.until ?? "", note: r.note ?? "", kind: r.kind ?? (r.type.startsWith("rev_") || r.type.startsWith("rpm_") ? "revenue" : "traffic"), steps: (r.steps ?? "").split(",").filter(Boolean), firstAt: iso(r.firstAt), lastAt: iso(r.lastAt), stateAt: iso(r.stateAt) }));
 }

@@ -10,10 +10,10 @@ export const dynamic = "force-dynamic";
 export default async function CrmTasksPage() {
   const me = await requireUser();
   if (!me.superAdmin) redirect("/pinterest/analytics/pins");
-  const notes = await loadNotes(["task", "done"]);
+  const notes = await loadNotes(["task", "work", "done"]);
   return (
     <div>
-      <PageHeader title="Задачи" subtitle="Задачи по Pinterest: уведомления, переведённые в задачу на «Сегодня», и свои. Метка показывает, есть ли причина до сих пор." />
+      <PageHeader title="Задачи" subtitle="Задачи по Pinterest двух видов — трафик и доход. У задачи по трафику цепочка шагов: семантика → ключи → статьи → пины → заливка → проверка." />
       <CrmTasks notes={notes} types={SIGNAL_TYPES} />
     </div>
   );

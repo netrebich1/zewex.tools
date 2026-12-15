@@ -19,7 +19,7 @@ export default async function CrmSitesPage({ searchParams }: { searchParams: Pro
     <div>
       <PageHeader title="Сайты" subtitle="Все сайты всех команд одной таблицей. Вид переключает колонки: трафик, доход, заливка, пины. Нажмите на сайт — откроется его карточка." />
       {!data.sites.length ? <Empty title="Данных пока нет" hint="Сводка появится после ближайшего пересчёта (раз в 15 минут)." /> : (
-        <CrmSites sites={data.sites} teams={data.teams} signals={data.signals} today={data.today} initialQ={sp(q, "q") ?? ""} initialTeam={sp(q, "team") ?? ""} initialView={sp(q, "view") ?? ""} />
+        <CrmSites sites={data.sites} teams={data.teams} signals={data.signals} clusters={data.clusters ?? []} today={data.today} initialQ={sp(q, "q") ?? ""} initialTeam={sp(q, "team") ?? ""} initialView={sp(q, "view") ?? ""} />
       )}
     </div>
   );

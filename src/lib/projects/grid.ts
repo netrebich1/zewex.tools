@@ -90,7 +90,8 @@ const KIND_TABS: [Kind, string][] = [["women", "Женские"], ["decor", "Д�
 /** d1 / pd1 — визиты за последний собранный день и за тот же день недели неделей раньше (клетка «трафик, день»). */
 type Traffic = { v7: number; p7: number; n: number; young: number; d1: number; pd1: number };
 const TRAFFIC_AGE_DAYS = 3;
-type Cluster = { total: number; pub: number; pinned: number; pinTo: string | null; traffic: Traffic | null };
+/** lastAt — дата последней опубликованной статьи кластера (YYYY-MM-DD), для карточки сайта в веб-CRM. */
+type Cluster = { total: number; pub: number; pinned: number; pinTo: string | null; traffic: Traffic | null; lastAt?: string | null };
 export type GridSite = { domain: string; kind: Kind; clusters: Partial<Record<ClusterKey, Cluster>>; old: { pages: number; pinTo: string; traffic: Traffic | null } | null; until: string | null; uploadLast: string | null };
 type PageRef = { path: string; at: Date | null };
 
@@ -206,7 +207,7 @@ export async function collectGrid(teamSlug: string, today = todayStr(), weeks: M
     for (const [k, c] of Object.entries(s.cl) as [ClusterKey, Acc | undefined][]) {
       if (!c) continue;
       const tos = [...c.pinRuns].map((id) => schedTo.get(id)).filter((x): x is string => !!x).sort();
-      clusters[k] = { total: c.total, pub: c.pub, pinned: c.pinned, pinTo: tos[tos.length - 1] ?? null, traffic: clusterTraffic(c.urls, weeks.get(s.domain), today) };
+      clusters[k] = { total: c.total, pub: c.pub, pinned: c.pinned, pinTo: tos[tos.length - 1] ?? null, traffic: clusterTraffic(c.urls, weeks.get(s.domain), today), lastAt: c.urls.reduce<string | null>((m, u) => { const d = u.at ? u.at.toISOString().slice(0, 10) : null; return d && (!m || d > m) ? d : m; }, null) };
     }
     const oldRuns = s.pinRunIds.filter((id) => !used.has(id) && (runPages.get(id) ?? 0) >= MIN_RUN && schedTo.get(id));
     const old = oldRuns.length

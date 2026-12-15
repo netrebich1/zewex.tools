@@ -54,6 +54,7 @@ export function CrmSignals({ notes, types, showTeam }: { notes: CrmNote[]; types
                 <div className="text-ink-2">{s.text}</div>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
+                {s.type !== "data" && <Link href={`/pinterest/analytics/sites?q=${encodeURIComponent(s.site)}`} className="btn btn-ghost btn-sm" title="Открыть карточку сайта: показатели, графики, кластеры, заливка">К сайту →</Link>}
                 {tab === "new" ? <>
                   <button type="button" className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => act(s.id, "task")}>В задачу</button>
                   <button type="button" className="btn btn-ghost btn-sm" disabled={!!busy} title="Скрыть на 3 дня; вернётся, если причина останется" onClick={() => act(s.id, "later")}>Позже</button>

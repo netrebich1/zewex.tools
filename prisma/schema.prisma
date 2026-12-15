@@ -3114,7 +3114,7 @@ model PrjTplResult {
 }
 
 /// «CRM Pinterest»: уведомления (сигналы) и задачи из них. Сигнал живёт, пока его вручную не пропустят, не отложат или не переведут в задачу.
-/// key — «команда|сайт|тип» (у задачи, заведённой руками, — «manual|uuid»). state: new | skipped | later | task | done.
+/// key — «команда|сайт|тип» (у задачи, заведённой руками, — «manual|uuid»). state: new | skipped | later | task (новая задача) | work (в работе) | done.
 model PrjCrmSignal {
   id      String    @id @default(uuid()) @db.Char(36)
   key     String    @unique @db.VarChar(255)
@@ -3130,6 +3130,9 @@ model PrjCrmSignal {
   /// «Напомнить позже»: до какого дня скрыт (YYYY-MM-DD)
   until   String?   @db.VarChar(10)
   note    String?   @db.Text
+  /// Задача: вид (traffic | revenue) и пройденные шаги цепочки через запятую (ключи — CRM_CHAINS в components/pinanalytics/crmFormat.ts)
+  kind    String?   @db.VarChar(12)
+  steps   String?   @db.VarChar(255)
   firstAt DateTime  @default(now())
   lastAt  DateTime  @default(now())
   stateAt DateTime?

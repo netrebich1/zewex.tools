@@ -1,6 +1,7 @@
 "use client";
 import { Fragment, useMemo, useState } from "react";
-import type { Cmp, CrmSignal, CrmSite, CrmTeam, UpDay } from "@/lib/projects/crm";
+import Link from "next/link";
+import type { Cmp, CrmCluster, CrmSignal, CrmSite, CrmTeam, UpDay } from "@/lib/projects/crm";
 import { TEAM_NAME, dm, nf, pctOf, pctText, pctTone, usd, wd } from "./crmFormat";
 
 type View = "traffic" | "revenue" | "upload" | "pins";
@@ -58,6 +59,42 @@ function Spark({ data, color, label, fmt }: { data: number[]; color: string; lab
   );
 }
 
+/**
+ * Кластеры статей сайта в карточке: написан или нет, сколько статей, когда писали последний раз, трафик за 7 дней и изменение.
+ * «Не написан» — кластер есть у других сайтов этой же ниши и команды, а у этого сайта статей нет.
+ */
+function SiteClusters({ site, clusters, today }: { site: CrmSite; clusters: CrmCluster[]; today: string }) {
+  const own = clusters.filter((c) => c.site === site.site).sort((a, b) => b.v7 - a.v7 || b.pub - a.pub);
+  const have = new Set(own.map((c) => c.key));
+  const missing = [...new Map(clusters.filter((c) => c.team === site.team && c.kind === site.kind && c.key !== "old" && !have.has(c.key)).map((c) => [c.key, c.title])).entries()];
+  if (!own.length && !missing.length) return null;
+  const ago = (d: string) => Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${d}T00:00:00Z`)) / 86_400_000);
+  return (
+    <div>
+      <div className="mb-1 text-[12.5px] text-muted">Кластеры статей · трафик за 7 дней против предыдущих 7 (Метрика, все статьи кластера)</div>
+      <table className="w-full text-[13px]">
+        <thead><tr className="text-muted"><th className="py-1 text-left font-medium">Кластер</th><th className="py-1 text-right font-medium" title="Опубликовано / всего в работе">Статей</th><th className="py-1 text-right font-medium">Последняя статья</th><th className="py-1 text-right font-medium">Не писали</th><th className="py-1 text-right font-medium">Визиты 7 дн</th><th className="py-1 text-right font-medium">Пред. 7</th><th className="py-1 text-right font-medium">Δ</th></tr></thead>
+        <tbody>
+          {own.map((c) => { const d = pctOf(c.v7, c.p7); const n = c.last ? ago(c.last) : null; return (
+            <tr key={c.key} className="border-t border-line/60">
+              <td className="py-1 font-medium">{c.title}</td>
+              <td className="py-1 text-right tabular-nums">{nf(c.pub)}{c.total > c.pub ? <span className="text-muted"> / {nf(c.total)}</span> : null}</td>
+              <td className="py-1 text-right tabular-nums">{c.last ? `${dm(c.last)}.${c.last.slice(2, 4)}` : "—"}</td>
+              <td className={`py-1 text-right tabular-nums ${n != null && n >= 30 ? "text-warn" : ""}`}>{n == null ? "—" : `${n} дн.`}</td>
+              <td className="py-1 text-right tabular-nums font-semibold">{c.traffic ? nf(c.v7) : <span className="font-normal text-muted">нет Метрики</span>}</td>
+              <td className="py-1 text-right tabular-nums">{c.traffic ? nf(c.p7) : ""}</td>
+              <td className={`py-1 text-right tabular-nums ${pctTone(d)}`}>{!c.traffic || d == null ? "—" : pctText(d) || "0%"}</td>
+            </tr>
+          ); })}
+          {missing.map(([k, title]) => (
+            <tr key={k} className="border-t border-line/60 text-muted"><td className="py-1">{title}</td><td className="py-1 text-right" colSpan={6}>не написан</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function UpStrip({ up, today }: { up: UpDay[]; today: string }) {
   return (
     <div className="flex gap-1">
@@ -72,7 +109,7 @@ function UpStrip({ up, today }: { up: UpDay[]; today: string }) {
   );
 }
 
-export function CrmSites({ sites, teams, signals, today, initialQ, initialTeam, initialView }: { sites: CrmSite[]; teams: CrmTeam[]; signals: CrmSignal[]; today: string; initialQ: string; initialTeam: string; initialView: string }) {
+export function CrmSites({ sites, teams, signals, clusters, today, initialQ, initialTeam, initialView }: { sites: CrmSite[]; teams: CrmTeam[]; signals: CrmSignal[]; clusters: CrmCluster[]; today: string; initialQ: string; initialTeam: string; initialView: string }) {
   const [team, setTeam] = useState(teams.some((t) => t.slug === initialTeam) ? initialTeam : "");
   const [view, setView] = useState<View>(VIEWS.some((v) => v[0] === initialView) ? (initialView as View) : "traffic");
   const [period, setPeriod] = useState<Period>("d");
@@ -84,7 +121,7 @@ export function CrmSites({ sites, teams, signals, today, initialQ, initialTeam, 
   const [problem, setProblem] = useState("");
   const [change, setChange] = useState("");
   const [onlyNew, setOnlyNew] = useState(false);
-  const [open, setOpen] = useState<string>(initialQ && sites.filter((s) => s.site.includes(initialQ)).length === 1 ? sites.find((s) => s.site.includes(initialQ))!.site : "");
+  const [open, setOpen] = useState<string>(initialQ ? (sites.find((s) => s.site === initialQ) ?? (sites.filter((s) => s.site.includes(initialQ)).length === 1 ? sites.find((s) => s.site.includes(initialQ)) : undefined))?.site ?? "" : "");
 
   const bySite = useMemo(() => { const m = new Map<string, CrmSignal[]>(); for (const s of signals) if (s.site) (m.get(s.site) ?? m.set(s.site, []).get(s.site)!).push(s); return m; }, [signals]);
   const bad = (s: CrmSite) => (bySite.get(s.site) ?? []).filter((x) => x.sev !== "good");
@@ -271,10 +308,12 @@ export function CrmSites({ sites, teams, signals, today, initialQ, initialTeam, 
                           {(bySite.get(s.site) ?? []).map((x, i) => <li key={i} className="flex gap-2"><span className={`mt-[7px] h-2 w-2 shrink-0 rounded-full ${x.sev === "bad" ? "bg-danger" : x.sev === "warn" ? "bg-brand" : "bg-ok"}`} /><span>{x.text}</span></li>)}
                         </ul>
                       )}
+                      <SiteClusters site={s} clusters={clusters} today={today} />
                     </div>
                     <div className="space-y-4">
                       <Spark data={s.sVisits} color="var(--color-info)" label="Визиты людей" fmt={nf} />
                       <Spark data={s.sRevenue} color="var(--color-ok)" label="Доход" fmt={usd} />
+                      <Link href={`/pinterest/analytics/urls?site=${encodeURIComponent(s.site)}`} className="mr-4 inline-block text-[13.5px] text-brand hover:underline" onClick={(e) => e.stopPropagation()}>Страницы этого сайта →</Link>
                       <a href={`https://${s.site}`} target="_blank" rel="noreferrer" className="inline-block text-[13.5px] text-brand hover:underline" onClick={(e) => e.stopPropagation()}>Открыть сайт ↗</a>
                     </div>
                   </div>

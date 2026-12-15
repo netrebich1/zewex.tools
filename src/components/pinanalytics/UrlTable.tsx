@@ -18,12 +18,12 @@ const uniq = (a: string[]) => [...new Set(a.filter(Boolean))];
  * «Аналитика Pinterest → URL»: страницы от порога визитов, вкладки «Все / Выросли / Упали», фильтры по нише сайта, сайту, топику,
  * нише статьи и по состоянию пинов; сверху — раскладка по сайтам (нажатие на сайт — фильтр). Всё считается в браузере: строк сотни.
  */
-export function UrlTable({ rows, today, minVisits, clusters, asOf }: { rows: UrlRow[]; today: string; minVisits: number; clusters: CrmCluster[]; asOf: string }) {
+export function UrlTable({ rows, today, minVisits, clusters, asOf, initialSite = "" }: { rows: UrlRow[]; today: string; minVisits: number; clusters: CrmCluster[]; asOf: string; initialSite?: string }) {
   const [view, setView] = useState<"pages" | "sites" | "clusters">("pages");
   const [openCluster, setOpenCluster] = useState("");
   const [state, setState] = useState<"" | "up" | "down">("");
   const [kind, setKind] = useState("");
-  const [site, setSite] = useState("");
+  const [site, setSite] = useState(initialSite);
   const [topic, setTopic] = useState("");
   const [niche, setNiche] = useState("");
   const [pin, setPin] = useState<PinFilter>("");
@@ -60,7 +60,7 @@ export function UrlTable({ rows, today, minVisits, clusters, asOf }: { rows: Url
   const byCluster = useMemo(() => {
     const m = new Map<string, { title: string; sites: CrmCluster[]; pages: number; young: number; v7: number; p7: number; d1: number; pd1: number }>();
     for (const c of clusters) {
-      if ((kind && c.kind !== kind) || (site && c.site !== site)) continue;
+      if (c.traffic === false || (kind && c.kind !== kind) || (site && c.site !== site)) continue;
       const g = m.get(c.title) ?? m.set(c.title, { title: c.title, sites: [], pages: 0, young: 0, v7: 0, p7: 0, d1: 0, pd1: 0 }).get(c.title)!;
       g.sites.push(c); g.pages += c.pages; g.young += c.young; g.v7 += c.v7; g.p7 += c.p7; g.d1 += c.d1; g.pd1 += c.pd1;
     }
