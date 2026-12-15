@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { requireKeywords } from "@/lib/keywords/access";
+import { ourPinsFor } from "@/lib/keywords/positions";
 import { AUDIENCES, NICHES, POOLS, VOL_CLASSES, WORK_KINDS, audienceLabel, nicheLabel, poolLabel, volClassLabel, workKindLabel } from "@/lib/keywords/types";
 import { Badge, Empty, PageHeader, type SearchParams } from "@/components/ui";
 import { KeywordsNav } from "@/components/keywords/KeywordsNav";
@@ -73,6 +74,8 @@ export default async function KeywordsWorkPage({ searchParams }: { searchParams:
       },
     }),
   ]);
+  const ourPins = await ourPinsFor(rows.filter((r) => r.ourTop10).map((r) => r.id));
+  const sameUrl = (x: string | null, y: string) => !!x && x.replace(/^https?:\/\/(www\.)?/, "").replace(/\/+$/, "") === y.replace(/^https?:\/\/(www\.)?/, "").replace(/\/+$/, "");
   if (!all) {
     return (
       <>
@@ -180,6 +183,20 @@ export default async function KeywordsWorkPage({ searchParams }: { searchParams:
                           </span>
                         </summary>
                         <div className="mt-2 rounded-lg bg-ink/4 p-2">
+                          {(ourPins.get(r.id) ?? []).length > 0 && (
+                            <div className="mb-2 rounded-md border border-line bg-surface p-2 text-[12.5px]">
+                              <b>Кто из наших стоит в топ-10</b> <span className="help">(место среди первых 10 пинов выдачи без рекламы, снимок {day(r.serpAt)})</span>
+                              {(ourPins.get(r.id) ?? []).map((o, i) => {
+                                const own = r.uses.some((u) => sameUrl(o.link, u.url));
+                                return (
+                                  <div key={i} className="mt-1">
+                                    место <b>{o.pos}</b> · {o.domain} · {o.link ? <a href={o.link} target="_blank" rel="noreferrer" className="text-brand hover:underline">{o.link.replace(/^https?:\/\/(www\.)?/, "")}</a> : "без ссылки"}
+                                    {" "}{own ? <Badge tone="ok">статья под этот ключ</Badge> : <Badge tone="warn">другая страница сайта</Badge>}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                           <table className="w-full text-[12.5px]">
                             <tbody>
                               {r.uses.map((u) => (
