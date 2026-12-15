@@ -127,6 +127,67 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     signal?.addEventListener("abort", () => { clearTimeout(t); resolve(); }, { once: true });
   });
 
+/**
+ * Сырой текст отказа провайдера — в журнал воркера (15.12.2026: Google час отклонял Gemini через OpenRouter, а в журнале
+ * и в UsageLog было только «Provider returned error»; причину — «account has been flagged» у общего аккаунта OpenRouter —
+ * пришлось добывать пробным запросом). Одинаковый отказ пишется не чаще раза в RAW_LOG_EVERY_MS, со счётчиком повторов.
+ * В текст ошибки сырой ответ НЕ подмешивается: classifyAiError по словам вроде PERMISSION_DENIED выключил бы ключ.
+ */
+const RAW_LOG_EVERY_MS = 5 * 60_000;
+const rawSeen = new Map<string, { at: number; n: number }>();
+function logRawFailure(keyLabel: string, model: string, status: number, data: unknown): void {
+  const e = (data as { error?: { message?: string; code?: number; metadata?: { raw?: unknown; provider_name?: string; limit_source?: string } } } | null)?.error;
+  const meta = e?.metadata;
+  const raw = (typeof meta?.raw === "string" ? meta.raw : meta?.raw != null ? JSON.stringify(meta.raw) : "").replace(/\s+/g, " ").trim();
+  if (!raw && !e?.message) return;
+  const sig = `${keyLabel}|${model}|${status}|${raw.slice(0, 80) || e?.message}`;
+  const now = Date.now();
+  const seen = rawSeen.get(sig);
+  if (seen && now - seen.at < RAW_LOG_EVERY_MS) { seen.n++; return; }
+  const repeats = seen?.n ? ` (ещё ${seen.n} таких же за прошлые ${Math.round((now - seen.at) / 60_000)} мин)` : "";
+  rawSeen.set(sig, { at: now, n: 0 });
+  if (rawSeen.size > 200) for (const [k, v] of rawSeen) if (now - v.at > 6 * RAW_LOG_EVERY_MS) rawSeen.delete(k);
+  console.warn(`[ai] отказ провайдера: ключ «${keyLabel}», модель ${model || "?"}, HTTP ${status}, ${meta?.provider_name ?? "?"}${meta?.limit_source ? `, ${meta.limit_source}` : ""}: ${(raw || String(e?.message)).slice(0, 400)}${repeats}`);
+}
+
+/**
+ * Шквал отказов (15.12.2026): пока Gemini был недоступен, статьи и сборка мешапа повторяли попытки — 45 тысяч отклонённых
+ * запросов за час, до 5 тысяч за пять минут. Теперь STORM_HITS отказов подряд (429 или 5xx, без единого успеха) по паре
+ * «ключ + модель» ставят запросы к этой модели на паузу: вызовы падают сразу, без обращения к провайдеру. Пауза 2 мин,
+ * при продолжении отказов удваивается до 10 мин; первый успех её снимает. Другие модели того же ключа работают как обычно.
+ */
+const STORM_HITS = 30;
+const STORM_FIRST_MS = 2 * 60_000;
+const STORM_MAX_MS = 10 * 60_000;
+const storms = new Map<string, { fails: number; until: number; step: number }>();
+function stormCheck(k: string, provider: string): void {
+  const st = storms.get(k);
+  if (st && st.until > Date.now()) throw new ArticleAiError({ code: "server_error", kind: "transient", message: `Провайдер отклонил ${st.fails} запросов подряд — пауза запросов к модели до ${new Date(st.until).toISOString().slice(11, 19)} UTC` }, 503, provider);
+}
+function stormFail(k: string): void {
+  const st = storms.get(k) ?? { fails: 0, until: 0, step: 0 };
+  st.fails++;
+  if (st.fails >= STORM_HITS && st.until <= Date.now()) {
+    st.step++;
+    const ms = Math.min(STORM_MAX_MS, STORM_FIRST_MS * 2 ** (st.step - 1));
+    st.until = Date.now() + ms;
+    console.warn(`[ai] шквал отказов: ${k} — ${st.fails} отказов подряд, пауза ${Math.round(ms / 60_000)} мин`);
+  }
+  storms.set(k, st);
+}
+function stormOk(k: string): void {
+  const st = storms.get(k);
+  if (!st) return;
+  if (st.step) console.warn(`[ai] ${k}: провайдер снова отвечает, пауза снята (было ${st.fails} отказов подряд)`);
+  storms.delete(k);
+}
+/** Паузы по шквалу отказов — для журнала воркера. */
+export function stormStats(): Record<string, { fails: number; pausedMs: number }> {
+  const out: Record<string, { fails: number; pausedMs: number }> = {};
+  for (const [k, v] of storms) if (v.until > Date.now()) out[k] = { fails: v.fails, pausedMs: v.until - Date.now() };
+  return out;
+}
+
 /** Сколько помним «нет средств» на ключе: ждущие статьи не дёргают провайдера каждый раз. */
 const NO_CREDITS_COOLDOWN_MS = 5 * 60_000;
 const noCredits = new Map<string, { until: number; err: ArticleAiError }>();
@@ -207,6 +268,8 @@ async function aiChatOnce(ctx: AiCtx, req: ChatRequest): Promise<ChatResult> {
   const resolved = await resolveOrThrow(ctx, req.slot);
   const keyId = resolved.binding.apiKey.id;
   checkCooldown(keyId);
+  const stormKey = `${resolved.binding.apiKey.label}|${parseModelSpec(req.model)?.model ?? resolved.binding.model?.modelId ?? ""}`;
+  stormCheck(stormKey, resolved.binding.provider.name);
   // Полоса: ИИ-модерация (lane "aimod") не стоит в одной очереди с оценкой фото статей — лимит у полосы свой.
   const release = await acquire(req.lane ? `${keyId}:${req.lane}` : keyId, keyLimit(keyId));
   try {
@@ -240,7 +303,11 @@ async function aiChatOnce(ctx: AiCtx, req: ChatRequest): Promise<ChatResult> {
       meta: { teamId: ctx.teamId, refId: ctx.articleId },
       pre: resolved,
     });
-    if (!res.ok) await handleFailure(res, resolved).catch((e) => { throw Object.assign(e, { keyId }); });
+    if (!res.ok) {
+      logRawFailure(resolved.binding.apiKey.label, effModel, res.status, res.data);
+      if (res.status === 429 || res.status >= 500) stormFail(stormKey);
+      await handleFailure(res, resolved).catch((e) => { throw Object.assign(e, { keyId }); });
+    }
     // OpenRouter отдаёт отказ провайдера внутри ответа 200 (без choices): {"error":{"message":"Gemini blocked the request:
     // PROHIBITED_CONTENT","code":403,...}}. Раньше это считалось «пустым ответом» и повторялось сутки (22.10, azureglam).
     const inner = (res.data as { error?: { message?: string; code?: number; metadata?: { error_type?: string; provider_code?: string } } } | null)?.error;
@@ -249,11 +316,14 @@ async function aiChatOnce(ctx: AiCtx, req: ChatRequest): Promise<ChatResult> {
       const blocked = inner.metadata?.error_type === "content_policy_violation" || /prohibited|safety|blocked|content.?policy/i.test(`${m} ${inner.metadata?.provider_code ?? ""}`);
       // Блокировка контента — постоянная ошибка (этот запрос не пройдёт никогда); classifyAiError не зовём: код 403 выключил бы ключ.
       if (blocked) throw Object.assign(new ArticleAiError({ code: "safety", kind: "permanent", message: `Модель отказалась по правилам контента: ${m.slice(0, 200)}` }, 400, resolved.binding.provider.name), { keyId });
+      logRawFailure(resolved.binding.apiKey.label, effModel, Number(inner.code) || 502, res.data);
+      stormFail(stormKey);
       throw Object.assign(new ArticleAiError({ code: "server_error", kind: "transient", message: m.slice(0, 300) }, Number(inner.code) >= 500 ? Number(inner.code) : 502, resolved.binding.provider.name), { keyId });
     }
     const text = extractText(res.data);
     if (!text.trim()) throw Object.assign(new ArticleAiError({ code: "empty", kind: "transient", message: "Модель вернула пустой ответ" }, 502, resolved.binding.provider.name), { keyId });
     brakeRelax(keyId);
+    stormOk(stormKey);
     return {
       text,
       json: req.json ? parseJsonLenient(text) : null,
