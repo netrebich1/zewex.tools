@@ -2329,6 +2329,13 @@ model KwPosPin {
   pinner    String?    @db.VarChar(120)
   /// Домен — наш сайт (на момент загрузки)
   ours      Boolean    @default(false)
+  /// Картинка пина (236px) — для определения оформления
+  imageUrl  String?    @db.Text
+  /// collage | text | photo | unknown; null — ещё не смотрели
+  style     String?    @db.VarChar(10)
+  /// Доска и подписчики автора — для конкурентов
+  board     String?    @db.VarChar(190)
+  followers Int?
   check     KwPosCheck @relation(fields: [checkId], references: [id], onDelete: Cascade)
 
   @@index([checkId, position])

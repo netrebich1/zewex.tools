@@ -18,7 +18,7 @@ const file = args.find((a) => !a.startsWith("--"));
 const round = opt("round"), observer = opt("observer"), shotsDir = opt("shots");
 if (!file || !/^\d{4}-\d{2}-\d{2}$/.test(round) || !observer) throw new Error("Нужны файл, --round=ГГГГ-ММ-ДД и --observer=имя");
 
-type Pin = { ad?: number; id?: string; link?: string; dom?: string; t?: string; c?: string; s?: number | null; v?: number; st?: number; u?: string };
+type Pin = { ad?: number; id?: string; link?: string; dom?: string; t?: string; c?: string; s?: number | null; v?: number; st?: number; u?: string; img?: string; b?: string; f?: number | null };
 type Row = { t: string; id: string; q: string; v?: string; total: number; pins: Pin[]; shot?: { file?: string } | null };
 const hostOf = (u: string | undefined) => { try { return u ? new URL(u).hostname.toLowerCase().replace(/^www\./, "") : ""; } catch { return ""; } };
 
@@ -45,7 +45,7 @@ async function main() {
       const domain = hostOf(p.link) || (p.dom && /\./.test(p.dom) ? p.dom.replace(/^www\./, "") : "");
       return {
         position: i + 1, pinId: p.id ? String(p.id).slice(0, 32) : null, link: p.link || null, domain: domain ? domain.slice(0, 190) : null, title: p.t ? p.t.slice(0, 255) : null,
-        createdAt: p.c ? new Date(p.c) : null, saves: typeof p.s === "number" ? p.s : null, video: !!p.v, story: !!p.st, pinner: p.u ? p.u.slice(0, 120) : null, ours: !!domain && owned.has(domain),
+        createdAt: p.c ? new Date(p.c) : null, saves: typeof p.s === "number" ? p.s : null, video: !!p.v, story: !!p.st, pinner: p.u ? p.u.slice(0, 120) : null, imageUrl: p.img || null, board: p.b ? p.b.slice(0, 190) : null, followers: typeof p.f === "number" ? p.f : null, ours: !!domain && owned.has(domain),
       };
     });
     const ours = pins.filter((p) => p.ours);
