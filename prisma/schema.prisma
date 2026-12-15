@@ -2283,6 +2283,57 @@ model KwPin {
   @@index([style])
 }
 
+/// Съём позиций аккаунтом-наблюдателем (Dolphin): одна проверка = один ключ, один аккаунт, один заход (ночь).
+/// Отдельно от KwSerpSnapshot: там анализ выдачи рабочим аккаунтом, здесь — места наших сайтов глазами «чистых» аккаунтов.
+model KwPosCheck {
+  id        BigInt     @id @default(autoincrement())
+  keywordId String     @db.Char(36)
+  /// Имя наблюдателя (allposition1 …)
+  observer  String     @db.VarChar(40)
+  /// Заход: дата начала ночи, ГГГГ-ММ-ДД
+  round     String     @db.VarChar(10)
+  takenAt   DateTime
+  /// Пинов в ответе, из них реклама; среди обычных — видео, idea-пины, без ссылки
+  total     Int        @default(0)
+  ads       Int        @default(0)
+  video     Int        @default(0)
+  story     Int        @default(0)
+  noLink    Int        @default(0)
+  /// Лучшее место нашего сайта среди пинов без рекламы (null — нас нет) и сколько наших пинов
+  ourBest   Int?
+  ourCount  Int        @default(0)
+  /// Скрин выдачи с обведённым нашим пином: путь в хранилище (/files/…)
+  shot      String?    @db.VarChar(255)
+  pins      KwPosPin[]
+
+  @@unique([keywordId, observer, round])
+  @@index([round, observer])
+  @@index([keywordId, takenAt])
+}
+
+/// Пины проверки по порядку (без рекламы): position — место в выдаче.
+model KwPosPin {
+  id        BigInt     @id @default(autoincrement())
+  checkId   BigInt
+  position  Int
+  pinId     String?    @db.VarChar(32)
+  link      String?    @db.Text
+  domain    String?    @db.VarChar(190)
+  title     String?    @db.VarChar(255)
+  createdAt DateTime?
+  saves     Int?
+  video     Boolean    @default(false)
+  story     Boolean    @default(false)
+  pinner    String?    @db.VarChar(120)
+  /// Домен — наш сайт (на момент загрузки)
+  ours      Boolean    @default(false)
+  check     KwPosCheck @relation(fields: [checkId], references: [id], onDelete: Cascade)
+
+  @@index([checkId, position])
+  @@index([ours, domain])
+  @@index([domain])
+}
+
 /// Кэш профилей авторов (UserResource), живёт 30 дней.
 model KwPinner {
   username       String   @id @db.VarChar(120)
