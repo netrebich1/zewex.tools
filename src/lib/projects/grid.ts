@@ -71,7 +71,7 @@ const SEASONS: [string, string, RegExp][] = [
 ];
 const BASE_KEYS: ClusterKey[] = ["y2027", "xmas", "blog", "copy"];
 const BASE_TITLE: Record<string, string> = { y2027: "ПОДБОРКИ 2027", xmas: "CHRISTMAS 2026", blog: "БЛОГ", copy: "МЕШАП (Article Copy)" };
-const clusterTitle = (k: ClusterKey): string => {
+export const clusterTitle = (k: ClusterKey): string => {
   if (BASE_TITLE[k]) return BASE_TITLE[k];
   const [name, year] = k.split(":");
   return `${SEASONS.find((s) => s[0] === name)?.[1] ?? name.toUpperCase()}${year ? " " + year : ""}`;

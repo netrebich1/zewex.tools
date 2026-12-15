@@ -21,6 +21,16 @@ function Val({ c, p, money }: { c: Cmp; p: Period; money?: boolean }) {
   return <span className="whitespace-nowrap"><span className="font-semibold">{money ? usd(v) : nf(v)}</span> <span className={`text-[13px] ${pctTone(d)}`}>{pctText(d)}</span></span>;
 }
 
+/** Число и изменение отдельными клетками — чтобы по каждой можно было сортировать. */
+function Num({ c, p, money }: { c: Cmp; p: Period; money?: boolean }) {
+  const v = cur(c, p);
+  return v == null ? <span className="text-muted">—</span> : <span className="font-semibold">{money ? usd(v) : nf(v)}</span>;
+}
+function Chg({ c, p }: { c: Cmp; p: Period }) {
+  const d = pctOf(cur(c, p), prev(c, p));
+  return <span className={pctTone(d)}>{d == null ? "—" : pctText(d) || "0%"}</span>;
+}
+
 /** Почему изменился доход: трафик, RPM или оба (пороги — как у сигналов). */
 function reason(s: CrmSite, p: Period): { text: string; tone: string } {
   const dr = pctOf(cur(s.revenue, p), prev(s.revenue, p)), dv = pctOf(cur(s.den, p), prev(s.den, p)), drpm = pctOf(cur(s.rpm, p), prev(s.rpm, p));
@@ -70,6 +80,8 @@ export function CrmSites({ sites, teams, signals, today, initialQ, initialTeam, 
   const [onlyBad, setOnlyBad] = useState(false);
   const [q, setQ] = useState(initialQ);
   const [sort, setSort] = useState<string>("");
+  const [dir, setDir] = useState<"desc" | "asc">("desc");
+  const [problem, setProblem] = useState("");
   const [open, setOpen] = useState<string>(initialQ && sites.filter((s) => s.site.includes(initialQ)).length === 1 ? sites.find((s) => s.site.includes(initialQ))!.site : "");
 
   const bySite = useMemo(() => { const m = new Map<string, CrmSignal[]>(); for (const s of signals) if (s.site) (m.get(s.site) ?? m.set(s.site, []).get(s.site)!).push(s); return m; }, [signals]);
@@ -81,27 +93,55 @@ export function CrmSites({ sites, teams, signals, today, initialQ, initialTeam, 
   // Сортировка по умолчанию — главный показатель вида; клик по заголовку меняет.
   const sorters: Record<string, (s: CrmSite) => number> = {
     visits: (s) => cur(s.visits, period) ?? -1, pinVisits: (s) => cur(s.pinVisits, period) ?? -1, clicks: (s) => cur(s.clicks, period) ?? -1, impressions: (s) => cur(s.impressions, period) ?? -1,
-    dVisits: (s) => -(pctOf(cur(s.visits, period), prev(s.visits, period)) ?? 0),
+    dVisits: (s) => pctOf(cur(s.visits, period), prev(s.visits, period)) ?? -9999,
+    dClicks: (s) => pctOf(cur(s.clicks, period), prev(s.clicks, period)) ?? -9999,
+    dDen: (s) => pctOf(cur(s.den, period), prev(s.den, period)) ?? -9999,
     revenue: (s) => cur(s.revenue, period) ?? -1, rpm: (s) => cur(s.rpm, period) ?? -1, den: (s) => cur(s.den, period) ?? -1,
-    dRevenue: (s) => -(pctOf(cur(s.revenue, period), prev(s.revenue, period)) ?? 0), dRpm: (s) => -(pctOf(cur(s.rpm, period), prev(s.rpm, period)) ?? 0),
-    okDays: (s) => -okDays(s), upPins: (s) => upPins(s),
-    stock: (s) => -(s.stock ?? 9999),
+    dRevenue: (s) => pctOf(cur(s.revenue, period), prev(s.revenue, period)) ?? -9999, dRpm: (s) => pctOf(cur(s.rpm, period), prev(s.rpm, period)) ?? -9999,
+    okDays: (s) => okDays(s), upPins: (s) => upPins(s),
+    stock: (s) => s.stock ?? 9999,
   };
   const defSort: Record<View, string> = { traffic: "visits", revenue: "revenue", upload: "okDays", pins: "stock" };
   const sortKey = sorters[sort] ? sort : defSort[view];
+  const chg = (c: Cmp) => pctOf(cur(c, period), prev(c, period));
+  /** Проблемы для фильтра: считаются по выбранному периоду (пороги те же, что в колонке «Что случилось»). */
+  const PROBLEMS: [string, string, (s: CrmSite) => boolean][] = [
+    ["traffic", "упал трафик (от −15%)", (s) => (chg(s.visits) ?? 0) <= -15],
+    ["revenue", "упал доход (от −10%)", (s) => (chg(s.revenue) ?? 0) <= -10],
+    ["rpm", "упал RPM (от −15%)", (s) => (chg(s.rpm) ?? 0) <= -15],
+    ["rpmflat", "RPM упал, а трафик нет", (s) => (chg(s.rpm) ?? 0) <= -15 && (chg(s.den) ?? chg(s.visits) ?? -100) > -15],
+    ["clicks", "упали клики Pinterest (от −15%)", (s) => (chg(s.clicks) ?? 0) <= -15],
+    ["upload", "сбой заливки", (s) => (bySite.get(s.site) ?? []).some((x) => x.group === "upload" && x.sev !== "good")],
+    ["stock", "мало пинов в запасе", (s) => s.inPins && s.stock != null && s.stock < 7],
+    ["profile", "нет профиля Dolphin", (s) => s.inPins && !s.profile],
+    ["grow", "рост трафика или дохода (от +15%)", (s) => (chg(s.visits) ?? 0) >= 15 || (chg(s.revenue) ?? 0) >= 15],
+  ];
+  const probFn = PROBLEMS.find((p) => p[0] === problem)?.[2];
+  const SORTS: Record<View, [string, string][]> = {
+    traffic: [["visits", "визиты"], ["dVisits", "изменение визитов, %"], ["pinVisits", "визиты с Pinterest"], ["clicks", "клики Pinterest"], ["dClicks", "изменение кликов, %"], ["impressions", "показы"]],
+    revenue: [["revenue", "доход"], ["dRevenue", "изменение дохода, %"], ["rpm", "RPM"], ["dRpm", "изменение RPM, %"], ["den", "визиты сети"], ["dDen", "изменение визитов сети, %"]],
+    upload: [["okDays", "дней с заливкой"], ["upPins", "залито пинов"]],
+    pins: [["stock", "запас пинов"]],
+  };
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return sites.filter((s) => (!team || s.team === team) && (!kind || s.kind === kind) && (!onlyBad || bad(s).length > 0) && (!needle || s.site.includes(needle)))
+    const k = dir === "desc" ? 1 : -1;
+    // Сайты без данных по выбранной колонке всегда внизу, в какую бы сторону ни сортировали.
+    const empty = (s: CrmSite) => { const v = sorters[sortKey](s); return v === -9999 || v === -1 || v === 9999; };
+    return sites.filter((s) => (!team || s.team === team) && (!kind || s.kind === kind) && (!onlyBad || bad(s).length > 0) && (!probFn || probFn(s)) && (!needle || s.site.includes(needle)))
       .filter((s) => view !== "upload" && view !== "pins" ? true : s.inPins)
-      .sort((a, b) => sorters[sortKey](b) - sorters[sortKey](a) || a.site.localeCompare(b.site));
+      .sort((a, b) => Number(empty(a)) - Number(empty(b)) || k * (sorters[sortKey](b) - sorters[sortKey](a)) || a.site.localeCompare(b.site));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sites, team, kind, onlyBad, q, view, period, sortKey, bySite]);
+  }, [sites, team, kind, onlyBad, problem, q, view, period, sortKey, dir, bySite]);
+  // Клик по заголовку: первый раз — по убыванию, второй — по возрастанию. У «изменения» и запаса пинов первым идёт худшее.
+  const worstFirst = (k: string) => k.startsWith("d") && k !== "den" || k === "stock" || k === "okDays";
+  const pick = (k: string) => { if (sortKey === k) setDir(dir === "desc" ? "asc" : "desc"); else { setSort(k); setDir(worstFirst(k) ? "asc" : "desc"); } };
 
   const Th = ({ k, children, hint }: { k?: string; children: React.ReactNode; hint?: string }) => (
-    <th title={hint} className={`whitespace-nowrap text-right ${k ? "cursor-pointer select-none" : ""}`} onClick={k ? () => setSort(k) : undefined}>{children}{k && sortKey === k ? " ↓" : ""}</th>
+    <th title={hint} className={`whitespace-nowrap text-right ${k ? "cursor-pointer select-none hover:text-ink" : ""} ${k && sortKey === k ? "!text-ink" : ""}`} onClick={k ? () => pick(k) : undefined}>{children}{k ? (sortKey === k ? (dir === "desc" ? " ↓" : " ↑") : " ↕") : ""}</th>
   );
   const pLabel = period === "d" ? "день" : period === "w" ? "7 дн" : "30 дн";
-  const cols = view === "upload" ? 4 : view === "pins" ? 6 : view === "revenue" ? 6 : 6;
+  const cols = view === "upload" ? 4 : view === "pins" ? 6 : view === "revenue" ? 9 : 7;
 
   return (
     <div>
@@ -111,7 +151,7 @@ export function CrmSites({ sites, teams, signals, today, initialQ, initialTeam, 
       </div>
       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13.5px]">
         <div className="flex items-center gap-1.5"><span className="text-muted">Вид:</span>
-          {VIEWS.map(([k, label]) => <button key={k} type="button" className={`tab !py-1 ${view === k ? "active" : ""}`} onClick={() => { setView(k); setSort(""); }}>{label}</button>)}
+          {VIEWS.map(([k, label]) => <button key={k} type="button" className={`tab !py-1 ${view === k ? "active" : ""}`} onClick={() => { setView(k); setSort(""); setDir(worstFirst(defSort[k]) ? "asc" : "desc"); }}>{label}</button>)}
         </div>
         {(view === "traffic" || view === "revenue") && (
           <div className="flex items-center gap-1.5"><span className="text-muted">Период:</span>
@@ -122,20 +162,28 @@ export function CrmSites({ sites, teams, signals, today, initialQ, initialTeam, 
           <option value="">Ниша: все</option>
           {kinds.map((k) => <option key={k} value={k}>{k}</option>)}
         </select>
-        <label className="flex cursor-pointer items-center gap-1.5"><input type="checkbox" checked={onlyBad} onChange={(e) => setOnlyBad(e.target.checked)} /> только с проблемами</label>
+        <select className="input !w-auto !py-1" value={problem} onChange={(e) => setProblem(e.target.value)} title="Оставить только сайты с выбранной проблемой">
+          <option value="">Проблема: любая</option>
+          {PROBLEMS.map(([k, label, fn]) => <option key={k} value={k}>{label} ({sites.filter((s) => (!team || s.team === team) && fn(s)).length})</option>)}
+        </select>
+        <select className="input !w-auto !py-1" value={sortKey} onChange={(e) => pick(e.target.value)} title="По какой колонке сортировать">
+          {SORTS[view].map(([k, label]) => <option key={k} value={k}>Сортировка: {label}</option>)}
+        </select>
+        <button type="button" className="tab !py-1" onClick={() => setDir(dir === "desc" ? "asc" : "desc")} title="Перевернуть порядок">{dir === "desc" ? "↓ от большего" : "↑ от меньшего"}</button>
+        <label className="flex cursor-pointer items-center gap-1.5"><input type="checkbox" checked={onlyBad} onChange={(e) => setOnlyBad(e.target.checked)} /> только с сигналами</label>
         <input className="input !w-52 !py-1" placeholder="поиск по сайту" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       <p className="mb-2 text-[13px] text-muted">
         Сайтов: <b className="text-ink">{list.length}</b>
-        {(view === "traffic" || view === "revenue") && <> · рядом с числом — изменение к {period === "d" ? "тому же дню недели неделей раньше" : period === "w" ? "предыдущим 7 дням" : "предыдущим 30 дням"}; меньше 5% — серым</>}
+        {(view === "traffic" || view === "revenue") && <> · изменение (Δ) — к {period === "d" ? "тому же дню недели неделей раньше" : period === "w" ? "предыдущим 7 дням" : "предыдущим 30 дням"}; меньше 5% — серым</>}
         {view === "revenue" && <> · RPM — доход на 1000 визитов по счёту Ezoic (у сайта без Ezoic — на 1000 просмотров AdSense)</>}
       </p>
 
       <div className="table-wrap"><table className="table">
         <thead><tr>
           <th>Сайт</th>
-          {view === "traffic" && <><Th k="visits" hint="Визиты людей по Яндекс Метрике, без роботов">Визиты, {pLabel}</Th><Th k="pinVisits" hint="Визиты с Pinterest по Метрике (примерно половина: приложение приходит без источника)">С Pinterest</Th><Th k="clicks" hint="Клики на сайт по данным самого Pinterest; последний закрытый день сайта">Клики Pinterest</Th><Th k="impressions">Показы</Th><Th>Данные до</Th></>}
-          {view === "revenue" && <><Th k="revenue">Доход, {pLabel}</Th><Th k="rpm">RPM</Th><Th k="den" hint="Визиты по счёту рекламной сети (знаменатель RPM)">Визиты сети</Th><Th>Что случилось</Th><Th>Данные до</Th></>}
+          {view === "traffic" && <><Th k="visits" hint="Визиты людей по Яндекс Метрике, без роботов">Визиты, {pLabel}</Th><Th k="dVisits" hint="Изменение визитов в процентах">Δ визитов</Th><Th k="pinVisits" hint="Визиты с Pinterest по Метрике (примерно половина: приложение приходит без источника)">С Pinterest</Th><Th k="clicks" hint="Клики на сайт по данным самого Pinterest; последний закрытый день сайта">Клики Pinterest</Th><Th k="impressions">Показы</Th><Th>Данные до</Th></>}
+          {view === "revenue" && <><Th k="revenue">Доход, {pLabel}</Th><Th k="dRevenue" hint="Изменение дохода в процентах">Δ дохода</Th><Th k="rpm">RPM</Th><Th k="dRpm" hint="Изменение RPM в процентах">Δ RPM</Th><Th k="den" hint="Визиты по счёту рекламной сети (знаменатель RPM)">Визиты сети</Th><Th k="dDen" hint="Изменение визитов сети в процентах">Δ визитов</Th><Th>Что случилось</Th><Th>Данные до</Th></>}
           {view === "upload" && <><th>Последние 7 дней</th><Th k="okDays">Дней из 7</Th><Th k="upPins">Пинов</Th></>}
           {view === "pins" && <><Th k="stock" hint="До какого дня расписаны готовые пины">Пины до</Th><Th k="stock">Запас</Th><Th>Последняя заливка</Th><Th>Профиль Dolphin</Th><Th>Сигналы</Th></>}
         </tr></thead>
@@ -148,16 +196,20 @@ export function CrmSites({ sites, teams, signals, today, initialQ, initialTeam, 
                   <div className="text-[12.5px] text-muted">{TEAM_NAME[s.team] ?? s.team}{s.kind ? ` · ${s.kind}` : ""}</div>
                 </td>
                 {view === "traffic" && <>
-                  <td className="text-right tabular-nums"><Val c={s.visits} p={period} /></td>
+                  <td className="text-right tabular-nums"><Num c={s.visits} p={period} /></td>
+                  <td className="text-right tabular-nums"><Chg c={s.visits} p={period} /></td>
                   <td className="text-right tabular-nums"><Val c={s.pinVisits} p={period} /></td>
                   <td className="text-right tabular-nums"><Val c={s.clicks} p={period} /></td>
                   <td className="text-right tabular-nums"><Val c={s.impressions} p={period} /></td>
                   <td className="text-right text-[13px] text-muted whitespace-nowrap">{[s.mDay && `Метрика ${dm(s.mDay)}`, s.pDay && `Pinterest ${dm(s.pDay)}`].filter(Boolean).join(" · ") || "нет источников"}</td>
                 </>}
                 {view === "revenue" && <>
-                  <td className="text-right tabular-nums"><Val c={s.revenue} p={period} money /></td>
-                  <td className="text-right tabular-nums"><Val c={s.rpm} p={period} money /></td>
-                  <td className="text-right tabular-nums"><Val c={s.den} p={period} /></td>
+                  <td className="text-right tabular-nums"><Num c={s.revenue} p={period} money /></td>
+                  <td className="text-right tabular-nums"><Chg c={s.revenue} p={period} /></td>
+                  <td className="text-right tabular-nums"><Num c={s.rpm} p={period} money /></td>
+                  <td className="text-right tabular-nums"><Chg c={s.rpm} p={period} /></td>
+                  <td className="text-right tabular-nums"><Num c={s.den} p={period} /></td>
+                  <td className="text-right tabular-nums"><Chg c={s.den} p={period} /></td>
                   <td className={`text-right ${why.tone}`}>{why.text}</td>
                   <td className="text-right text-[13px] text-muted">{s.rDay ? dm(s.rDay) : "сеть не подключена"}</td>
                 </>}

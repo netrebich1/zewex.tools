@@ -11,7 +11,8 @@
  */
 import { prisma } from "@/lib/db";
 import { TZ, dayKey } from "@/lib/pins/runs/stats";
-import { collectGrid } from "./grid";
+import { clusterTitle, collectGrid } from "./grid";
+import { urlWeeks } from "./stats";
 import { UPLOAD_ERR_SHORT } from "./uploads";
 
 export const CRM_SCOPE = "crm";
@@ -43,7 +44,9 @@ export type CrmSite = {
 };
 export type CrmSignal = { sev: "bad" | "warn" | "good"; group: "traffic" | "revenue" | "upload" | "pins" | "data"; site: string; team: string; text: string; score: number };
 export type CrmTeam = { slug: string; name: string; sites: number; mDay: string; rDay: string; pDay: string; hasMetrika: boolean; hasRevenue: boolean };
-export type CrmData = { at: string; today: string; teams: CrmTeam[]; sites: CrmSite[]; signals: CrmSignal[] };
+/** Общий трафик кластера статей на сайте (Метрика, страницы входа): все статьи кластера старше 3 дней, без порога по визитам. */
+export type CrmCluster = { team: string; site: string; kind: string; key: string; title: string; total: number; pages: number; young: number; v7: number; p7: number; d1: number; pd1: number };
+export type CrmData = { at: string; today: string; teams: CrmTeam[]; sites: CrmSite[]; signals: CrmSignal[]; clusters: CrmCluster[] };
 
 const KIND: Record<string, string> = { women: "женские", decor: "декор", food: "кулинария" };
 type Series = Map<string, number>;
@@ -59,12 +62,13 @@ const cmpOf = (s: Series | undefined, end: string): Cmp => (!s?.size || !end ? N
 /** Изменение в процентах; null — сравнивать не с чем. */
 export const pct = (cur: number | null, prev: number | null): number | null => (cur == null || prev == null || prev <= 0 ? null : Math.round(((cur - prev) / prev) * 100));
 
-async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; sites: CrmSite[] } | null> {
+async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; sites: CrmSite[]; clusters: CrmCluster[] } | null> {
   const team = await prisma.team.findUnique({ where: { slug }, select: { id: true, name: true } });
   if (!team) return null;
   const from = addDays(today, -70);
+  const weeks = await urlWeeks(slug);
   const [grid, stat, rev, pinSites, access] = await Promise.all([
-    collectGrid(slug, today),
+    collectGrid(slug, today, weeks),
     prisma.prjStatDay.findMany({ where: { teamId: team.id, day: { gte: from } }, select: { source: true, site: true, day: true, estimate: true, visits: true, pinVisits: true, outboundClicks: true, impressions: true } }),
     prisma.prjRevStat.findMany({ where: { teamId: team.id, day: { gte: from } }, select: { source: true, site: true, day: true, revenue: true, visits: true, pageviews: true } }),
     prisma.pinSite.findMany({ where: { teamId: team.id }, select: { id: true, name: true, wpConnectionId: true } }),
@@ -161,7 +165,13 @@ async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; 
       sRevenue: rDay && s?.r.size ? Array.from({ length: 30 }, (_, i) => round2(s.r.get(addDays(rDay, i - 29)) ?? 0)) : [],
     });
   }
-  return { team: { slug, name: team.name, sites: sites.length, mDay, rDay, pDay, hasMetrika: !!mDay, hasRevenue: !!rDay }, sites };
+  const clusters: CrmCluster[] = [];
+  for (const g of grid) {
+    const kind = KIND[g.kind] ?? g.kind;
+    for (const [key, c] of Object.entries(g.clusters)) if (c?.traffic) clusters.push({ team: slug, site: g.domain, kind, key, title: clusterTitle(key), total: c.total, pages: c.traffic.n, young: c.traffic.young, v7: c.traffic.v7, p7: c.traffic.p7, d1: c.traffic.d1, pd1: c.traffic.pd1 });
+    if (g.old?.traffic) clusters.push({ team: slug, site: g.domain, kind, key: "old", title: "СТАРЫЕ СТАТЬИ", total: g.old.pages, pages: g.old.traffic.n, young: g.old.traffic.young, v7: g.old.traffic.v7, p7: g.old.traffic.p7, d1: g.old.traffic.d1, pd1: g.old.traffic.pd1 });
+  }
+  return { team: { slug, name: team.name, sites: sites.length, mDay, rDay, pDay, hasMetrika: !!mDay, hasRevenue: !!rDay }, sites, clusters };
 }
 
 /** Сигналы: что требует внимания. score — для сортировки внутри важности (больше — выше). */
@@ -214,9 +224,9 @@ export function crmSignals(sites: CrmSite[], teams: CrmTeam[], today: string): C
 
 export async function buildCrm(): Promise<CrmData> {
   const today = new Date().toLocaleDateString("en-CA", { timeZone: process.env.SHEETS_TZ || "Europe/Kyiv" });
-  const teams: CrmTeam[] = []; const sites: CrmSite[] = [];
-  for (const slug of CRM_TEAMS) { const r = await buildTeam(slug, today); if (r) { teams.push(r.team); sites.push(...r.sites); } }
-  return { at: new Date().toISOString(), today, teams, sites, signals: crmSignals(sites, teams, today) };
+  const teams: CrmTeam[] = []; const sites: CrmSite[] = []; const clusters: CrmCluster[] = [];
+  for (const slug of CRM_TEAMS) { const r = await buildTeam(slug, today); if (r) { teams.push(r.team); sites.push(...r.sites); clusters.push(...r.clusters); } }
+  return { at: new Date().toISOString(), today, teams, sites, signals: crmSignals(sites, teams, today), clusters };
 }
 
 export async function crmTick(): Promise<{ sites: number; signals: number }> {
