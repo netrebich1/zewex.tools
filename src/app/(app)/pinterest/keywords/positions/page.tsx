@@ -5,6 +5,7 @@ import { nicheLabel } from "@/lib/keywords/types";
 import { Alert, Badge, Empty, PageHeader, type SearchParams } from "@/components/ui";
 import { KeywordsNav } from "@/components/keywords/KeywordsNav";
 import { OldReport } from "./OldReport";
+import { Matrix } from "./Matrix";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ export default async function KeywordsPositionsPage({ searchParams }: { searchPa
   await requireKeywords();
   const sp = await searchParams;
   const src = one(sp.src) || "";
-  const view = one(sp.view) === "keys" || one(sp.site) ? "keys" : "sites";
+  const view = one(sp.view) === "keys" || one(sp.site) ? "keys" : one(sp.view) === "sites" ? "sites" : "dyn";
   const domain = one(sp.site)?.trim() || "";
   const team = one(sp.team) || "";
   const bucket = one(sp.b) || "";
@@ -35,7 +36,7 @@ export default async function KeywordsPositionsPage({ searchParams }: { searchPa
 
   const qs = (over: Record<string, string>) => {
     const p = new URLSearchParams();
-    const base: Record<string, string> = { round: round && round !== rounds[0] ? round.round : "", view: view === "keys" ? "keys" : "", site: domain, team, b: bucket, q };
+    const base: Record<string, string> = { round: round && round !== rounds[0] ? round.round : "", view: view === "dyn" ? "" : view, site: domain, team, b: bucket, q };
     for (const [k, v] of Object.entries({ ...base, ...over })) if (v) p.set(k, v);
     const s = p.toString();
     return s ? `?${s}` : "?";
@@ -45,12 +46,13 @@ export default async function KeywordsPositionsPage({ searchParams }: { searchPa
       <PageHeader
         title="Позиции"
         subtitle="На каком месте стоят наши сайты в выдаче Pinterest. Место — номер пина со ссылкой на сайт среди пинов без рекламы. Снимают «чистые» аккаунты-наблюдатели ночью; место считается по большинству аккаунтов."
-        back={domain ? { href: `/pinterest/keywords/positions${old ? "?src=old" : qs({ site: "", view: "" })}`, label: "Все сайты" } : undefined}
+        back={domain ? { href: `/pinterest/keywords/positions${old ? "?src=old" : qs({ site: "", view: "sites" })}`, label: "Все сайты" } : undefined}
       />
       <KeywordsNav />
       <div className="mb-3 flex flex-wrap items-center gap-1.5">
-        <Link href={qs({ view: "", site: "", b: "", q: "" })} className={`tab ${!old && view === "sites" ? "active" : ""}`}>По сайтам</Link>
-        <Link href={qs({ view: "keys", site: "" })} className={`tab ${!old && view === "keys" ? "active" : ""}`}>По ключам</Link>
+        <Link href="?" className={`tab ${!old && view === "dyn" ? "active" : ""}`}>Динамика по ключам</Link>
+        <Link href={qs({ view: "sites", site: "", b: "", q: "" })} className={`tab ${!old && view === "sites" ? "active" : ""}`}>По сайтам</Link>
+        <Link href={qs({ view: "keys", site: "" })} className={`tab ${!old && view === "keys" ? "active" : ""}`}>Сайт на ключе: страницы и скрины</Link>
         <Link href="?src=old" className={`tab ${old ? "active" : ""}`}>Старые снимки (рабочий аккаунт)</Link>
       </div>
     </>
@@ -64,6 +66,11 @@ export default async function KeywordsPositionsPage({ searchParams }: { searchPa
     );
   }
 
+  if (view === "dyn") {
+    const top = one(sp.top);
+    const days = Number(one(sp.days)) || 14;
+    return <Matrix rounds={rounds} header={header} sp={{ top: top === "all" ? "" : top || "10", sort: one(sp.sort) || "", niche: one(sp.niche) || "", year: one(sp.year) || "", q, days: [7, 14, 30].includes(days) ? days : 14 }} />;
+  }
   const prev = rounds[rounds.indexOf(round) + 1] ?? null;
   const data = await obsReport(round.round, prev?.round ?? null);
   const teams = [...new Set(data.sites.map((s) => s.team).filter(Boolean))].sort();
@@ -77,7 +84,7 @@ export default async function KeywordsPositionsPage({ searchParams }: { searchPa
       {rounds.slice(0, 10).map((r) => (
         <Link key={r.round} href={qs({ round: r === rounds[0] ? "" : r.round })} className={`tab ${r === round ? "active" : ""}`}>ночь {roundLabel(r.round)}</Link>
       ))}
-      <span className="help">аккаунтов: {data.observers.length} ({data.observers.map(obsLabel).join(", ")}) · проверено ключей {fmt(data.keysChecked)} из {fmt(data.keysAll)} с частотой «в работе» ({pct(data.keysChecked, data.keysAll)})</span>
+      <span className="help">аккаунтов: {data.observers.length} ({data.observers.map(obsLabel).join(", ")}) · проверено ключей {fmt(data.keysChecked)} из {fmt(data.keysAll)} «в работе» ({pct(data.keysChecked, data.keysAll)})</span>
     </div>
   );
   const move = (p: ObsPair) => {
@@ -113,7 +120,7 @@ export default async function KeywordsPositionsPage({ searchParams }: { searchPa
           <div className="mb-3 flex flex-wrap items-center gap-1.5">
             {BUCKETS.map(([b, l]) => <Link key={b} href={qs({ b })} scroll={false} className={`tab ${bucket === b ? "active" : ""}`}>{l} <span className="help">{fmt(all.filter((p) => inB(p, b)).length)}</span></Link>)}
             <form className="ml-auto flex items-center gap-1.5" action="">
-              {!domain && <input type="hidden" name="view" value="keys" />}
+              <input type="hidden" name="view" value="keys" />
               {domain && <input type="hidden" name="site" value={domain} />}
               {bucket && <input type="hidden" name="b" value={bucket} />}
               {round !== rounds[0] && <input type="hidden" name="round" value={round.round} />}
@@ -133,13 +140,13 @@ export default async function KeywordsPositionsPage({ searchParams }: { searchPa
                 </thead>
                 <tbody>
                   {rows.slice(0, 1000).map((p) => (
-                    <tr key={`${p.keywordId}|${p.domain}`} className="border-b border-line/70 align-top">
+                    <tr key={`${p.keywordId}|${p.variant}|${p.domain}`} className="border-b border-line/70 align-top">
                       <td className="py-1.5 pr-3">
                         <a href={`https://www.pinterest.com/search/pins/?q=${encodeURIComponent(p.phrase)}`} target="_blank" rel="noreferrer" className="font-semibold text-ink hover:underline">{p.phrase}</a>
                         <div className="help">{nicheLabel(p.niche)}</div>
                       </td>
                       <td className="py-1.5 pr-3 text-right">{fmt(p.demand)}</td>
-                      <td className="py-1.5 pr-3"><Link href={qs({ site: p.domain, view: "" })} className="text-brand hover:underline">{p.domain}</Link><div className="help">{p.team}</div></td>
+                      <td className="py-1.5 pr-3"><Link href={qs({ site: p.domain, view: "keys" })} className="text-brand hover:underline">{p.domain}</Link><div className="help">{p.team}</div></td>
                       <td className="py-1.5 pr-3 text-right">{p.place != null ? <b className="text-[15px]">{p.place}</b> : p.found ? <span className="help" title="Стоит не у большинства аккаунтов">нет<br />лучшее {p.best}</span> : <span className="help">нет</span>}</td>
                       <td className="py-1.5 pr-3 whitespace-nowrap">
                         {Object.entries(p.places).map(([o, v]) => <span key={o} className="mr-2">{obsLabel(o)}: {v != null ? <b>{v}</b> : <span className="help">—</span>}</span>)}
@@ -204,7 +211,7 @@ export default async function KeywordsPositionsPage({ searchParams }: { searchPa
               <tbody>
                 {sites.map((s) => (
                   <tr key={s.domain} className="border-b border-line/70">
-                    <td className="py-1.5 pr-3"><Link href={qs({ site: s.domain })} className="font-semibold text-brand hover:underline">{s.domain}</Link></td>
+                    <td className="py-1.5 pr-3"><Link href={qs({ site: s.domain, view: "keys" })} className="font-semibold text-brand hover:underline">{s.domain}</Link></td>
                     <td className="py-1.5 pr-3">{s.team || "—"}</td>
                     <td className="py-1.5 pr-3 text-right">{fmt(s.written)}</td>
                     <td className="py-1.5 pr-3 text-right">{fmt(s.writtenChecked)}</td>

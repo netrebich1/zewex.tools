@@ -1,6 +1,7 @@
 /**
  * Загрузка съёма позиций аккаунтами-наблюдателями (Dolphin) в «Подбор ключей» → «Позиции».
  *   npx tsx scripts/keywords/import-positions.ts --round=2026-12-15 --observer=allposition1 <out.jsonl> [--shots=<папка со скринами>]
+ * Поле v строки — вариант запроса ("" или "2027": тот же ключ с годом).
  * Файл пишет сборщик на ПК (keyword-data/positions-night/collect.cjs): строка = один ключ: {t, id, q, total, pins[], ours[], shot}.
  * Повторный запуск безопасен: ключ, уже загруженный за этот заход этим наблюдателем, пропускается (скрин дописывается).
  * Место = порядковый номер пина среди пинов без рекламы. «Наш» = домен ссылки из раздела «Сайты».
@@ -18,20 +19,21 @@ const round = opt("round"), observer = opt("observer"), shotsDir = opt("shots");
 if (!file || !/^\d{4}-\d{2}-\d{2}$/.test(round) || !observer) throw new Error("Нужны файл, --round=ГГГГ-ММ-ДД и --observer=имя");
 
 type Pin = { ad?: number; id?: string; link?: string; dom?: string; t?: string; c?: string; s?: number | null; v?: number; st?: number; u?: string };
-type Row = { t: string; id: string; q: string; total: number; pins: Pin[]; shot?: { file?: string } | null };
+type Row = { t: string; id: string; q: string; v?: string; total: number; pins: Pin[]; shot?: { file?: string } | null };
 const hostOf = (u: string | undefined) => { try { return u ? new URL(u).hostname.toLowerCase().replace(/^www\./, "") : ""; } catch { return ""; } };
 
 async function main() {
   const rows = readFileSync(file!, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l) as Row; } catch { return null; } }).filter((r): r is Row => !!r && !!r.id);
   const owned = new Set(await ownedDomainList());
-  const have = new Map((await prisma.kwPosCheck.findMany({ where: { round, observer }, select: { id: true, keywordId: true, shot: true } })).map((c) => [c.keywordId, c]));
+  const have = new Map((await prisma.kwPosCheck.findMany({ where: { round, observer }, select: { id: true, keywordId: true, variant: true, shot: true } })).map((c) => [`${c.keywordId}|${c.variant}`, c]));
   const known = new Set((await prisma.kwKeyword.findMany({ where: { id: { in: rows.map((r) => r.id) } }, select: { id: true } })).map((k) => k.id));
   let added = 0, skipped = 0, shots = 0, withUs = 0;
   for (const r of rows) {
     if (!known.has(r.id)) { skipped++; continue; }
     let shot: string | null = null;
     const local = r.shot?.file ? join(shotsDir || ".", basename(r.shot.file.replace(/\\/g, "/"))) : "";
-    const ex = have.get(r.id);
+    const variant = (r.v ?? "").slice(0, 8);
+    const ex = have.get(`${r.id}|${variant}`);
     if (local && shotsDir && existsSync(local) && !ex?.shot) {
       shot = `keywords/shots/${round}/${observer}/${basename(local)}`;
       await writeFileAtomic(shot, readFileSync(local));
@@ -50,7 +52,7 @@ async function main() {
     if (ours.length) withUs++;
     await prisma.kwPosCheck.create({
       data: {
-        keywordId: r.id, observer, round, takenAt: new Date(r.t), total: r.pins?.length ?? 0, ads: (r.pins ?? []).filter((p) => p.ad).length,
+        keywordId: r.id, observer, round, variant, takenAt: new Date(r.t), total: r.pins?.length ?? 0, ads: (r.pins ?? []).filter((p) => p.ad).length,
         video: org.filter((p) => p.v).length, story: org.filter((p) => p.st).length, noLink: org.filter((p) => !p.link).length,
         ourBest: ours.length ? ours[0].position : null, ourCount: ours.length, shot, pins: { create: pins },
       },

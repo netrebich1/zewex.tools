@@ -2292,6 +2292,8 @@ model KwPosCheck {
   observer  String     @db.VarChar(40)
   /// Заход: дата начала ночи, ГГГГ-ММ-ДД
   round     String     @db.VarChar(10)
+  /// Вариант запроса: "" — ключ как есть, "2027" — тот же ключ с годом
+  variant   String     @default("") @db.VarChar(8)
   takenAt   DateTime
   /// Пинов в ответе, из них реклама; среди обычных — видео, idea-пины, без ссылки
   total     Int        @default(0)
@@ -2306,7 +2308,7 @@ model KwPosCheck {
   shot      String?    @db.VarChar(255)
   pins      KwPosPin[]
 
-  @@unique([keywordId, observer, round])
+  @@unique([keywordId, observer, round, variant])
   @@index([round, observer])
   @@index([keywordId, takenAt])
 }
