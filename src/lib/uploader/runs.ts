@@ -57,6 +57,8 @@ export async function createRun(me: CurrentUser, input: CreateRunInput): Promise
     const preview = await previewDay(s.id, s.name, input.day, now);
     if (!preview) { skip(ERROR_LABELS.no_file, "no_file"); continue; }
     if (!acc?.profileId) { skip("профиль Dolphin не сопоставлен", "profile_not_found"); continue; }
+    // Расписание агента: сайты чужой команды (их Dolphin этот агент не откроет) в запуск не пишем вовсе — их заливает агент той команды.
+    if (input.source === "schedule" && agentTeam && profileTeam.get(acc.profileId) !== agentTeam) continue;
     if (agentTeam && profileTeam.get(acc.profileId) !== agentTeam) { skip("профиль из Dolphin другой команды — запускайте агентом этой команды", "profile_not_found"); continue; }
     if (acc.status === "needs_login") { skip(ERROR_LABELS.not_logged_in, "not_logged_in"); continue; }
     if (acc.status === "off" || acc.status === "banned") { skip(`аккаунт: ${acc.status === "off" ? "выключен" : "заблокирован"}`); continue; }
