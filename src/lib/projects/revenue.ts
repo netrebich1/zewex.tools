@@ -101,6 +101,24 @@ async function fetchEzoic(key: string): Promise<Fetched> {
 // ───────────────────────────── Mediavine ─────────────────────────────
 
 const MEDIAVINE = "https://dashboard.mediavine.com/api/v1";
+const MV_KEY_ERR = "Mediavine: ключ истёк или не подходит — нужен новый (закладка «Ключ Mediavine → портал»)";
+
+/**
+ * Каким аккаунтам Mediavine, подключённым этим пользователем, нужен новый ключ: срок в ключе вышел или Mediavine его отверг.
+ * Для большого окна-напоминания на всех страницах; сбой запроса не должен ронять страницу.
+ */
+export async function mediavineKeyAlerts(userId: string): Promise<Array<{ label: string; exp: string | null }>> {
+  try {
+    const accs = await prisma.prjRevAccount.findMany({ where: { source: "mediavine", updatedById: userId }, select: { label: true, secretEnc: true, lastError: true } });
+    const out: Array<{ label: string; exp: string | null }> = [];
+    for (const a of accs) {
+      let exp: string | null = null;
+      try { exp = mediavineKeyInfo(decryptSecret(a.secretEnc))?.exp ?? null; } catch { /* ключ шифрования сменился — тоже нужен новый */ }
+      if (!exp || Date.parse(exp) < Date.now() || a.lastError === MV_KEY_ERR) out.push({ label: a.label, exp });
+    }
+    return out;
+  } catch { return []; }
+}
 
 /** Что зашито в ключ Mediavine (JWT): номер пользователя и срок. Подпись не проверяем — это делает сам Mediavine. */
 export function mediavineKeyInfo(jwt: string): { userId: number; exp: string } | null {
@@ -115,7 +133,7 @@ export function mediavineKeyInfo(jwt: string): { userId: number; exp: string } |
 
 async function mv<T>(jwt: string, path: string, attempt = 0): Promise<T> {
   const r = await fetch(`${MEDIAVINE}${path}`, { headers: { Authorization: `Bearer ${jwt}`, Accept: "application/json" }, signal: AbortSignal.timeout(30_000) });
-  if (r.status === 401 || r.status === 403) { const e = new Error("Mediavine: ключ истёк или не подходит — вставьте новый в «Заливка в Pinterest → Настройки»") as ApiError; e.status = r.status; throw e; }
+  if (r.status === 401 || r.status === 403) { const e = new Error(MV_KEY_ERR) as ApiError; e.status = r.status; throw e; }
   if ((r.status === 429 || r.status >= 500) && attempt < 2) { await sleep(3000 * (attempt + 1)); return mv<T>(jwt, path, attempt + 1); }
   if (!r.ok) { const e = new Error(`Mediavine ${path.split("?")[0]}: HTTP ${r.status}`) as ApiError; e.status = r.status; throw e; }
   return (await r.json()) as T;
@@ -150,7 +168,7 @@ async function fetchMediavine(jwt: string): Promise<Fetched> {
   const sites = await mediavineSites(jwt);
   // Дни Mediavine — по времени восточного побережья США; «вчера» кабинет отдаёт уже с утра (сначала оценкой, потом уточняет).
   const date2 = addDays(todayIn("America/New_York"), -1), date1 = addDays(date2, -(KEEP_DAYS - 1));
-  const rows: Row[] = [], failed: string[] = []; let firstErr: string | null = null;
+  const rows: Row[] = [], failed: string[] = [], closed: string[] = []; let firstErr: string | null = null;
   for (const s of sites) {
     try {
       const j = await mv<{ earnings?: Array<Record<string, unknown>> }>(jwt, `/sites/${s.id}/reports/metrics/earnings?start_date=${date1}&end_date=${date2}`);
@@ -160,14 +178,17 @@ async function fetchMediavine(jwt: string): Promise<Fetched> {
         if (isDay(day) && day >= date1 && day <= date2) rows.push({ site: s.domain, day, revenue: num(r.revenue), visits: r.sessions == null ? null : Math.round(num(r.sessions)), pageviews: r.pageviews == null ? null : Math.round(num(r.pageviews)) });
       }
     } catch (e) {
-      const st = (e as ApiError).status; if (st === 401 || st === 403) throw e;
+      // 401/403 на отчёт одного сайта при рабочем ключе: Mediavine не даёт отчёт по этому сайту (не запущен или нет прав) — пропускаем молча.
+      const st = (e as ApiError).status; if (st === 401 || st === 403) { closed.push(s.domain); await sleep(300); continue; }
       failed.push(s.domain); firstErr ??= e instanceof Error ? e.message.slice(0, 120) : String(e);
       console.warn(`[revenue] mediavine ${s.domain}: не собран: ${e instanceof Error ? e.message.slice(0, 160) : String(e)}`);
     }
     await sleep(500);
   }
-  if (sites.length && failed.length === sites.length) throw new Error(firstErr ?? "Mediavine: ни один сайт не собран");
-  return { rows, sites: sites.map((s) => s.domain), failed, firstErr, date1 };
+  if (sites.length && closed.length === sites.length) { const e = new Error(MV_KEY_ERR) as ApiError; e.status = 401; throw e; }
+  if (sites.length && failed.length + closed.length === sites.length) throw new Error(firstErr ?? "Mediavine: ни один сайт не собран");
+  if (closed.length) console.log(`[revenue] mediavine: отчёт закрыт у ${closed.length} сайтов: ${closed.join(", ")}`);
+  return { rows, sites: sites.filter((s) => !closed.includes(s.domain)).map((s) => s.domain), failed, firstErr, date1 };
 }
 
 // ───────────────────────────── Google AdSense ─────────────────────────────

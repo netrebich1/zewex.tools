@@ -2,6 +2,8 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { toolWhere } from "@/lib/permissions";
 import { Shell, type NavSection } from "@/components/Shell";
+import { MediavineKeyAlert } from "@/components/MediavineKeyAlert";
+import { mediavineKeyAlerts } from "@/lib/projects/revenue";
 
 /** Боковое меню: только рабочие инструменты, открытые этому пользователю. Сбой запроса не должен ронять страницу. */
 async function loadNav(user: Parameters<typeof toolWhere>[0]): Promise<NavSection[]> {
@@ -19,5 +21,7 @@ async function loadNav(user: Parameters<typeof toolWhere>[0]): Promise<NavSectio
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
   const nav = await loadNav(user);
-  return <Shell user={user} nav={nav}>{children}</Shell>;
+  // Ключ Mediavine живёт 7 дней: тому, кто его подключал, на любой странице показываем большое окно, когда нужен новый.
+  const mv = user.superAdmin ? await mediavineKeyAlerts(user.id) : [];
+  return <><Shell user={user} nav={nav}>{children}</Shell>{mv.length > 0 && <MediavineKeyAlert items={mv} />}</>;
 }

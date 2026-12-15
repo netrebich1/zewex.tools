@@ -384,32 +384,46 @@ export async function addEzoicAccountAction(_p: FormState, f: FormData): Promise
   } catch (e) { return fail(e); }
 }
 
+export type MvKeyResult = { ok?: string; error?: string; needTeam?: boolean };
+
 /**
- * Аккаунт Mediavine команды: ключ — JWT из браузера (localStorage кабинета), проверяем запросом списка сайтов, храним зашифрованным.
+ * Аккаунт Mediavine: ключ — JWT из браузера (localStorage кабинета), проверяем запросом списка сайтов, храним зашифрованным.
  * Новый ключ того же пользователя Mediavine заменяет старый (ключ живёт 7 дней), собранные дни остаются.
+ * Без teamId годится только для замены ключа уже подключённого аккаунта — иначе needTeam.
  */
-export async function addMediavineAccountAction(_p: FormState, f: FormData): Promise<FormState> {
-  const me = await requireUploader();
+async function saveMediavineKey(me: CurrentUser, raw: string, teamId: string, labelIn: string): Promise<MvKeyResult> {
   if (!me.superAdmin) return { error: "Аккаунты рекламных сетей подключает только главный администратор" };
-  const teamId = str(f, "teamId");
-  const team = await prisma.team.findUnique({ where: { id: teamId }, select: { name: true } });
-  if (!team) return { error: "Команда не найдена" };
-  const key = str(f, "key").replace(/^"+|"+$/g, "").replace(/^Bearer\s+/i, "").trim();
+  const key = raw.trim().replace(/^"+|"+$/g, "").replace(/^Bearer\s+/i, "").trim();
   const info = mediavineKeyInfo(key);
-  if (!info) return { error: "Это не похоже на ключ Mediavine. Нужна строка jwt: около 270 символов, начинается с «eyJ», внутри две точки. Скопируйте её кнопкой из инструкции ниже." };
-  if (Date.parse(info.exp) < Date.now()) return { error: `Этот ключ уже истёк ${new Date(info.exp).toLocaleDateString("ru-RU")}. Откройте кабинет Mediavine заново (выйдите и войдите) и скопируйте свежий.` };
+  if (!info) return { error: "Это не похоже на ключ Mediavine. Нужна строка jwt: около 270 символов, начинается с «eyJ», внутри две точки." };
+  const till = new Date(info.exp).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
+  if (Date.parse(info.exp) < Date.now()) return { error: `Этот ключ уже истёк ${till}. В кабинете Mediavine нажмите Sign out, войдите снова и нажмите закладку ещё раз.` };
+  const hint = `id ${info.userId}`;
+  const same = await prisma.prjRevAccount.findFirst({ where: { source: "mediavine", hint }, select: { id: true, label: true } });
+  if (!same) {
+    if (!teamId) return { needTeam: true };
+    if (!(await prisma.team.findUnique({ where: { id: teamId }, select: { id: true } }))) return { error: "Команда не найдена" };
+  }
   try {
     const sites = await mediavineSites(key);
-    const hint = `id ${info.userId}`;
-    const till = new Date(info.exp).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
-    const label = (str(f, "label") || `Mediavine ${sites[0]?.domain ?? hint}`).slice(0, 120);
-    const same = await prisma.prjRevAccount.findFirst({ where: { source: "mediavine", hint }, select: { id: true, label: true } });
-    const data = { secretEnc: encryptSecret(key), hint, label: str(f, "label") ? label : same?.label ?? label, updatedById: me.id, lastSyncAt: null, lastTryAt: null, lastError: null };
+    const label = (labelIn || same?.label || `Mediavine ${sites[0]?.domain ?? hint}`).slice(0, 120);
+    const data = { secretEnc: encryptSecret(key), hint, label, updatedById: me.id, lastSyncAt: null, lastTryAt: null, lastError: null };
     if (same) await prisma.prjRevAccount.update({ where: { id: same.id }, data });
     else await prisma.prjRevAccount.create({ data: { teamId, source: "mediavine", ...data } });
-    refresh(`${BASE}/settings`);
-    return { ok: `Ключ принят: в аккаунте Mediavine сайтов — ${sites.length} (${sites.map((x) => x.domain).join(", ")}). Ключ действует до ${till} — после этого вставьте новый. Первый сбор начнётся в течение 10 минут, дальше — каждые 6 часов.` };
-  } catch (e) { return fail(e); }
+    refresh(`${BASE}/settings`); refresh(`${BASE}/mediavine`);
+    return { ok: `Ключ принят и действует до ${till}. Сайтов в аккаунте Mediavine: ${sites.length}. Сбор доходов начнётся в течение 10 минут, дальше — каждые 6 часов.` };
+  } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
+}
+
+/** Форма в настройках: ключ вставлен руками. */
+export async function addMediavineAccountAction(_p: FormState, f: FormData): Promise<FormState> {
+  const r = await saveMediavineKey(await requireUploader(), str(f, "key"), str(f, "teamId"), str(f, "label"));
+  return r.ok ? { ok: r.ok } : { error: r.error ?? "Выберите команду" };
+}
+
+/** Закладка «Ключ Mediavine → портал»: ключ пришёл со страницы кабинета; команда нужна только для нового аккаунта. */
+export async function saveMediavineKeyAction(key: string, teamId = ""): Promise<MvKeyResult> {
+  return saveMediavineKey(await requireUploader(), String(key ?? "").slice(0, 2000), String(teamId ?? ""), "");
 }
 
 /** Отключить аккаунт рекламной сети: удаляется запись и все собранные по нему дни. */
