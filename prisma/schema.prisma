@@ -32,6 +32,8 @@ enum Adapter {
   OPENAI_COMPAT
   DATAFORSEO
   SERPAPI
+  /// Прокси профилей Dolphin (заливка в Pinterest): только баланс и починка прокси, не слоты
+  PROXYLINE
 }
 
 enum Capability {
@@ -2963,11 +2965,12 @@ model UplTeamToken {
   updatedAt   DateTime @updatedAt
 }
 
-/// Ключ API Proxyline команды (прокси профилей Dolphin, 15.12.2026): баланс в шапке и починка прокси при сбое заливки (src/lib/uploader/proxy.ts)
+/// Настройки прокси команды (Proxyline, 15.12.2026): автопочинка вкл/выкл, срок продления, последний баланс (src/lib/uploader/proxy.ts)
 model UplProxyKey {
   teamId      String    @id @db.VarChar(191)
-  keyEnc      String    @db.Text
-  hint        String    @db.VarChar(32)
+  /// С 15.12.2026 сам ключ — на странице «Ключи» (провайдер Proxyline, командный ключ); здесь старый ввод, если был
+  keyEnc      String?   @db.Text
+  hint        String?   @db.VarChar(32)
   /// Чинить самому: проверка → продление → замена; выкл — только журнал
   auto        Boolean   @default(true)
   /// Срок продления и новой покупки, дней (5…360 — как принимает Proxyline)

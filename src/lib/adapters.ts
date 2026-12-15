@@ -98,6 +98,14 @@ export async function checkKey(p: ProviderLike, secret: string, probeModel?: str
       const bal = data.tasks?.[0]?.result?.[0]?.money?.balance;
       return { ok: true, note: bal != null ? `Ключ работает, баланс $${bal.toFixed(2)}` : "Ключ работает" };
     }
+    if (p.adapter === "PROXYLINE") {
+      const res = await fetch(joinUrl(p.baseUrl, "balance/"), { headers: { "API-KEY": secret, Accept: "application/json" }, signal: AbortSignal.timeout(20000) });
+      const data = (await readJson(res)) as { balance?: number | string };
+      if (res.status === 401 || res.status === 403) return { ok: false, note: "Proxyline не принял ключ API" };
+      if (!res.ok) return { ok: false, note: errorMessage(data, res.status) };
+      const bal = data?.balance != null && Number.isFinite(Number(data.balance)) ? Number(data.balance) : null;
+      return { ok: true, note: bal != null ? `Ключ работает, баланс ${bal.toFixed(2)}` : "Ключ работает" };
+    }
     if (p.adapter === "SERPAPI") {
       const res = await fetch(withQueryKey(p, joinUrl(p.baseUrl, "account.json"), secret), { signal: AbortSignal.timeout(20000) });
       const data = (await readJson(res)) as { error?: string; total_searches_left?: number; plan_searches_left?: number };

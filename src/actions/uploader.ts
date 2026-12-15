@@ -17,7 +17,7 @@ import { setFor } from "@/lib/uploader/sets";
 import { agentTeamId, agentTeamOptions, profileAllowed, profileScope, teamTokenRows } from "@/lib/uploader/teams";
 import { metrikaCounters } from "@/lib/projects/stats";
 import { ezoicDomains } from "@/lib/projects/revenue";
-import { PL_PERIODS, forgetTeamBalance, forgetTeamProxies, plBalance, plProxies } from "@/lib/uploader/proxyline";
+import { PL_PERIODS, proxyTeamIds } from "@/lib/uploader/proxyline";
 
 export type FormState = { error?: string; ok?: string };
 export type TokenState = FormState & { token?: string };
@@ -308,29 +308,6 @@ export async function saveDolphinTokenAction(_p: FormState, f: FormData): Promis
   } catch (e) { return fail(e); }
 }
 
-/**
- * Ключ API Proxyline команды (владелец 15.12.2026): баланс в шапке и починка прокси при сбое заливки. Перед сохранением
- * проверяем ключ запросом баланса и списка прокси (ничего не покупаем). Меняет администратор или лид команды.
- */
-export async function saveProxyKeyAction(_p: FormState, f: FormData): Promise<FormState> {
-  const me = await requireUploader();
-  const teamId = str(f, "teamId");
-  const row = (await teamTokenRows(me)).find((t) => t.teamId === teamId);
-  if (!row?.canEdit) return { error: "Ключ команды меняет администратор или лид этой команды" };
-  const key = str(f, "key");
-  if (!key) return { error: "Вставьте ключ API Proxyline" };
-  if (key.length < 20 || !/^[A-Za-z0-9_-]+$/.test(key)) return { error: "Это не похоже на ключ API Proxyline: он на странице panel.proxyline.net/dev/ в блоке «Your API-key». Если поле заполнилось само — сотрите и вставьте ключ." };
-  try {
-    const [bal, list] = await Promise.all([plBalance(key), plProxies(key)]);
-    const data = { keyEnc: encryptSecret(key), hint: secretHint(key), updatedById: me.id, balance: bal.balance, balanceAt: new Date(), lastError: null };
-    await prisma.uplProxyKey.upsert({ where: { teamId }, update: data, create: { teamId, ...data } });
-    forgetTeamBalance(teamId); forgetTeamProxies(teamId);
-    const active = list.filter((p) => new Date(p.date_end) > new Date()).length;
-    refresh(`${BASE}/settings`);
-    return { ok: `Ключ Proxyline команды «${row.teamName}» принят: баланс ${bal.balance ?? "—"}, прокси в аккаунте ${list.length} (действующих ${active}).` };
-  } catch (e) { return fail(e); }
-}
-
 /** Автопочинка прокси команды вкл/выкл и срок продления/покупки. */
 export async function saveProxyOptionsAction(_p: FormState, f: FormData): Promise<FormState> {
   const me = await requireUploader();
@@ -340,23 +317,12 @@ export async function saveProxyOptionsAction(_p: FormState, f: FormData): Promis
   const period = Number(str(f, "period"));
   if (!(PL_PERIODS as readonly number[]).includes(period)) return { error: "Срок — одно из значений Proxyline: 5, 10, 20, 30, 60, 90… 360 дней" };
   try {
-    const r = await prisma.uplProxyKey.updateMany({ where: { teamId }, data: { auto: f.get("auto") === "on", period } });
-    if (!r.count) return { error: "Сначала сохраните ключ Proxyline команды" };
+    if (!(await proxyTeamIds([teamId])).length) return { error: "Сначала добавьте командный ключ Proxyline на странице «Ключи»" };
+    const data = { auto: f.get("auto") === "on", period, updatedById: me.id };
+    await prisma.uplProxyKey.upsert({ where: { teamId }, update: data, create: { teamId, ...data } });
     refresh(`${BASE}/settings`);
     return { ok: `Сохранено: автопочинка ${f.get("auto") === "on" ? "включена" : "выключена"}, срок ${period} дн.` };
   } catch (e) { return fail(e); }
-}
-
-/** Отключить ключ Proxyline команды (починка прокси останавливается, баланс пропадает из шапки). */
-export async function deleteProxyKeyAction(_p: FormState, f: FormData): Promise<FormState> {
-  const me = await requireUploader();
-  const teamId = str(f, "teamId");
-  const row = (await teamTokenRows(me)).find((t) => t.teamId === teamId);
-  if (!row?.canEdit) return { error: "Ключ команды меняет администратор или лид этой команды" };
-  await prisma.uplProxyKey.deleteMany({ where: { teamId } });
-  forgetTeamBalance(teamId); forgetTeamProxies(teamId);
-  refresh(`${BASE}/settings`);
-  return { ok: `Ключ Proxyline команды «${row.teamName}» отключён` };
 }
 
 /** «Обновить профили»: агенты команды пришлют список профилей Dolphin при следующем опросе (раз в 20 с), а не через час. */

@@ -20,7 +20,7 @@ import { teamDolphinToken } from "./teams";
 import { userAsCurrent } from "./sites";
 import { createRun } from "./runs";
 import {
-  ProxylineError, forgetTeamBalance, forgetTeamProxies, plAlive, plNewOrder, plOrderAmount, plOrderType, plRenew, teamProxies, teamProxyBalance, teamProxyKey, type PlProxy,
+  ProxylineError, forgetTeamBalance, forgetTeamProxies, plAlive, plNewOrder, plOrderAmount, plOrderType, plRenew, proxyTeamIds, teamProxies, teamProxyBalance, teamProxyKey, type PlProxy,
 } from "./proxyline";
 
 const CLOUD = "https://dolphin-anty-api.com";
@@ -274,9 +274,11 @@ export async function proxyTick(): Promise<number> {
     try {
       if (c.stage === "retry") { await stepRetry(c); continue; }
       // Без ключа Proxyline ни у одной команды и с выключенной автопочинкой — только запись.
-      const keys = await prisma.uplProxyKey.findMany({ where: { teamId: { in: keyTeams(c) } }, select: { teamId: true, auto: true } });
-      if (!keys.length) { await note(c, "у команды не задан ключ Proxyline — прокси не проверить и не продлить; добавьте ключ в «Настройках» заливки", { stage: "manual", result: "нет ключа Proxyline" }); continue; }
-      if (!keys.some((k) => k.auto)) { await note(c, "автопочинка прокси у команды выключена — смените прокси руками", { stage: "manual", result: "автопочинка выключена" }); continue; }
+      const withKey = await proxyTeamIds(keyTeams(c));
+      if (!withKey.length) { await note(c, "у команды нет ключа Proxyline — прокси не проверить и не продлить; добавьте командный ключ Proxyline на странице «Ключи»", { stage: "manual", result: "нет ключа Proxyline" }); continue; }
+      // Автопочинка включена по умолчанию; выключают галочкой в «Настройках» заливки.
+      const off = new Set((await prisma.uplProxyKey.findMany({ where: { teamId: { in: withKey }, auto: false }, select: { teamId: true } })).map((k) => k.teamId));
+      if (withKey.every((t) => off.has(t))) { await note(c, "автопочинка прокси у команды выключена — смените прокси руками", { stage: "manual", result: "автопочинка выключена" }); continue; }
       const token = await teamDolphinToken(c.profileTeamId);
       if (!token) { await note(c, "нет токена Dolphin команды профиля — прокси профиля не прочитать", { stage: "manual", result: "нет токена Dolphin" }); continue; }
       if (c.stage === "check") await stepCheck(c, token);

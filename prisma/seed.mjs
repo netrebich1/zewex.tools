@@ -11,6 +11,8 @@ const providers = [
   { slug: "perplexity", name: "Perplexity", kind: "LLM", adapter: "OPENAI_COMPAT", authType: "BEARER", baseUrl: "https://api.perplexity.ai", modelsEndpoint: null, docsUrl: "https://docs.perplexity.ai", order: 4 },
   { slug: "dataforseo", name: "DataForSEO", kind: "DATA", adapter: "DATAFORSEO", authType: "BASIC", baseUrl: "https://api.dataforseo.com/v3", modelsEndpoint: null, docsUrl: "https://docs.dataforseo.com/v3/", order: 5 },
   { slug: "serpapi", name: "SerpAPI", kind: "DATA", adapter: "SERPAPI", authType: "QUERY", baseUrl: "https://serpapi.com", modelsEndpoint: null, docsUrl: "https://serpapi.com/search-api", order: 6 },
+  // Прокси профилей Dolphin (заливка в Pinterest): командный ключ → баланс в шапке и автопочинка прокси (src/lib/uploader/proxy.ts).
+  { slug: "proxyline", name: "Proxyline", kind: "DATA", adapter: "PROXYLINE", authType: "QUERY", baseUrl: "https://panel.proxyline.net/api", modelsEndpoint: null, docsUrl: "https://panel.proxyline.net/dev/", order: 7 },
 ];
 
 const manualModels = {

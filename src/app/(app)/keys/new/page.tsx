@@ -38,7 +38,7 @@ export default async function NewKeyPage({ searchParams }: { searchParams: Promi
       <PageHeader back={{ href: "/keys", label: "Ключи" }} title="Новый ключ" subtitle="Ключ хранится в зашифрованном виде, в интерфейсе виден только его хвост. После сохранения он сразу проверяется." />
       <Card className="max-w-2xl">
         <ActionForm action={createKey}>
-          <KeySecretFields providers={providers.map((p) => ({ id: p.id, name: p.name, authType: p.authType }))} />
+          <KeySecretFields providers={providers.map((p) => ({ id: p.id, name: p.name, authType: p.authType, slug: p.slug }))} />
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Месячный лимит, $ (необязательно)" hint="При достижении вызовы через этот ключ блокируются до конца месяца."><input name="monthlyLimitUsd" className="input" inputMode="decimal" placeholder="например 50" /></Field>
             <KeyOwnerFields

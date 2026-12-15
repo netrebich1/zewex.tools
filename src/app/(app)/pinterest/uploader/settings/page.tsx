@@ -4,10 +4,10 @@ import { SubmitButton } from "@/components/ui/SubmitButton";
 import { isAdmin, requireUploader } from "@/lib/uploader/access";
 import { uplSettings } from "@/lib/uploader/runs";
 import { HUMANIZE_FIELDS, parseHumanize } from "@/lib/uploader/types";
-import { addEzoicAccountAction, deleteProxyKeyAction, deleteRevAccountAction, saveDolphinTokenAction, saveProxyKeyAction, saveProxyOptionsAction, saveGoogleClientAction, saveMetrikaTokenAction, saveSettingsAction } from "@/actions/uploader";
+import { addEzoicAccountAction, deleteRevAccountAction, saveDolphinTokenAction, saveProxyOptionsAction, saveGoogleClientAction, saveMetrikaTokenAction, saveSettingsAction } from "@/actions/uploader";
 import { prisma } from "@/lib/db";
 import { teamTokenRows } from "@/lib/uploader/teams";
-import { PL_PERIODS, teamProxies, teamProxyBalance } from "@/lib/uploader/proxyline";
+import { PL_PERIODS, proxyKeyRows, proxyTeamIds, teamProxies, teamProxyBalance } from "@/lib/uploader/proxyline";
 import { BUY_PER_DAY, RENEW_PER_DAY, STAGE_LABEL, proxyCaseRows } from "@/lib/uploader/proxy";
 import { adsenseRedirectUri, googleClient, SOURCE_LABEL } from "@/lib/projects/revenue";
 
@@ -26,8 +26,15 @@ export default async function UploaderSettingsPage({ searchParams }: { searchPar
   const gClientId = me.superAdmin ? (await prisma.prjGoogleClient.findUnique({ where: { id: 1 }, select: { clientId: true } }))?.clientId ?? null : null;
   const admin = isAdmin(me);
   // Proxyline по командам: ключ, баланс (кэш 5 мин) и сводка по срокам прокси аккаунта.
-  const plKeys = new Map((await prisma.uplProxyKey.findMany({ where: { teamId: { in: tokens.map((t) => t.teamId) } } })).map((k) => [k.teamId, k]));
-  const plInfo = new Map(await Promise.all([...plKeys.keys()].map(async (teamId) => {
+  const teamIds = tokens.map((t) => t.teamId);
+  const [plOpts, plRows, plTeams] = await Promise.all([
+    prisma.uplProxyKey.findMany({ where: { teamId: { in: teamIds } } }),
+    proxyKeyRows(teamIds),
+    proxyTeamIds(teamIds),
+  ]);
+  const plOpt = new Map(plOpts.map((k) => [k.teamId, k]));
+  const plKey = new Map(plRows.map((k) => [k.teamId, k]));
+  const plInfo = new Map(await Promise.all(plTeams.map(async (teamId) => {
     const bal = await teamProxyBalance(teamId).catch(() => null);
     let sum: { active: number; soon: number; expired: number } | null = null;
     let err: string | null = null;
@@ -60,46 +67,33 @@ export default async function UploaderSettingsPage({ searchParams }: { searchPar
             </div>
           ))}</div>
         </Card>
-        <Card title="Прокси профилей: Proxyline по командам" description={`Когда Dolphin не может открыть профиль из‑за прокси, портал сам: смотрит в Proxyline срок прокси этого профиля; срок вышел — продлевает (не вышло — ещё 2 раза через 15 мин); срок в порядке и прокси отвечает — считает это временным глюком и повторяет заливку через час; прокси мёртв или глючит второй раз за сутки — покупает новый той же страны и вписывает его в профиль Dolphin, затем повторяет заливку. Деньги — с баланса Proxyline команды сайта. Предел в сутки на команду: ${RENEW_PER_DAY} продлений и ${BUY_PER_DAY} покупок. Ключ хранится зашифрованным.`}>
+        <Card title="Прокси профилей: Proxyline по командам" description={`Когда Dolphin не может открыть профиль из‑за прокси, портал сам: смотрит в Proxyline срок прокси этого профиля; срок вышел — продлевает (не вышло — ещё 2 раза через 15 мин); срок в порядке и прокси отвечает — считает это временным глюком и повторяет заливку через час; прокси мёртв или глючит второй раз за сутки — покупает новый той же страны и вписывает его в профиль Dolphin, затем повторяет заливку. Деньги — с баланса Proxyline команды сайта. Предел в сутки на команду: ${RENEW_PER_DAY} продлений и ${BUY_PER_DAY} покупок. Ключ — командный ключ провайдера «Proxyline» на странице «Ключи».`}>
           <div className="space-y-3">{tokens.map((t) => {
-            const k = plKeys.get(t.teamId);
+            const key = plKey.get(t.teamId);
+            const has = plTeams.includes(t.teamId);
+            const o = plOpt.get(t.teamId);
             const info = plInfo.get(t.teamId);
             return (
               <div key={t.teamId} className="rounded-xl border border-line p-3">
                 <div className="flex flex-wrap items-center gap-2 text-[13.5px]"><b>{t.teamName}</b>
-                  {k ? <code>{k.hint}</code> : <span className="help">ключ не задан — прокси не чинятся, баланса нет</span>}
-                  {k && <span>· баланс <b className={info?.bal?.balance != null && info.bal.balance < 5 ? "text-danger" : ""}>{info?.bal?.balance ?? "—"}</b></span>}
+                  {key ? <a className="underline" href={`/keys/${key.keyId}`}>{key.label} · <code>{key.hint}</code></a> : has ? <span className="help">ключ из старых настроек</span> : <span className="help">ключа нет — прокси не чинятся, баланса нет · <a className="underline" href={`/keys/new?team=${t.teamId}`}>добавить ключ Proxyline</a></span>}
+                  {has && <span>· баланс <b className={info?.bal?.balance != null && info.bal.balance < 5 ? "text-danger" : ""}>{info?.bal?.balance ?? "—"}</b></span>}
                   {info?.sum && <span className="help">· прокси: действующих {info.sum.active}{info.sum.soon ? <>, <span className="text-warn">истекают за 3 дня: {info.sum.soon}</span></> : null}{info.sum.expired ? `, истёкших ${info.sum.expired}` : ""}</span>}
-                  {k && !k.auto && <span className="text-warn">· автопочинка выключена</span>}
+                  {has && o && !o.auto && <span className="text-warn">· автопочинка выключена</span>}
                   {(info?.bal?.note || info?.err) && <span className="text-danger">· {info?.err ?? info?.bal?.note}</span>}
                 </div>
-                {t.canEdit && (
-                  <>
-                    <ActionForm action={saveProxyKeyAction} className="mt-2 flex flex-wrap gap-2">
-                      <input type="hidden" name="teamId" value={t.teamId} />
-                      <input name="key" type="text" className="input font-mono text-[12.5px] min-w-[240px] flex-1" placeholder={`ключ API Proxyline команды ${t.teamName}`} autoComplete="off" data-1p-ignore data-lpignore="true" spellCheck={false} required />
-                      <SubmitButton className="btn-primary" pendingText="Проверяю…">{k ? "Заменить" : "Сохранить"}</SubmitButton>
-                    </ActionForm>
-                    {k && (
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                        <ActionForm action={saveProxyOptionsAction} className="flex flex-wrap items-center gap-2 text-[13px]">
-                          <input type="hidden" name="teamId" value={t.teamId} />
-                          <label className="flex items-center gap-1.5"><input type="checkbox" name="auto" defaultChecked={k.auto} /> чинить самому (продлевать и покупать)</label>
-                          <label className="flex items-center gap-1.5">срок <select name="period" className="input w-[90px]" defaultValue={String(k.period)}>{PL_PERIODS.map((d) => <option key={d} value={d}>{d} дн.</option>)}</select></label>
-                          <SubmitButton className="btn" pendingText="Сохраняю…">Сохранить</SubmitButton>
-                        </ActionForm>
-                        <ActionForm action={deleteProxyKeyAction} className="ml-auto">
-                          <input type="hidden" name="teamId" value={t.teamId} />
-                          <SubmitButton className="btn-ghost text-[12.5px]" pendingText="Отключаю…">Отключить ключ</SubmitButton>
-                        </ActionForm>
-                      </div>
-                    )}
-                  </>
+                {t.canEdit && has && (
+                  <ActionForm action={saveProxyOptionsAction} className="mt-2 flex flex-wrap items-center gap-2 text-[13px]">
+                    <input type="hidden" name="teamId" value={t.teamId} />
+                    <label className="flex items-center gap-1.5"><input type="checkbox" name="auto" defaultChecked={o?.auto ?? true} /> чинить самому (продлевать и покупать)</label>
+                    <label className="flex items-center gap-1.5">срок <select name="period" className="input w-[90px]" defaultValue={String(o?.period ?? 30)}>{PL_PERIODS.map((d) => <option key={d} value={d}>{d} дн.</option>)}</select></label>
+                    <SubmitButton className="btn" pendingText="Сохраняю…">Сохранить</SubmitButton>
+                  </ActionForm>
                 )}
               </div>
             );
           })}</div>
-          <div className="help mt-3">Где взять ключ: войдите в кабинет Proxyline команды и откройте <a className="underline" href="https://panel.proxyline.net/dev/" target="_blank" rel="noreferrer">panel.proxyline.net/dev/</a> — блок «Your API-key». Портал ищет прокси профиля по IP сначала в Proxyline команды сайта, потом команды, в чьём Dolphin лежит профиль.</div>
+          <div className="help mt-3">Ключ добавляется на странице <a className="underline" href="/keys/new">«Ключи» → «Добавить ключ»</a>: провайдер «Proxyline», в «Чей ключ» — команда. Сам ключ — в кабинете Proxyline команды: <a className="underline" href="https://panel.proxyline.net/dev/" target="_blank" rel="noreferrer">panel.proxyline.net/dev/</a>, блок «Your API-key». Портал ищет прокси профиля по IP сначала в Proxyline команды сайта, потом команды, в чьём Dolphin лежит профиль.</div>
         </Card>
         <Card title="Починка прокси: журнал" description="Последние 30 случаев, когда Dolphin не открыл профиль из‑за прокси, и что портал сделал по шагам.">
           {!cases.length ? <div className="help">Случаев пока не было.</div> : (

@@ -3,7 +3,7 @@ import { prisma } from "./db";
 import { decryptSecret } from "./crypto";
 import { levelCandidates } from "./resolve";
 import { monthStart } from "./utils";
-import { teamProxyBalance } from "./uploader/proxyline";
+import { plBalance, proxyKeyRows } from "./uploader/proxyline";
 import { UPLOADER } from "./uploader/types";
 
 /**
@@ -103,6 +103,12 @@ async function probeLaozhang(baseUrl: string, token: string): Promise<Probe> {
   return { remaining, total: remaining != null && used != null ? remaining + used : null, used, note: remaining == null ? "laozhang не вернул поле quota" : null };
 }
 
+/** Proxyline: /balance/ по ключу (заголовок API-KEY), сумма в валюте счёта Proxyline. */
+async function probeProxyline(secret: string): Promise<Probe> {
+  const b = await plBalance(secret);
+  return { remaining: b.balance, total: null, used: null, note: b.balance == null ? "Proxyline не вернул баланс" : null };
+}
+
 /** DataForSEO: appendix/user_data → money.balance. */
 async function probeDataForSeo(baseUrl: string, secret: string): Promise<Probe> {
   const r = await getJson(joinUrl(baseUrl, "appendix/user_data"), { Authorization: `Basic ${Buffer.from(secret).toString("base64")}` });
@@ -126,6 +132,7 @@ export async function keyRemaining(k: KeyForProbe, force = false): Promise<numbe
     if (p.balanceTokenEnc) probe = await cached(`provider:${p.id}`, force, () => probeLaozhang(p.baseUrl, decryptSecret(p.balanceTokenEnc!)));
   } else if (p.slug === "dataforseo") probe = await cached(`key:${k.id}`, force, () => probeDataForSeo(p.baseUrl, decryptSecret(k.secretEnc)));
   else if (p.slug === "openrouter") probe = await cached(`key:${k.id}`, force, () => probeOpenRouter(p.baseUrl, decryptSecret(k.secretEnc)));
+  else if (p.slug === "proxyline") probe = await cached(`key:${k.id}`, force, () => probeProxyline(decryptSecret(k.secretEnc)));
   return probe?.remaining ?? null;
 }
 
@@ -201,6 +208,17 @@ export async function providerBalances(force = false): Promise<ProviderBalance[]
       return { ...base, ...r };
     }
     if (p.apiKeys.length === 0) return { ...base, remaining: null, total: null, used: null, note: "Нет активных ключей", checkedAt: null };
+    if (p.slug === "proxyline") {
+      // Прокси профилей Dolphin: расход за месяц — покупки автопочинки (src/lib/uploader/proxy.ts), остаток — по каждой команде.
+      const spent = await prisma.uplProxyCase.aggregate({ _sum: { spent: true }, where: { boughtAt: { gte: monthStart() } } });
+      const keys = await Promise.all(p.apiKeys.map(async (k) => ({ keyId: k.id, label: k.label, hint: k.secretHint, owner: keyOwnerLabel(k), ...(await cached(`key:${k.id}`, force, () => probeProxyline(decryptSecret(k.secretEnc)))) })));
+      const known = keys.filter((k) => k.remaining != null);
+      return {
+        ...base, monthSpendUsd: spent._sum.spent ?? 0, remaining: known.length ? known.reduce((a, k) => a + (k.remaining ?? 0), 0) : null, total: null, used: null,
+        note: known.length ? "Прокси профилей Dolphin; «Расход за месяц» — покупки прокси автопочинкой" : keys.find((k) => k.note)?.note ?? null,
+        keys: keys.map(({ keyId, label, hint, owner, remaining, note }) => ({ keyId, label, hint, owner, remaining, note })),
+      };
+    }
 
     const keys = await Promise.all(p.apiKeys.map(async (k): Promise<KeyBalance & Probe> => {
       const r = await cached(`key:${k.id}`, force, () => (p.slug === "dataforseo" ? probeDataForSeo(p.baseUrl, decryptSecret(k.secretEnc)) : probeOpenRouter(p.baseUrl, decryptSecret(k.secretEnc))));
@@ -217,39 +235,18 @@ export async function providerBalances(force = false): Promise<ProviderBalance[]
       keys: keys.length > 1 ? keys.map(({ keyId, label, hint, owner, remaining, note }) => ({ keyId, label, hint, owner, remaining, note })) : [],
     };
   }));
-  const px = await proxylineBalance(force);
-  if (px) out.push(px);
   return out.sort((a, b) => (order.get(a.slug) ?? 9) - (order.get(b.slug) ?? 9));
 }
 
-/**
- * Proxyline (прокси профилей Dolphin): ключ у каждой команды (`UplProxyKey`, настройки заливки), баланс — по API Proxyline
- * в валюте счёта. Расход за месяц — продления и покупки, которые сделала автопочинка прокси (src/lib/uploader/proxy.ts).
- */
-async function proxylineBalance(force: boolean): Promise<ProviderBalance | null> {
-  const keys = await prisma.uplProxyKey.findMany({ select: { teamId: true, hint: true } });
-  if (!keys.length) return null;
-  const teams = new Map((await prisma.team.findMany({ where: { id: { in: keys.map((k) => k.teamId) } }, select: { id: true, name: true } })).map((t) => [t.id, t.name]));
-  const rows = await Promise.all(keys.map(async (k) => ({ k, b: await teamProxyBalance(k.teamId, force) })));
-  const known = rows.filter((r) => r.b?.balance != null);
-  const spent = await prisma.uplProxyCase.aggregate({ _sum: { spent: true }, where: { boughtAt: { gte: monthStart() } } });
-  return {
-    slug: "proxyline", name: "Proxyline (прокси)", remaining: known.length ? known.reduce((a, r) => a + (r.b!.balance ?? 0), 0) : null, total: null, used: null,
-    note: known.length ? "Покупки и продления прокси автопочинкой — «Расход за месяц»" : rows.find((r) => r.b?.note)?.b?.note ?? null,
-    monthSpendUsd: spent._sum.spent ?? 0, checkedAt: new Date().toISOString(),
-    keys: rows.map(({ k, b }) => ({ keyId: `proxyline:${k.teamId}`, label: teams.get(k.teamId) ?? "команда", hint: k.hint, owner: teams.get(k.teamId) ?? "", remaining: b?.balance ?? null, note: b?.note ?? null })),
-  };
-}
-
-/** Балансы Proxyline команд сотрудника — тем, кому открыта заливка. */
+/** Балансы Proxyline команд сотрудника (командные ключи со страницы «Ключи») — тем, кому открыта заливка. */
 async function myProxylineBalances(tools: "all" | string[], teamIds: string[], force: boolean): Promise<MyKeyBalance[]> {
   if (tools !== "all" && !tools.includes(UPLOADER)) return [];
-  const keys = await prisma.uplProxyKey.findMany({ where: { teamId: { in: teamIds } }, select: { teamId: true } });
+  const keys = await proxyKeyRows(teamIds);
   if (!keys.length) return [];
   const teams = new Map((await prisma.team.findMany({ where: { id: { in: keys.map((k) => k.teamId) } }, select: { id: true, name: true } })).map((t) => [t.id, t.name]));
   return Promise.all(keys.map(async (k): Promise<MyKeyBalance> => {
-    const b = await teamProxyBalance(k.teamId, force);
-    return { keyId: `proxyline:${k.teamId}`, label: "Proxyline", owner: teams.get(k.teamId) ?? "", provider: "Proxyline (прокси)", providerSlug: "proxyline", tools: ["Заливка в Pinterest"], remaining: b?.balance ?? null, account: `proxyline:${k.teamId}`, note: b?.balance != null ? "прокси профилей Dolphin, в валюте счёта Proxyline" : "Остаток недоступен" };
+    const b = await cached(`key:${k.keyId}`, force, () => probeProxyline(decryptSecret(k.secretEnc)));
+    return { keyId: k.keyId, label: k.label, owner: teams.get(k.teamId) ?? "", provider: "Proxyline", providerSlug: "proxyline", tools: ["Заливка в Pinterest"], remaining: b.remaining, account: `key:${k.keyId}`, note: b.remaining != null ? "прокси профилей Dolphin" : "Остаток недоступен" };
   }));
 }
 

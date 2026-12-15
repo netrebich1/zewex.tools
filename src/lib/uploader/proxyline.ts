@@ -1,5 +1,6 @@
 /**
- * Proxyline (panel.proxyline.net) — прокси профилей Dolphin. У каждой команды свой ключ API (`UplProxyKey`, владелец 15.12.2026).
+ * Proxyline (panel.proxyline.net) — прокси профилей Dolphin. У каждой команды свой ключ API (владелец 15.12.2026): командный ключ
+ * провайдера «Proxyline» на странице «Ключи» (`ApiKey`, slug proxyline); настройки починки команды — `UplProxyKey`.
  * Документация: https://panel.proxyline.net/dev/ — ключ в заголовке `API-KEY`, не больше 50 запросов в минуту,
  * ошибки 400 вида `{ "поле": ["текст"] }`. Деньги списываются с баланса аккаунта (renew, new-order).
  * Без next/* — файл нужен воркеру.
@@ -114,11 +115,33 @@ export async function plAlive(p: Pick<PlProxy, "ip" | "port_http" | "username" |
 
 // ───────── ключи команд ─────────
 
+/** Активные командные ключи Proxyline со страницы «Ключи»: команда → ключ (самый ранний, если их несколько). */
+export async function proxyKeyRows(teamIds?: string[]): Promise<Array<{ teamId: string; keyId: string; label: string; hint: string; secretEnc: string }>> {
+  const keys = await prisma.apiKey.findMany({
+    where: { provider: { slug: "proxyline" }, status: "ACTIVE", teamId: teamIds ? { in: teamIds } : { not: null } },
+    orderBy: { createdAt: "asc" }, select: { id: true, teamId: true, label: true, secretHint: true, secretEnc: true },
+  });
+  const seen = new Set<string>();
+  return keys.filter((k) => k.teamId && !seen.has(k.teamId) && !!seen.add(k.teamId)).map((k) => ({ teamId: k.teamId!, keyId: k.id, label: k.label, hint: k.secretHint, secretEnc: k.secretEnc }));
+}
+
 export async function teamProxyKey(teamId: string | null | undefined): Promise<string | null> {
   if (!teamId) return null;
-  const k = await prisma.uplProxyKey.findUnique({ where: { teamId }, select: { keyEnc: true } });
-  if (!k) return null;
-  try { return decryptSecret(k.keyEnc); } catch { return null; }
+  const [k] = await proxyKeyRows([teamId]);
+  if (k) { try { return decryptSecret(k.secretEnc); } catch { return null; } }
+  // Ключ, введённый в «Настройках» заливки до переноса на страницу «Ключи».
+  const old = await prisma.uplProxyKey.findUnique({ where: { teamId }, select: { keyEnc: true } });
+  if (!old?.keyEnc) return null;
+  try { return decryptSecret(old.keyEnc); } catch { return null; }
+}
+
+/** Команды, у которых есть ключ Proxyline (страница «Ключи» или старый ввод в настройках заливки). */
+export async function proxyTeamIds(teamIds?: string[]): Promise<string[]> {
+  const [keys, old] = await Promise.all([
+    proxyKeyRows(teamIds),
+    prisma.uplProxyKey.findMany({ where: { keyEnc: { not: null }, ...(teamIds ? { teamId: { in: teamIds } } : {}) }, select: { teamId: true } }),
+  ]);
+  return [...new Set([...keys.map((k) => k.teamId), ...old.map((o) => o.teamId)])];
 }
 
 /** Список прокси аккаунта — кэш на 5 минут (лимит 50 запросов в минуту). */
@@ -145,10 +168,10 @@ export async function teamProxyBalance(teamId: string, force = false): Promise<{
   try {
     const b = await plBalance(key);
     value = { balance: b.balance, note: b.balance == null ? "Proxyline не вернул баланс" : null };
-    if (b.balance != null) await prisma.uplProxyKey.update({ where: { teamId }, data: { balance: b.balance, balanceAt: new Date(), lastError: null } }).catch(() => null);
+    if (b.balance != null) await prisma.uplProxyKey.upsert({ where: { teamId }, update: { balance: b.balance, balanceAt: new Date(), lastError: null }, create: { teamId, balance: b.balance, balanceAt: new Date() } }).catch(() => null);
   } catch (e) {
     value = { balance: null, note: e instanceof Error ? e.message : String(e) };
-    await prisma.uplProxyKey.update({ where: { teamId }, data: { lastError: value.note!.slice(0, 255) } }).catch(() => null);
+    await prisma.uplProxyKey.upsert({ where: { teamId }, update: { lastError: value.note!.slice(0, 255) }, create: { teamId, lastError: value.note!.slice(0, 255) } }).catch(() => null);
   }
   balCache.set(teamId, { at: Date.now(), value });
   return value;
