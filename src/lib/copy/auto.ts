@@ -136,6 +136,12 @@ const MAX_OWN_CHECKS = 90;
  * хватает на ~700 статей в час, написание идёт медленнее.
  */
 const VISION_PARALLEL = 6;
+/**
+ * Начало причины сбоя сборки, когда проверка зрением не работает (ключ без денег, провайдер лежит). 15.12: за 5 часов
+ * без оплаты OpenRouter все кадры считались отклонёнными, 941 тема сорвалась как «набралось 0 кадров» и была заменена.
+ * С такой причиной партия тему не срывает и не заменяет — пункт остаётся в очереди до следующего прохода.
+ */
+export const AI_DOWN = "проверка фото недоступна";
 async function visionOk(ctx: { userId: string; teamId: string; siteId: string }, path: string, core: string, niche: string, why?: Record<string, number>): Promise<boolean> {
   const no = (k: string) => { if (why) why[k] = (why[k] ?? 0) + 1; return false; };
   // Сбой запроса (лимит, таймаут) — одна повторная попытка: иначе хороший кадр терялся бы как отклонённый.
@@ -406,6 +412,8 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
   const usedDonors = new Set(picked.map((p) => p.c.donorId)).size;
   if (picked.length < Math.min(n, st.minPhotos)) {
     if (!opts.dry) await removePath(articleDir(articleId)).catch(() => {});
+    const errs = why.error ?? 0;
+    if (errs >= 5 && errs * 2 >= Object.values(why).reduce((x, y) => x + y, 0)) return fail(`${AI_DOWN}: ${errs} запросов к ИИ не прошли`);
     return fail(`набралось ${picked.length} кадров из ${n} (минимум ${st.minPhotos}; не скачалось ${lost})`);
   }
   const summary = { keyword, core, niche, modifier, site: site.name, photos: picked.length, fromReserve, fromPublished: picked.length - fromReserve, donors: usedDonors, lost, offTopic, related, relRejected, ownChecks, ownRejected };

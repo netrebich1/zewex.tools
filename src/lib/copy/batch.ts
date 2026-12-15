@@ -5,7 +5,7 @@
  */
 import { prisma } from "@/lib/db";
 import { copySettings } from "./build";
-import { buildCopyArticle, copySitesToday, siteNiches } from "./auto";
+import { AI_DOWN, buildCopyArticle, copySitesToday, siteNiches } from "./auto";
 import { SHARED_TEAM, VOL_CLASSES, VOL_LABEL, clusterWords, groupOf, isSeasonal, isSkipped, nicheLabel, topicSig } from "./keys";
 
 const ITEMS_PER_TICK = 30;
@@ -171,8 +171,10 @@ export async function copyBatchTick(): Promise<{ built: number; failed: number }
     for (const q of queues) if (q.b.priority > 0) for (const it of q.items) order.push({ b: q.b, it });
     for (let k = 0; k < per; k++) for (const q of queues) if (q.b.priority <= 0 && q.items[k]) order.push({ b: q.b, it: q.items[k] });
     const stopped = new Set<string>();
+    // Проверка зрением не работает (ключ, провайдер): темы не срываем, проход заканчиваем, пункты ждут следующего.
+    let aiDown = false;
     const one = async ({ b, it }: (typeof order)[number]) => {
-      if (stopped.has(b.id)) return;
+      if (aiDown || stopped.has(b.id)) return;
       {
         const site = await prisma.artSite.findUnique({ where: { id: it.siteId }, select: { id: true, teamId: true, name: true, nicheCode: true } });
         const row = site && (await prisma.copyCore.findFirst({ where: { teamId: st.sharedBank ? SHARED_TEAM : site.teamId, niche: it.niche, core: it.core }, select: { niche: true, core: true, formulations: true } }));
@@ -180,6 +182,7 @@ export async function copyBatchTick(): Promise<{ built: number; failed: number }
         if (!site) result = { ok: false, core: it.core, reason: "сайт удалён или выключен" };
         else if (!row) result = { ok: false, core: it.core, reason: "ядра больше нет в карте" };
         else result = await buildCopyArticle(site, st, row, { review: b.review, photos: b.photosMax ? b.photos + Math.floor(Math.random() * (b.photosMax - b.photos + 1)) : b.photos, batchId: b.id, runName: `Article Copy · ${b.name}`, year: b.year ?? undefined, writerModel: b.writerModel ?? undefined, planModel: b.planModel ?? undefined, priority: b.priority || undefined }).catch((e) => ({ ok: false as const, core: it.core, reason: e instanceof Error ? e.message : String(e) }));
+        if (!result.ok && result.reason.startsWith(AI_DOWN)) { aiDown = true; return; }
         if (result.ok) {
           built++;
           await prisma.$transaction([
