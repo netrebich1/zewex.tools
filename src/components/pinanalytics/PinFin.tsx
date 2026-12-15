@@ -98,15 +98,16 @@ export function PinFin({ data }: { data: Data }) {
 
   // ── группы страниц (кластеры): расход на статьи точный, доход расчётный ──
   const clusters = useMemo(() => {
-    const by = new Map<string, { key: string; rev: number; cost: number; visits: number; sites: Set<string> }>();
-    const g = (k: string) => by.get(k) ?? by.set(k, { key: k, rev: 0, cost: 0, visits: 0, sites: new Set() }).get(k)!;
+    const by = new Map<string, { key: string; rev: number; cost: number; art: number; pins: number; visits: number; sites: Set<string> }>();
+    const g = (k: string) => by.get(k) ?? by.set(k, { key: k, rev: 0, cost: 0, art: 0, pins: 0, visits: 0, sites: new Set() }).get(k)!;
     for (const c of cls) { const x = g(c.cl); x.rev += c.usd; x.visits += c.visits; if (c.usd > 0 || c.visits > 0) x.sites.add(c.site); }
     const art = costs.filter((c) => c.tool === "articles" || c.tool === "blog");
-    for (const c of art) { const x = g(c.cl ?? ""); x.cost += c.usd; if (c.site) x.sites.add(c.site); }
+    for (const c of art) { const x = g(c.cl ?? ""); x.cost += c.usd; x.art += c.usd; if (c.site) x.sites.add(c.site); }
+    for (const c of costs.filter((x) => x.tool === "pins")) { const x = g(c.cl ?? ""); x.cost += c.usd; x.pins += c.usd; }
     const cnt = items(art, (c) => c.cl ?? "");
     return [...by.values()].map((x) => ({ ...x, n: cnt.get(x.key) ?? 0, sites: x.sites.size })).sort((a, b) => b.rev - a.rev);
   }, [cls, costs]);
-  const ours = clusters.filter((c) => !["rest", "?", "old", ""].includes(c.key));
+  const ours = clusters.filter((c) => !["rest", "?", ""].includes(c.key));
   const clMax = Math.max(1, ...ours.map((c) => Math.max(c.rev, c.cost)));
 
   // ── сайты ──
@@ -136,14 +137,14 @@ export function PinFin({ data }: { data: Data }) {
     const out: { tone: string; text: string }[] = [];
     const paid = ours.filter((c) => c.cost >= 5);
     const best = [...paid].filter((c) => c.rev > c.cost).sort((a, b) => b.rev / b.cost - a.rev / a.cost).slice(0, 3);
-    for (const c of best) out.push({ tone: "ok", text: `${title(c.key)}: на $1 расхода на статьи — $${(c.rev / c.cost).toFixed(2)} расчётного дохода (расход ${usd(c.cost)}, доход ~${usd(c.rev)}). Кандидат на добавку статей.` });
-    for (const c of paid.filter((x) => x.rev < x.cost).sort((a, b) => (b.cost - b.rev) - (a.cost - a.rev)).slice(0, 4)) out.push({ tone: "warn", text: `${title(c.key)}: расход на статьи ${usd(c.cost)}, расчётный доход пока ~${usd(c.rev)} — не окупился (визитов ${nf(c.visits)}). Свежим статьям нужно время: смотреть в динамике, прежде чем добавлять.` });
+    for (const c of best) out.push({ tone: "ok", text: `${title(c.key)}: на $1 расхода (статьи + пины) — $${(c.rev / c.cost).toFixed(2)} расчётного дохода: потрачено ${usd(c.cost)}, принесла ~${usd(c.rev)}. Кандидат на добавку.` });
+    for (const c of paid.filter((x) => x.rev < x.cost).sort((a, b) => (b.cost - b.rev) - (a.cost - a.rev)).slice(0, 4)) out.push({ tone: "warn", text: `${title(c.key)}: потрачено ${usd(c.cost)} (статьи ${usd(c.art)}, пины ${usd(c.pins)}), расчётный доход пока ~${usd(c.rev)} — не окупилась (визитов ${nf(c.visits)}). Свежим статьям нужно время: смотреть в динамике, прежде чем добавлять.` });
     const dead = sites.filter((s) => s.cost >= 10 && s.rev < 1).sort((a, b) => b.cost - a.cost).slice(0, 5);
     if (dead.length) out.push({ tone: "danger", text: `Расход есть, дохода нет: ${dead.map((s) => `${s.site} (${usd(s.cost)})`).join(", ")}. Проверить, стоит ли на сайте реклама и подключён ли её аккаунт к порталу.` });
     const top = [...sites].sort((a, b) => (b.rev - b.cost) - (a.rev - a.cost)).slice(0, 3).filter((s) => s.rev - s.cost > 0);
     if (top.length) out.push({ tone: "ok", text: `Больше всего приносят после вычета API: ${top.map((s) => `${s.site} (${usd(s.rev - s.cost)})`).join(", ")}.` });
     const rest = clusters.find((c) => c.key === "rest"), all = sum(clusters, (c) => c.rev);
-    if (rest && all > 0 && rest.rev / all > 0.3) out.push({ tone: "info", text: `${Math.round((rest.rev / all) * 100)}% расчётного дохода (~${usd(rest.rev)}) дают страницы вне наших прогонов — старые материалы сайтов. Статьи портала пока дают меньшую часть дохода.` });
+    if (rest && all > 0 && rest.rev / all > 0.3) out.push({ tone: "info", text: `${Math.round((rest.rev / all) * 100)}% расчётного дохода (~${usd(rest.rev)}) дают страницы вне наших прогонов — главные, рубрики и старые материалы сайтов. Статьи портала пока дают меньшую часть дохода.` });
     return out;
   }, [ours, sites, clusters]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -154,7 +155,8 @@ export function PinFin({ data }: { data: Data }) {
     const art = c.filter((x) => x.tool === "articles" || x.tool === "blog");
     const cnt = items(art, (x) => x.cl ?? "");
     const keys = [...new Set([...cl.map((x) => x.cl), ...art.map((x) => x.cl ?? "")])];
-    const clRows = keys.map((k) => ({ k, rev: sum(cl.filter((x) => x.cl === k), (x) => x.usd), visits: sum(cl.filter((x) => x.cl === k), (x) => x.visits), cost: sum(art.filter((x) => (x.cl ?? "") === k), (x) => x.usd), n: cnt.get(k) ?? 0 })).sort((a, b) => b.rev - a.rev);
+    const pins = c.filter((x) => x.tool === "pins");
+    const clRows = [...new Set([...keys, ...pins.map((x) => x.cl ?? "")])].map((k) => ({ k, rev: sum(cl.filter((x) => x.cl === k), (x) => x.usd), visits: sum(cl.filter((x) => x.cl === k), (x) => x.visits), cost: sum(art.filter((x) => (x.cl ?? "") === k), (x) => x.usd), pins: sum(pins.filter((x) => (x.cl ?? "") === k), (x) => x.usd), n: cnt.get(k) ?? 0 })).sort((a, b) => b.rev - a.rev);
     const kd = new Map<string, number>(); for (const x of c) kd.set(x.kind, (kd.get(x.kind) ?? 0) + x.usd);
     return (
       <div className="grid gap-6 py-3 lg:grid-cols-2">
@@ -170,8 +172,8 @@ export function PinFin({ data }: { data: Data }) {
           <div>
             <div className="mb-1 text-[14px] font-semibold">Группы страниц сайта · весь период</div>
             <table className="table">
-              <thead><tr><th>Группа</th><th className="text-right">Статей</th><th className="text-right">Визиты</th><th className="text-right">Расход на статьи</th><th className="text-right">Доход (расчёт)</th></tr></thead>
-              <tbody>{clRows.map((x) => <tr key={x.k}><td>{title(x.k)}</td><td className="text-right tabular-nums">{x.n ? nf(x.n) : "—"}</td><td className="text-right tabular-nums">{x.visits ? nf(x.visits) : "—"}</td><td className="text-right tabular-nums">{cell(x.cost)}</td><td className="text-right font-semibold tabular-nums">{x.rev ? `~${usd(x.rev)}` : "—"}</td></tr>)}</tbody>
+              <thead><tr><th>Группа</th><th className="text-right">Статей</th><th className="text-right">Визиты</th><th className="text-right">Статьи</th><th className="text-right">Пины</th><th className="text-right">Доход (расчёт)</th></tr></thead>
+              <tbody>{clRows.map((x) => <tr key={x.k}><td>{title(x.k)}</td><td className="text-right tabular-nums">{x.n ? nf(x.n) : "—"}</td><td className="text-right tabular-nums">{x.visits ? nf(x.visits) : "—"}</td><td className="text-right tabular-nums">{cell(x.cost)}</td><td className="text-right tabular-nums">{cell(x.pins)}</td><td className="text-right font-semibold tabular-nums">{x.rev ? `~${usd(x.rev)}` : "—"}</td></tr>)}</tbody>
             </table>
           </div>
           <div>
@@ -218,19 +220,21 @@ export function PinFin({ data }: { data: Data }) {
 
       <section>
         <div className="mb-1 text-[17px] font-semibold">Группы страниц: сколько потратили и сколько принесли · {periodName}</div>
-        <div className="mb-2 text-[13.5px] text-muted">Расход — точная сумма запросов на статьи группы. Доход — расчётный: доход сайта делится между страницами по их визитам (история страниц с {data.histFrom ? data.histFrom.split("-").reverse().join(".") : "—"}). Пины в расход группы не входят — они считаются на сайт целиком.</div>
+        <div className="mb-2 text-[13.5px] text-muted">Расход на статьи — точная сумма запросов на статьи группы. Расход на пины — стоимость прогонов пинов, поделённая между группами по числу страниц в прогоне. Доход — расчётный: доход сайта делится между страницами по их визитам (история страниц с {data.histFrom ? data.histFrom.split("-").reverse().join(".") : "—"}).</div>
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Группа</th><th className="text-right">Сайтов</th><th className="text-right">Статей</th><th className="text-right">Визиты</th><th className="text-right">Расход на статьи</th><th className="text-right">Доход (расчёт)</th><th className="w-[160px]">Расход / доход</th><th className="text-right">Разница</th><th className="text-right">На $1 расхода</th><th className="text-right">Доход на статью</th></tr></thead>
+            <thead><tr><th>Группа</th><th className="text-right">Сайтов</th><th className="text-right">Статей</th><th className="text-right">Визиты</th><th className="text-right">Статьи</th><th className="text-right">Пины</th><th className="text-right">Расход всего</th><th className="text-right">Доход (расчёт)</th><th className="w-[140px]">Расход / доход</th><th className="text-right">Разница</th><th className="text-right">На $1 расхода</th><th className="text-right">Доход на статью</th></tr></thead>
             <tbody>{clusters.map((c) => {
-              const our = !["rest", "?", "old", ""].includes(c.key);
+              const our = !["rest", "?", ""].includes(c.key);
               return (
                 <tr key={c.key} className={our ? "" : "text-muted"}>
                   <td className={our ? "font-semibold" : ""}>{title(c.key)}</td>
                   <td className="text-right tabular-nums">{c.sites || "—"}</td>
                   <td className="text-right tabular-nums">{c.n ? nf(c.n) : "—"}</td>
                   <td className="text-right tabular-nums">{c.visits ? nf(c.visits) : "—"}</td>
-                  <td className="text-right tabular-nums">{cell(c.cost)}</td>
+                  <td className="text-right tabular-nums">{cell(c.art)}</td>
+                  <td className="text-right tabular-nums">{cell(c.pins)}</td>
+                  <td className="text-right font-semibold tabular-nums">{cell(c.cost)}</td>
                   <td className="text-right font-semibold tabular-nums">{c.rev ? `~${usd(c.rev)}` : "—"}</td>
                   <td>{our ? <div className="space-y-1"><Bar value={c.cost} max={clMax} color="#c8232c" /><Bar value={c.rev} max={clMax} color="#0e6245" /></div> : null}</td>
                   <td className={`text-right font-semibold tabular-nums ${our ? tone(c.rev - c.cost) : ""}`}>{our && (c.rev || c.cost) ? usd(c.rev - c.cost) : "—"}</td>
@@ -241,7 +245,7 @@ export function PinFin({ data }: { data: Data }) {
             })}</tbody>
           </table>
         </div>
-        <div className="mt-1 text-[13px] text-muted">«Старые статьи» и «Прочие страницы» — материалы сайтов, написанные не порталом: расхода по ключам на них нет. «Вне кластеров» — статьи из мелких прогонов (меньше порога сетки) и тестов.</div>
+        <div className="mt-1 text-[13px] text-muted">«Старые статьи» — страницы, написанные не порталом, на которые мы запускали пины (расход — только пины). «Прочие страницы» — всё остальное на сайтах: главная, рубрики, старые материалы без наших пинов. «Вне кластеров» — статьи из мелких прогонов и тестов. Мелкие страницы (меньше 10 визитов в неделю) в прошлых неделях разнесены по группам по сегодняшним пропорциям — это оценка.</div>
       </section>
 
       <section>
@@ -312,7 +316,7 @@ export function PinFin({ data }: { data: Data }) {
           <li><b>Доход</b> — то, что отдают Ezoic, AdSense и Mediavine по каждому сайту и дню. Доход идёт команде, которой принадлежит сайт. История дохода в портале — с сентября 2026; Mediavine — с 01.10.2026.</li>
           <li><b>Расход</b> — только платные запросы по ключам API (OpenAI, OpenRouter, DataForSEO и др.), в месяц самого запроса. Журнал расходов ведётся с октября 2026. Расход идёт команде, чьим ключом платили.</li>
           <li><b>Доход группы страниц — расчёт, а не факт:</b> доход сайта за день делится между страницами по доле их визитов за ту же неделю (Метрика). Считается, что тысяча визитов на любой странице сайта приносит одинаково. Точный доход по страницам рекламные сети сюда пока не отдают.</li>
-          <li><b>Здесь нет</b> расходов вне ключей: люди, прокси, серверы, домены. Они ведутся в разделе «Финансы» и к сайтам не привязаны. Расход на пины не делится по группам страниц.</li>
+          <li><b>Здесь нет</b> расходов вне ключей: люди, прокси, серверы, домены. Они ведутся в разделе «Финансы» и к сайтам не привязаны.</li>
           <li>Месяцы — по времени UTC. Текущий месяц неполный. Доход за последние 1–2 дня сети ещё уточняют.</li>
           <li>Обновляется раз в час. Снимок от {new Date(data.at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}.</li>
         </ul>

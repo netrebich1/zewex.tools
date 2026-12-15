@@ -112,7 +112,7 @@ function clusterTraffic(urls: PageRef[], site: Map<string, UrlWeek> | undefined,
 
 /** Сводка по сайтам команды: кластеры статей, покрытие пинами (по URL страниц прогонов и истории), расписание, заливка, трафик кластеров. */
 /** Для PinFin: в какой кластер попала каждая статья (id → ключ кластера) и каждая страница сайта (домен → путь → ключ; "old" — старые статьи под пинами). */
-export type GridTags = { art: Map<string, ClusterKey>; path: Map<string, Map<string, ClusterKey>> };
+export type GridTags = { art: Map<string, ClusterKey>; path: Map<string, Map<string, ClusterKey>>; /** домен → путь → день публикации (у старых статей нет) */ at?: Map<string, Map<string, string>> };
 export async function collectGrid(teamSlug: string, today = todayStr(), weeks: Map<string, Map<string, UrlWeek>> = new Map(), tags?: GridTags): Promise<GridSite[]> {
   const team = await prisma.team.findUnique({ where: { slug: teamSlug }, select: { id: true } });
   if (!team) return [];
@@ -166,14 +166,14 @@ export async function collectGrid(teamSlug: string, today = todayStr(), weeks: M
   for (const u of uploads) { const d = pinDom.get(u.pinSiteId); if (d) get(d).uploads.push(u.day); }
 
   const used = new Set<string>();
-  const tagPath = (d: string, path: string, key: ClusterKey) => { if (!tags) return; const m = tags.path.get(d) ?? tags.path.set(d, new Map()).get(d)!; if (!m.has(path)) m.set(path, key); };
+  const tagPath = (d: string, path: string, key: ClusterKey, at?: Date | null) => { if (!tags) return; const m = tags.path.get(d) ?? tags.path.set(d, new Map()).get(d)!; if (!m.has(path)) { m.set(path, key); if (at && tags.at) (tags.at.get(d) ?? tags.at.set(d, new Map()).get(d)!).set(path, at.toISOString().slice(0, 10)); } };
   const add = (s: Site, key: ClusterKey, status: string, wpUrl: string | null, at: Date | null, id?: string) => {
     const c = (s.cl[key] ??= { total: 0, pub: 0, pinned: 0, pinRuns: new Set(), urls: [] });
     c.total++;
     if (id) tags?.art.set(id, key);
     if (status !== "COMPLETED" || !wpUrl) return;
     c.pub++;
-    tagPath(s.domain, urlPath(wpUrl), key);
+    tagPath(s.domain, urlPath(wpUrl), key, at);
     c.urls.push({ path: urlPath(wpUrl), at });
     const u = nurl(wpUrl);
     const rs = urlRuns.get(s.domain + "|" + u);

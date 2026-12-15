@@ -17,6 +17,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { clusterTitle, collectGrid, type GridTags } from "./grid";
+import { urlPath } from "./stats";
 
 export const PINFIN_SCOPE = "pinfin";
 const FIRST_MONTH = "2026-09";
@@ -26,7 +27,7 @@ export type FinCost = { m: string; team: string; site: string; tool: string; kin
 /** Расчётный доход группы страниц: месяц, команда, сайт, ключ кластера ("rest" — страницы вне кластеров, "?" — нет данных о страницах), доход, визиты. */
 export type FinCl = { m: string; team: string; site: string; cl: string; usd: number; visits: number };
 export type FinRev = { m: string; team: string; site: string; src: string; usd: number; visits: number };
-export type PinFin = { at: string; months: string[]; teams: { id: string; name: string }[]; costs: FinCost[]; revs: FinRev[]; cls?: FinCl[]; clTitles?: Record<string, string>; histFrom?: string };
+export type PinFin = { v?: number; at: string; months: string[]; teams: { id: string; name: string }[]; costs: FinCost[]; revs: FinRev[]; cls?: FinCl[]; clTitles?: Record<string, string>; histFrom?: string };
 const TEAM_SLUGS = ["zewex", "pinora", "wexora"];
 const CL_FIXED: Record<string, string> = { old: "СТАРЫЕ СТАТЬИ", rest: "Прочие страницы сайта", "?": "Нет данных о страницах", "": "Вне кластеров" };
 
@@ -65,6 +66,18 @@ async function monthCosts(m: string, tags: GridTags): Promise<FinCost[]> {
   const provName = new Map(provs.map((p) => [p.id, p.name])), recipeName = new Map(recipes.map((r) => [r.id, r.name]));
   const siteName = new Map([...artSites, ...blogSites, ...pinSites].map((s) => [s.id, dom(s.name)]));
 
+  // Пины: расход прогона делим между группами страниц поровну на страницу прогона.
+  const runParts = new Map<string, [string, number][]>();
+  {
+    const pages = await chunked(runs.map((r) => r.id), (part) => prisma.pinRunPage.findMany({ where: { runId: { in: part } }, select: { runId: true, url: true, finalUrl: true } }));
+    const cnt = new Map<string, Map<string, number>>();
+    for (const p of pages) {
+      const run = runOf.get(p.runId); const site = run?.siteId ? siteName.get(run.siteId) ?? "" : "";
+      const cl = tags.path.get(site)?.get(urlPath(p.finalUrl || p.url)) ?? "rest";
+      const m = cnt.get(p.runId) ?? cnt.set(p.runId, new Map()).get(p.runId)!; m.set(cl, (m.get(cl) ?? 0) + 1);
+    }
+    for (const [id, m] of cnt) { const n = [...m.values()].reduce((a, b) => a + b, 0); runParts.set(id, [...m].map(([cl, v]) => [cl, v / n])); }
+  }
   const agg = new Map<string, FinCost & { refs: Set<string> }>();
   for (const r of rows) {
     const tool = slugOf.get(r.projectId ?? "") ?? "прочее";
@@ -82,10 +95,13 @@ async function monthCosts(m: string, tags: GridTags): Promise<FinCost[]> {
       site = p?.siteId ? siteName.get(p.siteId) ?? "" : ""; kind = "Пины";
     } else kind = tool;
     const prov = provName.get(r.providerId) ?? "?";
-    const key = [r.teamId ?? "", site, tool, kind, prov, cl].join("|");
-    const c = agg.get(key) ?? agg.set(key, { m, team: r.teamId ?? "", site, tool, kind, prov, cl, usd: 0, calls: 0, noPrice: 0, items: 0, refs: new Set() }).get(key)!;
-    c.usd += Number(r.usd ?? 0); c.calls += Number(r.calls); c.noPrice += Number(r.noPrice ?? 0);
-    if (r.refId) c.refs.add(r.refId);
+    const parts: [string, number][] = (tool === "pins" && r.refId && runParts.get(r.refId)) || [[cl, 1]];
+    for (const [pcl, frac] of parts) {
+      const key = [r.teamId ?? "", site, tool, kind, prov, pcl].join("|");
+      const c = agg.get(key) ?? agg.set(key, { m, team: r.teamId ?? "", site, tool, kind, prov, cl: pcl, usd: 0, calls: 0, noPrice: 0, items: 0, refs: new Set() }).get(key)!;
+      c.usd += Number(r.usd ?? 0) * frac; c.calls += Math.round(Number(r.calls) * frac); c.noPrice += Math.round(Number(r.noPrice ?? 0) * frac);
+      if (r.refId) c.refs.add(r.refId);
+    }
   }
   return [...agg.values()].map(({ refs, ...c }) => ({ ...c, usd: r4(c.usd), items: refs.size })).filter((c) => c.usd > 0 || c.noPrice > 0);
 }
@@ -98,23 +114,44 @@ async function revenues(): Promise<FinRev[]> {
 
 const monday = (day: string) => { const d = new Date(`${day}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
 
-/** Расчётный доход групп страниц: дневной доход сайта делится между кластерами по доле визитов их страниц за ту же неделю. */
+const plus6 = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 6 * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * Расчётный доход групп страниц: дневной доход сайта делится между кластерами по доле визитов их страниц за ту же неделю.
+ * Визиты недели: страницы с 10+ визитами — из PrjUrlHist (Метрика с фильтром «без роботов» хвост не отдаёт); весь сайт — сумма
+ * визитов Метрики за неделю (PrjStatDay). Разница — «хвост» мелких страниц: его делим между кластерами так же, как сейчас делятся
+ * визиты мелких страниц в PrjUrlWeek (там хвост есть), беря только страницы, уже опубликованные к той неделе.
+ */
 async function clusterRevs(tags: GridTags): Promise<{ cls: FinCl[]; histFrom: string }> {
-  const [hist, days] = await Promise.all([
-    prisma.prjUrlHist.findMany({ select: { site: true, path: true, week: true, visits: true } }),
+  const [hist, days, stat, cur] = await Promise.all([
+    prisma.prjUrlHist.findMany({ where: { NOT: { path: "*" } }, select: { site: true, path: true, week: true, visits: true } }),
     prisma.$queryRaw<Array<{ day: string; teamId: string; site: string; usd: number | null }>>`SELECT day, teamId, site, SUM(revenue) AS usd FROM PrjRevStat WHERE day >= ${`${FIRST_MONTH}-01`} GROUP BY 1, 2, 3`,
+    prisma.prjStatDay.findMany({ where: { source: "metrika", day: { gte: `${FIRST_MONTH}-01` }, visits: { not: null } }, select: { site: true, day: true, visits: true } }),
+    prisma.prjUrlWeek.findMany({ where: { visits7: { gt: 0 } }, select: { site: true, path: true, visits7: true } }),
   ]);
-  // сайт → неделя → { всего визитов, по кластерам }
-  const weeks = new Map<string, Map<string, { all: number; by: Map<string, number> }>>();
+  type Week = { listed: number; by: Map<string, number>; paths: Set<string>; total: number };
+  const weeks = new Map<string, Map<string, Week>>();
+  const wk = (site: string, week: string) => { const w = weeks.get(site) ?? weeks.set(site, new Map()).get(site)!; return w.get(week) ?? w.set(week, { listed: 0, by: new Map(), paths: new Set(), total: 0 }).get(week)!; };
   let histFrom = "";
   for (const h of hist) {
-    const site = dom(h.site);
-    const w = (weeks.get(site) ?? weeks.set(site, new Map()).get(site)!);
-    const x = w.get(h.week) ?? w.set(h.week, { all: 0, by: new Map() }).get(h.week)!;
+    const site = dom(h.site), x = wk(site, h.week);
     if (!histFrom || h.week < histFrom) histFrom = h.week;
-    if (h.path === "*") { x.all = h.visits; continue; }
-    const cl = tags.path.get(site)?.get(h.path); if (!cl) continue;
-    x.by.set(cl, (x.by.get(cl) ?? 0) + h.visits);
+    const cl = tags.path.get(site)?.get(h.path) ?? "rest";
+    x.listed += h.visits; x.paths.add(h.path); x.by.set(cl, (x.by.get(cl) ?? 0) + h.visits);
+  }
+  for (const s of stat) { const site = dom(s.site), w = monday(s.day); if (weeks.get(site)?.has(w)) wk(site, w).total += s.visits ?? 0; }
+  // хвост: страницы текущей недели (с мелкими) по сайтам
+  const curBy = new Map<string, Array<{ path: string; v: number; cl: string; at: string }>>();
+  for (const c of cur) { const site = dom(c.site); (curBy.get(site) ?? curBy.set(site, []).get(site)!).push({ path: c.path, v: c.visits7, cl: tags.path.get(site)?.get(c.path) ?? "rest", at: tags.at?.get(site)?.get(c.path) ?? "" }); }
+  for (const [site, w] of weeks) {
+    const pages = curBy.get(site) ?? [];
+    for (const [week, x] of w) {
+      const tail = Math.max(x.total, x.listed) - x.listed; if (tail <= 0) continue;
+      const end = plus6(week), wgt = new Map<string, number>(); let sumW = 0;
+      for (const p of pages) { if (x.paths.has(p.path) || (p.at && p.at > end)) continue; wgt.set(p.cl, (wgt.get(p.cl) ?? 0) + p.v); sumW += p.v; }
+      if (sumW <= 0) { x.by.set("rest", (x.by.get("rest") ?? 0) + tail); continue; }
+      for (const [cl, v] of wgt) x.by.set(cl, (x.by.get(cl) ?? 0) + (tail * v) / sumW);
+    }
   }
   const agg = new Map<string, FinCl>();
   const put = (m: string, team: string, site: string, cl: string, usd: number, visits: number) => {
@@ -128,26 +165,19 @@ async function clusterRevs(tags: GridTags): Promise<{ cls: FinCl[]; histFrom: st
     if (usd <= 0) continue;
     const w = weeks.get(site), m = d.day.slice(0, 7);
     const keys = w ? [...w.keys()].sort() : [];
-    if (!keys.length) { put(m, d.teamId, site, "?", usd, 0); continue; }
-    // неделя дня; до начала истории страниц долю не выдумываем, после последней недели берём последнюю
-    const wk = monday(d.day);
-    if (wk < keys[0]) { put(m, d.teamId, site, "?", usd, 0); continue; }
-    const x = w!.get(wk) ?? w!.get([...keys].reverse().find((k) => k <= wk) ?? keys[0])!;
-    const known = [...x.by.values()].reduce((a, b) => a + b, 0), all = Math.max(x.all, known);
+    const week = monday(d.day);
+    // до начала истории страниц долю не выдумываем; после последней недели берём последнюю
+    if (!keys.length || week < keys[0]) { put(m, d.teamId, site, "?", usd, 0); continue; }
+    const x = w!.get(week) ?? w!.get([...keys].reverse().find((k) => k <= week) ?? keys[0])!;
+    const all = [...x.by.values()].reduce((a, b) => a + b, 0);
     if (all <= 0) { put(m, d.teamId, site, "?", usd, 0); continue; }
     for (const [cl, v] of x.by) put(m, d.teamId, site, cl, (usd * v) / all, 0);
-    if (all > known) put(m, d.teamId, site, "rest", (usd * (all - known)) / all, 0);
   }
-  // визиты групп по месяцу начала недели
   for (const [site, w] of weeks) {
     const team = teamOf.get(site); if (!team) continue;
-    for (const [wk, x] of w) {
-      const m = wk.slice(0, 7), known = [...x.by.values()].reduce((a, b) => a + b, 0);
-      for (const [cl, v] of x.by) put(m, team, site, cl, 0, v);
-      if (x.all > known) put(m, team, site, "rest", 0, x.all - known);
-    }
+    for (const [week, x] of w) for (const [cl, v] of x.by) put(week.slice(0, 7), team, site, cl, 0, v);
   }
-  return { cls: [...agg.values()].map((c) => ({ ...c, usd: r4(c.usd) })).filter((c) => c.usd > 0 || c.visits > 0), histFrom };
+  return { cls: [...agg.values()].map((c) => ({ ...c, usd: r4(c.usd), visits: Math.round(c.visits) })).filter((c) => c.usd > 0 || c.visits > 0), histFrom };
 }
 
 export async function loadPinFin(): Promise<PinFin | null> {
@@ -161,8 +191,8 @@ export async function pinfinTick(full = false): Promise<{ months: number; costs:
   const now = monthOf(new Date());
   const months: string[] = []; for (let m = FIRST_MONTH; m <= now; m = nextMonth(m)) months.push(m);
   const prev0 = full ? null : await loadPinFin();
-  const prev = prev0?.cls ? prev0 : null; // снимок до появления кластеров пересчитываем целиком
-  const tags: GridTags = { art: new Map(), path: new Map() };
+  const prev = prev0?.v === 2 ? prev0 : null; // снимок прежнего формата пересчитываем целиком
+  const tags: GridTags = { art: new Map(), path: new Map(), at: new Map() };
   for (const slug of TEAM_SLUGS) await collectGrid(slug, undefined, new Map(), tags);
   const fresh = new Set(months.slice(-2));
   const costs: FinCost[] = [];
@@ -175,7 +205,7 @@ export async function pinfinTick(full = false): Promise<{ months: number; costs:
   const { cls, histFrom } = await clusterRevs(tags);
   const clTitles: Record<string, string> = { ...CL_FIXED };
   for (const k of new Set([...cls.map((c) => c.cl), ...costs.map((c) => c.cl ?? "")])) if (!(k in clTitles)) clTitles[k] = k === "copy" ? "МЕШАП" : clusterTitle(k);
-  const data: PinFin = { at: new Date().toISOString(), months, teams, costs, revs, cls, clTitles, histFrom };
+  const data: PinFin = { v: 2, at: new Date().toISOString(), months, teams, costs, revs, cls, clTitles, histFrom };
   const json = JSON.stringify(data);
   await prisma.prjTplResult.upsert({ where: { scope: PINFIN_SCOPE }, create: { scope: PINFIN_SCOPE, json }, update: { json } });
   return { months: months.length, costs: costs.length, revs: revs.length };
