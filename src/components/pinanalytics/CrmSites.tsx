@@ -50,6 +50,17 @@ const addD = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n
  * График за 30 дней: одна или несколько линий на общей шкале. При наведении — вертикальная метка и точные значения за этот день.
  * end — дата последней точки; у каждого ряда свой цвет, подпись и сумма за 30 дней.
  */
+/** Три графика за 30 дней для «Сегодня». Отдельный клиентский компонент: серверной странице нельзя передавать сюда функции. */
+export function TodayCharts({ visits, clicks, revenue, vEnd, cEnd, rEnd }: { visits: number[]; clicks: number[]; revenue: number[]; vEnd: string; cEnd: string; rEnd: string }) {
+  return (
+    <div className="mb-7 grid gap-6 rounded-xl border border-line bg-surface p-4 lg:grid-cols-3">
+      <Chart title="Визиты людей (Метрика)" end={vEnd} fmt={nf} series={[{ name: "Метрика", color: "var(--color-info)", data: visits }]} />
+      <Chart title="Клики на сайт (Pinterest)" end={cEnd} fmt={nf} series={[{ name: "Pinterest", color: "#c8232c", data: clicks }]} />
+      <Chart title="Доход рекламы" end={rEnd} fmt={usd} series={[{ name: "Доход", color: "var(--color-ok)", data: revenue }]} />
+    </div>
+  );
+}
+
 export function Chart({ title, end, series, fmt }: { title: string; end: string; series: { name: string; color: string; data: number[] }[]; fmt: (n: number) => string }) {
   const [hover, setHover] = useState<number | null>(null);
   const live = series.filter((x) => x.data.length > 1);

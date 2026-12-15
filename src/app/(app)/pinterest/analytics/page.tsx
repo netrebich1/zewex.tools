@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Chart } from "@/components/pinanalytics/CrmSites";
+import { TodayCharts } from "@/components/pinanalytics/CrmSites";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { Empty, PageHeader, type SearchParams, sp } from "@/components/ui";
@@ -92,11 +92,7 @@ export default async function CrmTodayPage({ searchParams }: { searchParams: Pro
       </p>
 
       {(tVisits.length > 0 || tClicks.length > 0 || tRev.length > 0) && (
-        <div className="mb-7 grid gap-6 rounded-xl border border-line bg-surface p-4 lg:grid-cols-3">
-          <Chart title="Визиты людей (Метрика)" end={mDay} fmt={nf} series={[{ name: "Метрика", color: "var(--color-info)", data: tVisits }]} />
-          <Chart title="Клики на сайт (Pinterest)" end={pEnd} fmt={nf} series={[{ name: "Pinterest", color: "#c8232c", data: tClicks }]} />
-          <Chart title="Доход рекламы" end={rEnd} fmt={usd} series={[{ name: "Доход", color: "var(--color-ok)", data: tRev }]} />
-        </div>
+        <TodayCharts visits={tVisits} clicks={tClicks} revenue={tRev} vEnd={mDay} cEnd={pEnd} rEnd={rEnd} />
       )}
 
       {!team && (
