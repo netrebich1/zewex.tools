@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Chart } from "@/components/pinanalytics/CrmSites";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { Empty, PageHeader, type SearchParams, sp } from "@/components/ui";
@@ -55,6 +56,15 @@ export default async function CrmTodayPage({ searchParams }: { searchParams: Pro
   const notes = (await loadNotes(["new", "later", "skipped"])).filter((n) => !team || n.team === team);
   const fresh = sites.filter((x) => x.fresh).sort((a, b) => (b.impressions.w ?? 0) - (a.impressions.w ?? 0));
   const cell = (c: Cmp) => { const p = pctOf(c.w, c.wp); return c.w == null ? <span className="text-muted">—</span> : <><span className="font-semibold">{nf(c.w)}</span> <span className={`text-[13px] ${pctTone(p)}`}>{pctText(p)}</span></>; };
+  // Динамика за 30 дней по всем выбранным сайтам: складываем ряды сайтов, у которых ряд кончается в общий последний день.
+  const addUp = (pick: (x: (typeof sites)[number]) => number[], end: (x: (typeof sites)[number]) => string, day: string) => {
+    const rows = sites.filter((x) => end(x) === day).map(pick).filter((a) => a.length === 30);
+    return rows.length ? Array.from({ length: 30 }, (_, i) => Math.round(rows.reduce((s, a) => s + a[i], 0) * 100) / 100) : [];
+  };
+  const pEnd = cDays[cDays.length - 1] ?? "";
+  const tVisits = addUp((x) => x.sVisits, (x) => x.vEnd ?? x.mDay, mDay), tClicks = addUp((x) => x.sClicks ?? [], (x) => x.pDay, pEnd);
+  const rEnd = sites.map((x) => x.rEnd ?? "").filter(Boolean).sort().pop() ?? "";
+  const tRev = addUp((x) => x.sRevenue, (x) => x.rEnd ?? "", rEnd);
   const missing = teams.filter((t) => !t.hasMetrika || !t.hasRevenue).map((t) => `${t.name}: ${[!t.hasMetrika ? "Метрика" : "", !t.hasRevenue ? "доход" : ""].filter(Boolean).join(" и ")} не подключены`);
 
   return (
@@ -80,6 +90,14 @@ export default async function CrmTodayPage({ searchParams }: { searchParams: Pro
         Данные приходят с разной задержкой: Метрика — по {dm(mDay)}, доход — по {dm(rDay)} (Ezoic закрывает день позже), Pinterest — по {dm(cDays[cDays.length - 1] ?? "")} (сам отдаёт с задержкой 2–3 дня).
         {missing.length ? ` ${missing.join("; ")}.` : ""}
       </p>
+
+      {(tVisits.length > 0 || tClicks.length > 0 || tRev.length > 0) && (
+        <div className="mb-7 grid gap-6 rounded-xl border border-line bg-surface p-4 lg:grid-cols-3">
+          <Chart title="Визиты людей (Метрика)" end={mDay} fmt={nf} series={[{ name: "Метрика", color: "var(--color-info)", data: tVisits }]} />
+          <Chart title="Клики на сайт (Pinterest)" end={pEnd} fmt={nf} series={[{ name: "Pinterest", color: "#c8232c", data: tClicks }]} />
+          <Chart title="Доход рекламы" end={rEnd} fmt={usd} series={[{ name: "Доход", color: "var(--color-ok)", data: tRev }]} />
+        </div>
+      )}
 
       {!team && (
         <div className="mb-6 table-wrap"><table className="table">

@@ -50,7 +50,7 @@ const addD = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n
  * График за 30 дней: одна или несколько линий на общей шкале. При наведении — вертикальная метка и точные значения за этот день.
  * end — дата последней точки; у каждого ряда свой цвет, подпись и сумма за 30 дней.
  */
-function Chart({ title, end, series, fmt }: { title: string; end: string; series: { name: string; color: string; data: number[] }[]; fmt: (n: number) => string }) {
+export function Chart({ title, end, series, fmt }: { title: string; end: string; series: { name: string; color: string; data: number[] }[]; fmt: (n: number) => string }) {
   const [hover, setHover] = useState<number | null>(null);
   const live = series.filter((x) => x.data.length > 1);
   if (!live.length || !end) return <div className="text-[13px] text-muted">{title}: нет данных</div>;

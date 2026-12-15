@@ -98,9 +98,9 @@ export function PinFin({ data }: { data: Data }) {
 
   // ── группы страниц (кластеры): расход на статьи точный, доход расчётный ──
   const clusters = useMemo(() => {
-    const by = new Map<string, { key: string; rev: number; cost: number; art: number; pins: number; visits: number; sites: Set<string> }>();
-    const g = (k: string) => by.get(k) ?? by.set(k, { key: k, rev: 0, cost: 0, art: 0, pins: 0, visits: 0, sites: new Set() }).get(k)!;
-    for (const c of cls) { const x = g(c.cl); x.rev += c.usd; x.visits += c.visits; if (c.usd > 0 || c.visits > 0) x.sites.add(c.site); }
+    const by = new Map<string, { key: string; rev: number; fact: number; cost: number; art: number; pins: number; visits: number; sites: Set<string> }>();
+    const g = (k: string) => by.get(k) ?? by.set(k, { key: k, rev: 0, fact: 0, cost: 0, art: 0, pins: 0, visits: 0, sites: new Set() }).get(k)!;
+    for (const c of cls) { const x = g(c.cl); x.rev += c.usd; x.fact += c.fact ?? 0; x.visits += c.visits; if (c.usd > 0 || c.visits > 0) x.sites.add(c.site); }
     const art = costs.filter((c) => c.tool === "articles" || c.tool === "blog");
     for (const c of art) { const x = g(c.cl ?? ""); x.cost += c.usd; x.art += c.usd; if (c.site) x.sites.add(c.site); }
     for (const c of costs.filter((x) => x.tool === "pins")) { const x = g(c.cl ?? ""); x.cost += c.usd; x.pins += c.usd; }
@@ -235,7 +235,7 @@ export function PinFin({ data }: { data: Data }) {
                   <td className="text-right tabular-nums">{cell(c.art)}</td>
                   <td className="text-right tabular-nums">{cell(c.pins)}</td>
                   <td className="text-right font-semibold tabular-nums">{cell(c.cost)}</td>
-                  <td className="text-right font-semibold tabular-nums">{c.rev ? `~${usd(c.rev)}` : "—"}</td>
+                  <td className="text-right font-semibold tabular-nums">{c.rev ? `~${usd(c.rev)}` : "—"}{c.fact > 0.5 ? <div className="text-[12px] font-normal text-muted">из них по факту {usd(c.fact)}</div> : null}</td>
                   <td>{our ? <div className="space-y-1"><Bar value={c.cost} max={clMax} color="#c8232c" /><Bar value={c.rev} max={clMax} color="#0e6245" /></div> : null}</td>
                   <td className={`text-right font-semibold tabular-nums ${our ? tone(c.rev - c.cost) : ""}`}>{our && (c.rev || c.cost) ? usd(c.rev - c.cost) : "—"}</td>
                   <td className="text-right tabular-nums">{our && c.cost >= 1 ? `$${(c.rev / c.cost).toFixed(2)}` : "—"}</td>
@@ -245,7 +245,7 @@ export function PinFin({ data }: { data: Data }) {
             })}</tbody>
           </table>
         </div>
-        <div className="mt-1 text-[13px] text-muted">«Старые статьи» — страницы, написанные не порталом, на которые мы запускали пины (расход — только пины). «Прочие страницы» — всё остальное на сайтах: главная, рубрики, старые материалы без наших пинов. «Вне кластеров» — статьи из мелких прогонов и тестов. Мелкие страницы (меньше 10 визитов в неделю) в прошлых неделях разнесены по группам по сегодняшним пропорциям — это оценка.</div>
+        <div className="mt-1 text-[13px] text-muted">«Старые статьи» — страницы, написанные не порталом, на которые мы запускали пины (расход — только пины). «Прочие страницы» — всё остальное на сайтах: главная, рубрики, старые материалы без наших пинов. «Вне кластеров» — статьи из мелких прогонов и тестов. Мелкие страницы (меньше 10 визитов в неделю) в прошлых неделях разнесены по группам по сегодняшним пропорциям — это оценка. «По факту» — часть дохода, взятая из отчёта страниц Mediavine (точный доход каждой страницы), а не из расчёта.</div>
       </section>
 
       <section>

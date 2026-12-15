@@ -194,6 +194,45 @@ async function fetchMediavine(jwt: string): Promise<Fetched> {
   return { rows, sites: sites.filter((s) => !closed.includes(s.domain)).map((s) => s.domain), failed, firstErr, date1 };
 }
 
+/** Сколько полных недель назад держим доход по страницам Mediavine. */
+const MV_PAGE_WEEKS = 13;
+const mondayOf = (d: string) => addDays(d, -((new Date(Date.parse(`${d}T00:00:00Z`)).getUTCDay() + 6) % 7));
+
+/**
+ * Доход по страницам Mediavine → PrjRevPage: по каждому сайту с рекламой досбор полных недель, которых ещё нет
+ * (последняя полная неделя пересобирается, пока ей меньше 10 дней: Mediavine уточняет цифры). Сбой не отменяет сбор по сайтам.
+ */
+export async function syncMediavinePages(accountId: string, teamOf: (site: string) => string): Promise<number> {
+  const acc = await prisma.prjRevAccount.findUnique({ where: { id: accountId } });
+  if (!acc || acc.source !== "mediavine") return 0;
+  const jwt = decryptSecret(acc.secretEnc);
+  const earning = new Set((await prisma.prjRevStat.groupBy({ by: ["site"], where: { accountId }, _sum: { revenue: true } })).filter((r) => (r._sum.revenue ?? 0) > 0).map((r) => r.site));
+  const sites = (await mediavineSites(jwt)).filter((s) => earning.has(s.domain));
+  const today = todayIn("America/New_York");
+  const last = addDays(mondayOf(today), -7); // понедельник последней полной недели
+  const weeks = Array.from({ length: MV_PAGE_WEEKS }, (_, i) => addDays(last, -7 * i));
+  let n = 0;
+  for (const s of sites) {
+    const have = new Set((await prisma.prjRevPage.groupBy({ by: ["week"], where: { accountId, site: s.domain } })).map((r) => r.week));
+    for (const w of weeks) {
+      const fresh = addDays(w, 16) > today; // неделя закончилась меньше 10 дней назад
+      if (have.has(w) && !fresh) continue;
+      const rows: Array<{ path: string; revenue: number; pageviews: number }> = [];
+      for (let page = 1; page <= 30; page++) {
+        const j = await mv<{ pages?: Array<Record<string, unknown>>; meta?: { total_count?: number } }>(jwt, `/sites/${s.id}/reports/pages?start_date=${w}&end_date=${addDays(w, 6)}&per_page=200&page=${page}`);
+        const part = j.pages ?? [];
+        for (const r of part) rows.push({ path: String(r.path ?? "").slice(0, 700), revenue: num(r.page_revenue), pageviews: Math.round(num(r.pageviews)) });
+        await sleep(300);
+        if (part.length < 200 || rows.length >= (j.meta?.total_count ?? 0)) break;
+      }
+      const data = rows.filter((r) => r.path && (r.revenue > 0 || r.pageviews > 0)).map((r) => ({ ...r, accountId, teamId: teamOf(s.domain), source: "mediavine", site: s.domain, week: w }));
+      await prisma.$transaction([prisma.prjRevPage.deleteMany({ where: { accountId, site: s.domain, week: w } }), ...(data.length ? [prisma.prjRevPage.createMany({ data })] : [])]);
+      n += data.length;
+    }
+  }
+  return n;
+}
+
 // ───────────────────────────── Google AdSense ─────────────────────────────
 
 const ADSENSE = "https://adsense.googleapis.com/v2";
@@ -325,6 +364,7 @@ export async function syncAccount(id: string): Promise<RevSync> {
     const names = new Map((await prisma.team.findMany({ select: { id: true, name: true } })).map((t) => [t.id, t.name]));
     const sites = f.sites.map((s) => ({ site: s, days: days.get(s) ?? 0, team: names.get(teamOf(s)) ?? "", ...(teams.has(s) ? {} : { unknown: true }), ...(f.failed.includes(s) ? { failed: true } : {}) })).slice(0, 500);
     await prisma.prjRevAccount.update({ where: { id }, data: { lastSyncAt: new Date(), sites, lastError: f.failed.length ? `не собраны (${f.failed.length}): ${f.failed.join(", ")} — ${f.firstErr ?? ""}`.slice(0, 250) : null } });
+    if (acc.source === "mediavine") await syncMediavinePages(id, teamOf).then((p) => { if (p) console.log(`[revenue] mediavine: страниц с доходом записано ${p}`); }).catch((e) => console.warn(`[revenue] mediavine страницы: ${e instanceof Error ? e.message.slice(0, 160) : String(e)}`));
     return { sites: f.sites.length, withData: days.size, days: uniq.length, failed: f.failed };
   } catch (e) {
     await prisma.prjRevAccount.update({ where: { id }, data: { lastError: (e instanceof Error ? e.message : String(e)).slice(0, 250) } }).catch(() => null);
