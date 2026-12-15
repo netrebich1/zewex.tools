@@ -27,7 +27,7 @@ const MENU: NavItem[] = [
 export type NavSection = { slug: string; name: string; items: { slug: string; name: string; url: string }[] };
 
 /** Названия в боковом меню: так инструменты называют в работе (в базе они длиннее и частью по-английски). */
-const SHORT: Record<string, string> = { pins: "Пины", articles: "Статьи", blog: "Блог", copy: "Мешап", uploader: "Заливка", projects: "Проекты", "pin-analytics": "Аналитика пинов", news: "Новости" };
+const SHORT: Record<string, string> = { pins: "Пины", articles: "Статьи", blog: "Блог", copy: "Мешап", uploader: "Заливка", projects: "Проекты", "pin-analytics": "CRM Pinterest", news: "Новости" };
 /** Раздел Pinterest в меню идёт по ходу работы: сайт, статьи, пины, заливка. */
 const PIN_ORDER = ["projects", "articles", "copy", "blog", "pins", "uploader", "pin-analytics", "keywords"];
 

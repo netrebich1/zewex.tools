@@ -25,6 +25,8 @@ const SHORT: Record<ErrorKind, string> = {
   proxy_failed: "прокси не работает", browser_missing: "нет ядра браузера", not_logged_in: "нет входа", pinterest_rejected: "Pinterest отклонил",
   rate_limited: "лимит Pinterest", upload_form_changed: "страница загрузки не найдена", no_file: "нет файла", network: "сбой сети", stopped: "остановлено", unknown: "ошибка",
 };
+/** Те же короткие причины — для CRM в веб-интерфейсе (lib/projects/crm.ts). */
+export const UPLOAD_ERR_SHORT = SHORT;
 
 type TaskRow = { pinSiteId: string; day: string; status: string; errorKind: string | null; error: string | null; rows: number | null; createdAt: Date; finishedAt: Date | null };
 

@@ -1,0 +1,208 @@
+"use client";
+import { Fragment, useMemo, useState } from "react";
+import type { Cmp, CrmSignal, CrmSite, CrmTeam, UpDay } from "@/lib/projects/crm";
+import { TEAM_NAME, dm, nf, pctOf, pctText, pctTone, usd, wd } from "./crmFormat";
+
+type View = "traffic" | "revenue" | "upload" | "pins";
+type Period = "d" | "w" | "m";
+const VIEWS: [View, string][] = [["traffic", "Трафик"], ["revenue", "Доход"], ["upload", "Заливка"], ["pins", "Пины"]];
+const PERIODS: [Period, string][] = [["d", "День"], ["w", "7 дней"], ["m", "30 дней"]];
+const PREV: Record<Period, "dp" | "wp" | "mp"> = { d: "dp", w: "wp", m: "mp" };
+const UP_TONE: Record<UpDay["state"], string> = { ok: "bg-ok-soft text-ok", fail: "bg-danger-soft text-danger", wait: "bg-warn-soft text-warn", skip: "bg-warn-soft text-warn", none: "bg-ink/5 text-muted" };
+
+const cur = (c: Cmp, p: Period) => c[p];
+const prev = (c: Cmp, p: Period) => c[PREV[p]];
+
+/** Значение и изменение к прошлому такому же периоду в одной клетке. */
+function Val({ c, p, money }: { c: Cmp; p: Period; money?: boolean }) {
+  const v = cur(c, p);
+  if (v == null) return <span className="text-muted">—</span>;
+  const d = pctOf(v, prev(c, p));
+  return <span className="whitespace-nowrap"><span className="font-semibold">{money ? usd(v) : nf(v)}</span> <span className={`text-[13px] ${pctTone(d)}`}>{pctText(d)}</span></span>;
+}
+
+/** Почему изменился доход: трафик, RPM или оба (пороги — как у сигналов). */
+function reason(s: CrmSite, p: Period): { text: string; tone: string } {
+  const dr = pctOf(cur(s.revenue, p), prev(s.revenue, p)), dv = pctOf(cur(s.den, p), prev(s.den, p)), drpm = pctOf(cur(s.rpm, p), prev(s.rpm, p));
+  if (dr == null) return { text: cur(s.revenue, p) == null ? "нет данных" : "не с чем сравнить", tone: "text-muted" };
+  const vDown = dv != null && dv <= -15, rDown = drpm != null && drpm <= -15, vUp = dv != null && dv >= 15, rUp = drpm != null && drpm >= 15;
+  if (dr <= -10) return { text: vDown && rDown ? "упали трафик и RPM" : rDown ? "упал RPM" : vDown ? "упал трафик" : "небольшое снижение", tone: "text-danger" };
+  if (dr >= 10) return { text: vUp && rUp ? "выросли трафик и RPM" : rUp ? "вырос RPM" : vUp ? "вырос трафик" : "небольшой рост", tone: "text-ok" };
+  if (rDown) return { text: "RPM упал, трафик вытянул", tone: "text-warn" };
+  return { text: "без изменений", tone: "text-muted" };
+}
+
+/** График за 30 дней: одна линия, без осей — только форма и крайние значения. */
+function Spark({ data, color, label, fmt }: { data: number[]; color: string; label: string; fmt: (n: number) => string }) {
+  if (data.length < 2) return <div className="text-[13px] text-muted">{label}: нет данных</div>;
+  const max = Math.max(...data, 1), W = 420, H = 70;
+  const pts = data.map((v, i) => `${((i / (data.length - 1)) * W).toFixed(1)},${(H - 4 - (v / max) * (H - 10)).toFixed(1)}`).join(" ");
+  return (
+    <div>
+      <div className="mb-1 flex items-baseline justify-between text-[13px]"><span className="text-muted">{label}, 30 дней</span><span className="tabular-nums text-muted">макс. {fmt(max)} · последний день {fmt(data[data.length - 1])}</span></div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-[70px] w-full" preserveAspectRatio="none" role="img" aria-label={`${label} за 30 дней`}>
+        <line x1="0" y1={H - 4} x2={W} y2={H - 4} stroke="var(--color-line-2)" strokeWidth="1" />
+        <polyline fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" points={pts} />
+      </svg>
+    </div>
+  );
+}
+
+function UpStrip({ up, today }: { up: UpDay[]; today: string }) {
+  return (
+    <div className="flex gap-1">
+      {up.map((u) => (
+        <div key={u.day} title={`${wd(u.day)} ${dm(u.day)}${u.day === today ? " (сегодня)" : ""}: ${u.state === "ok" ? `залито ${u.pins || ""}` : u.text}`}
+          className={`min-w-[44px] flex-1 rounded px-1 py-1 text-center text-[12.5px] leading-tight ${UP_TONE[u.state]}`}>
+          <div className="opacity-70">{dm(u.day)}</div>
+          <div className="truncate font-medium">{u.state === "ok" ? (u.pins || "✓") : u.state === "none" ? "—" : u.text}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function CrmSites({ sites, teams, signals, today, initialQ, initialTeam, initialView }: { sites: CrmSite[]; teams: CrmTeam[]; signals: CrmSignal[]; today: string; initialQ: string; initialTeam: string; initialView: string }) {
+  const [team, setTeam] = useState(teams.some((t) => t.slug === initialTeam) ? initialTeam : "");
+  const [view, setView] = useState<View>(VIEWS.some((v) => v[0] === initialView) ? (initialView as View) : "traffic");
+  const [period, setPeriod] = useState<Period>("d");
+  const [kind, setKind] = useState("");
+  const [onlyBad, setOnlyBad] = useState(false);
+  const [q, setQ] = useState(initialQ);
+  const [sort, setSort] = useState<string>("");
+  const [open, setOpen] = useState<string>(initialQ && sites.filter((s) => s.site.includes(initialQ)).length === 1 ? sites.find((s) => s.site.includes(initialQ))!.site : "");
+
+  const bySite = useMemo(() => { const m = new Map<string, CrmSignal[]>(); for (const s of signals) if (s.site) (m.get(s.site) ?? m.set(s.site, []).get(s.site)!).push(s); return m; }, [signals]);
+  const bad = (s: CrmSite) => (bySite.get(s.site) ?? []).filter((x) => x.sev !== "good");
+  const kinds = useMemo(() => [...new Set(sites.map((s) => s.kind).filter(Boolean))].sort(), [sites]);
+  const okDays = (s: CrmSite) => s.up.filter((u) => u.state === "ok").length;
+  const upPins = (s: CrmSite) => s.up.reduce((n, u) => n + (u.state === "ok" ? u.pins : 0), 0);
+
+  // Сортировка по умолчанию — главный показатель вида; клик по заголовку меняет.
+  const sorters: Record<string, (s: CrmSite) => number> = {
+    visits: (s) => cur(s.visits, period) ?? -1, pinVisits: (s) => cur(s.pinVisits, period) ?? -1, clicks: (s) => cur(s.clicks, period) ?? -1, impressions: (s) => cur(s.impressions, period) ?? -1,
+    dVisits: (s) => -(pctOf(cur(s.visits, period), prev(s.visits, period)) ?? 0),
+    revenue: (s) => cur(s.revenue, period) ?? -1, rpm: (s) => cur(s.rpm, period) ?? -1, den: (s) => cur(s.den, period) ?? -1,
+    dRevenue: (s) => -(pctOf(cur(s.revenue, period), prev(s.revenue, period)) ?? 0), dRpm: (s) => -(pctOf(cur(s.rpm, period), prev(s.rpm, period)) ?? 0),
+    okDays: (s) => -okDays(s), upPins: (s) => upPins(s),
+    stock: (s) => -(s.stock ?? 9999),
+  };
+  const defSort: Record<View, string> = { traffic: "visits", revenue: "revenue", upload: "okDays", pins: "stock" };
+  const sortKey = sorters[sort] ? sort : defSort[view];
+  const list = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return sites.filter((s) => (!team || s.team === team) && (!kind || s.kind === kind) && (!onlyBad || bad(s).length > 0) && (!needle || s.site.includes(needle)))
+      .filter((s) => view !== "upload" && view !== "pins" ? true : s.inPins)
+      .sort((a, b) => sorters[sortKey](b) - sorters[sortKey](a) || a.site.localeCompare(b.site));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sites, team, kind, onlyBad, q, view, period, sortKey, bySite]);
+
+  const Th = ({ k, children, hint }: { k?: string; children: React.ReactNode; hint?: string }) => (
+    <th title={hint} className={`whitespace-nowrap text-right ${k ? "cursor-pointer select-none" : ""}`} onClick={k ? () => setSort(k) : undefined}>{children}{k && sortKey === k ? " ↓" : ""}</th>
+  );
+  const pLabel = period === "d" ? "день" : period === "w" ? "7 дн" : "30 дн";
+  const cols = view === "upload" ? 4 : view === "pins" ? 6 : view === "revenue" ? 6 : 6;
+
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-center gap-1.5">
+        <button type="button" className={`tab ${team === "" ? "active" : ""}`} onClick={() => setTeam("")}>Все команды <span className="opacity-60">{sites.length}</span></button>
+        {teams.map((t) => <button key={t.slug} type="button" className={`tab ${team === t.slug ? "active" : ""}`} onClick={() => setTeam(t.slug)}>{t.name} <span className="opacity-60">{t.sites}</span></button>)}
+      </div>
+      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13.5px]">
+        <div className="flex items-center gap-1.5"><span className="text-muted">Вид:</span>
+          {VIEWS.map(([k, label]) => <button key={k} type="button" className={`tab !py-1 ${view === k ? "active" : ""}`} onClick={() => { setView(k); setSort(""); }}>{label}</button>)}
+        </div>
+        {(view === "traffic" || view === "revenue") && (
+          <div className="flex items-center gap-1.5"><span className="text-muted">Период:</span>
+            {PERIODS.map(([k, label]) => <button key={k} type="button" className={`tab !py-1 ${period === k ? "active" : ""}`} onClick={() => setPeriod(k)}>{label}</button>)}
+          </div>
+        )}
+        <select className="input !w-auto !py-1" value={kind} onChange={(e) => setKind(e.target.value)}>
+          <option value="">Ниша: все</option>
+          {kinds.map((k) => <option key={k} value={k}>{k}</option>)}
+        </select>
+        <label className="flex cursor-pointer items-center gap-1.5"><input type="checkbox" checked={onlyBad} onChange={(e) => setOnlyBad(e.target.checked)} /> только с проблемами</label>
+        <input className="input !w-52 !py-1" placeholder="поиск по сайту" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      <p className="mb-2 text-[13px] text-muted">
+        Сайтов: <b className="text-ink">{list.length}</b>
+        {(view === "traffic" || view === "revenue") && <> · рядом с числом — изменение к {period === "d" ? "тому же дню недели неделей раньше" : period === "w" ? "предыдущим 7 дням" : "предыдущим 30 дням"}; меньше 5% — серым</>}
+        {view === "revenue" && <> · RPM — доход на 1000 визитов по счёту Ezoic (у сайта без Ezoic — на 1000 просмотров AdSense)</>}
+      </p>
+
+      <div className="table-wrap"><table className="table">
+        <thead><tr>
+          <th>Сайт</th>
+          {view === "traffic" && <><Th k="visits" hint="Визиты людей по Яндекс Метрике, без роботов">Визиты, {pLabel}</Th><Th k="pinVisits" hint="Визиты с Pinterest по Метрике (примерно половина: приложение приходит без источника)">С Pinterest</Th><Th k="clicks" hint="Клики на сайт по данным самого Pinterest; последний закрытый день сайта">Клики Pinterest</Th><Th k="impressions">Показы</Th><Th>Данные до</Th></>}
+          {view === "revenue" && <><Th k="revenue">Доход, {pLabel}</Th><Th k="rpm">RPM</Th><Th k="den" hint="Визиты по счёту рекламной сети (знаменатель RPM)">Визиты сети</Th><Th>Что случилось</Th><Th>Данные до</Th></>}
+          {view === "upload" && <><th>Последние 7 дней</th><Th k="okDays">Дней из 7</Th><Th k="upPins">Пинов</Th></>}
+          {view === "pins" && <><Th k="stock" hint="До какого дня расписаны готовые пины">Пины до</Th><Th k="stock">Запас</Th><Th>Последняя заливка</Th><Th>Профиль Dolphin</Th><Th>Сигналы</Th></>}
+        </tr></thead>
+        <tbody>
+          {list.map((s) => { const b = bad(s); const isOpen = open === s.site; const why = reason(s, period); return (
+            <Fragment key={`${s.team}|${s.site}`}>
+              <tr className={`cursor-pointer ${isOpen ? "!bg-brand/10" : ""}`} onClick={() => setOpen(isOpen ? "" : s.site)}>
+                <td>
+                  <div className="flex items-center gap-2"><span className="font-medium">{s.site}</span>{b.length > 0 && <span className={`h-2 w-2 rounded-full ${b.some((x) => x.sev === "bad") ? "bg-danger" : "bg-brand"}`} title={b.map((x) => x.text).join("\n")} />}</div>
+                  <div className="text-[12.5px] text-muted">{TEAM_NAME[s.team] ?? s.team}{s.kind ? ` · ${s.kind}` : ""}</div>
+                </td>
+                {view === "traffic" && <>
+                  <td className="text-right tabular-nums"><Val c={s.visits} p={period} /></td>
+                  <td className="text-right tabular-nums"><Val c={s.pinVisits} p={period} /></td>
+                  <td className="text-right tabular-nums"><Val c={s.clicks} p={period} /></td>
+                  <td className="text-right tabular-nums"><Val c={s.impressions} p={period} /></td>
+                  <td className="text-right text-[13px] text-muted whitespace-nowrap">{[s.mDay && `Метрика ${dm(s.mDay)}`, s.pDay && `Pinterest ${dm(s.pDay)}`].filter(Boolean).join(" · ") || "нет источников"}</td>
+                </>}
+                {view === "revenue" && <>
+                  <td className="text-right tabular-nums"><Val c={s.revenue} p={period} money /></td>
+                  <td className="text-right tabular-nums"><Val c={s.rpm} p={period} money /></td>
+                  <td className="text-right tabular-nums"><Val c={s.den} p={period} /></td>
+                  <td className={`text-right ${why.tone}`}>{why.text}</td>
+                  <td className="text-right text-[13px] text-muted">{s.rDay ? dm(s.rDay) : "сеть не подключена"}</td>
+                </>}
+                {view === "upload" && <>
+                  <td className="min-w-[360px]"><UpStrip up={s.up} today={today} /></td>
+                  <td className="text-right tabular-nums font-semibold">{okDays(s)}</td>
+                  <td className="text-right tabular-nums">{nf(upPins(s))}</td>
+                </>}
+                {view === "pins" && <>
+                  <td className="text-right tabular-nums">{s.until ? dm(s.until) + "." + s.until.slice(2, 4) : <span className="text-muted">нет пинов</span>}</td>
+                  <td className={`text-right tabular-nums font-semibold ${s.stock == null ? "text-muted" : s.stock < 3 ? "text-danger" : s.stock < 7 ? "text-warn" : ""}`}>{s.stock == null ? "—" : s.stock < 0 ? "закончились" : `${s.stock} дн.`}</td>
+                  <td className="text-right tabular-nums">{s.upLast ? dm(s.upLast) : <span className="text-muted">не было</span>}</td>
+                  <td className={`text-right ${s.profile ? "" : "text-warn"}`}>{s.profile ? "есть" : "нет"}</td>
+                  <td className="text-right text-[13px] text-muted">{b.length || ""}</td>
+                </>}
+              </tr>
+              {isOpen && (
+                <tr className="!bg-surface-2/60 hover:!bg-surface-2/60"><td colSpan={cols}>
+                  <div className="grid gap-5 py-2 lg:grid-cols-2">
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-[14px] sm:grid-cols-3">
+                        {([["Визиты, день", s.visits, "d", false], ["Визиты, 7 дн", s.visits, "w", false], ["Визиты, 30 дн", s.visits, "m", false], ["Доход, день", s.revenue, "d", true], ["Доход, 7 дн", s.revenue, "w", true], ["Доход, 30 дн", s.revenue, "m", true], ["RPM, 7 дн", s.rpm, "w", true], ["Клики Pinterest, 7 дн", s.clicks, "w", false], ["С Pinterest, 7 дн", s.pinVisits, "w", false]] as [string, Cmp, Period, boolean][]).map(([label, c, p, money]) => (
+                          <div key={label}><div className="text-[12.5px] text-muted">{label}</div><Val c={c} p={p} money={money} /></div>
+                        ))}
+                      </div>
+                      <div><div className="mb-1 text-[12.5px] text-muted">Заливка, 7 дней · пины до {s.until ? dm(s.until) : "—"}{s.stock != null ? ` (запас ${s.stock} дн.)` : ""}{s.profile ? "" : " · профиля Dolphin нет"}</div><UpStrip up={s.up} today={today} /></div>
+                      {(bySite.get(s.site) ?? []).length > 0 && (
+                        <ul className="space-y-1 text-[13.5px]">
+                          {(bySite.get(s.site) ?? []).map((x, i) => <li key={i} className="flex gap-2"><span className={`mt-[7px] h-2 w-2 shrink-0 rounded-full ${x.sev === "bad" ? "bg-danger" : x.sev === "warn" ? "bg-brand" : "bg-ok"}`} /><span>{x.text}</span></li>)}
+                        </ul>
+                      )}
+                    </div>
+                    <div className="space-y-4">
+                      <Spark data={s.sVisits} color="var(--color-info)" label="Визиты людей" fmt={nf} />
+                      <Spark data={s.sRevenue} color="var(--color-ok)" label="Доход" fmt={usd} />
+                      <a href={`https://${s.site}`} target="_blank" rel="noreferrer" className="inline-block text-[13.5px] text-brand hover:underline" onClick={(e) => e.stopPropagation()}>Открыть сайт ↗</a>
+                    </div>
+                  </div>
+                </td></tr>
+              )}
+            </Fragment>
+          ); })}
+        </tbody>
+      </table></div>
+      {!list.length && <p className="py-6 text-center text-[14px] text-muted">Под эти фильтры сайтов нет.</p>}
+    </div>
+  );
+}
