@@ -24,5 +24,10 @@ import { loadPinFin, pinfinTick } from "@/lib/projects/pinfin";
     console.log(`история страниц с ${d.histFrom}`);
     for (const [k, v] of [...by].sort((a, b) => b[1].rev - a[1].rev)) console.log(`   ${d.clTitles?.[k] ?? k}: визиты ${Math.round(v.visits)} · доход ~$${v.rev.toFixed(2)} · статьи $${v.cost.toFixed(2)} · пины $${v.pins.toFixed(2)}`);
   }
+  if (process.argv.includes("niches")) {
+    const by = new Map<string, { usd: number; pv: number }>();
+    for (const n of d.niches ?? []) { const x = by.get(n.niche) ?? by.set(n.niche, { usd: 0, pv: 0 }).get(n.niche)!; x.usd += n.usd; x.pv += n.pv; }
+    for (const [k, v] of [...by].filter((x) => x[1].pv >= 100).sort((a, b) => b[1].usd / b[1].pv - a[1].usd / a[1].pv)) console.log(`   ${k}: просмотры ${v.pv} · доход $${v.usd.toFixed(2)} · RPM $${((v.usd / v.pv) * 1000).toFixed(2)}`);
+  }
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
