@@ -7,7 +7,7 @@ import { More } from "@/components/ui/Fold";
 import { canSeeFinance, siteAccessWhere } from "@/lib/projects/access";
 import { projectSummaries, stripFinance, type ProjectSummary } from "@/lib/projects/summary";
 import { alertsTone, projectAlerts, type Alert } from "@/lib/projects/alerts";
-import { PROJECT_STATUSES, statusLabel, statusTone } from "@/lib/projects/steps";
+import { PROJECT_STATUSES, statusLabel, statusTone, isFrozen } from "@/lib/projects/steps";
 import { fmtMoney } from "@/lib/utils";
 import { formatRu } from "@/lib/pins/schedule/math";
 
@@ -65,15 +65,17 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   }).sort((a, b) => {
     // Сначала где запас пинов кончается, потом по имени.
     const days = (r: typeof a) => (r.s.pins.tool ? r.s.pins.schedule.stockRunDays : 999);
-    return days(a) - days(b) || a.site.name.localeCompare(b.site.name);
+    const fz = (r: typeof a) => (isFrozen(r.status) ? 1 : 0);
+    return fz(a) - fz(b) || days(a) - days(b) || a.site.name.localeCompare(b.site.name);
   });
 
   const kpi = {
     active: rows.filter((r) => r.status === "ACTIVE").length,
     noPins: rows.filter((r) => r.alerts.some((a) => a.key === "no_pins" || a.key === "stock_out")).length,
     low: rows.filter((r) => r.alerts.some((a) => a.key === "stock_low")).length,
-    notUploaded: rows.reduce((a, r) => a + r.s.pins.uploads.pendingDays, 0),
-    overdue: rows.reduce((a, r) => a + r.overdueN, 0),
+    notUploaded: rows.reduce((a, r) => a + (isFrozen(r.status) ? 0 : r.s.pins.uploads.pendingDays), 0),
+    overdue: rows.reduce((a, r) => a + (isFrozen(r.status) ? 0 : r.overdueN), 0),
+    frozen: rows.filter((r) => isFrozen(r.status)).length,
     cost: rows.reduce((a, r) => a + r.s.cost.total + r.fin.expense, 0),
     income: rows.reduce((a, r) => a + r.fin.income, 0),
   };
@@ -122,7 +124,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               </details>
             )}
             <More short="Цвет точки — сигнал: красная — пинов нет или прогон упал, жёлтая — запас меньше недели или не отмечена заливка." className="mt-3">
-              <p>Сверху — сайты, где уже идёт работа. «Пины до» — последний день с запланированными пинами, как в календаре запаса. Заливку отмечают в карточке на вкладке «Выгрузки».</p>
+              <p>Замороженные сайты стоят внизу списка серыми: по ним нет сигналов и уведомлений, они не входят в счётчики сверху. Автоматика при этом работает как раньше. Заморозить и разморозить сайт можно в его карточке.{kpi.frozen ? ` Сейчас заморожено: ${kpi.frozen}.` : ""}</p>
+              <p className="mt-1">Сверху — сайты, где уже идёт работа. «Пины до» — последний день с запланированными пинами, как в календаре запаса. Заливку отмечают в карточке на вкладке «Выгрузки».</p>
               <p className="mt-1">Проект включает прогоны и запас пинов, выгрузки и заливку в Pinterest, статьи, этапы, задачи и историю. Автоматика подтягивается сама, руками — только статусы, задачи и заметки.</p>
             </More>
           </Card>
@@ -152,14 +155,14 @@ function ProjectRows({ rows, finance, teamName, ownerName, now }: { rows: Row[];
       {rows.map((r) => {
         const p = r.s.pins;
         const href = `/pinterest/projects/${r.site.id}`;
-        const dot = r.tone === "danger" ? "bg-danger" : r.tone === "warn" ? "bg-warn" : r.tone === "neutral" ? "bg-ink/30" : "bg-ok";
+        const dot = isFrozen(r.status) ? "bg-ink/20" : r.tone === "danger" ? "bg-danger" : r.tone === "warn" ? "bg-warn" : r.tone === "neutral" ? "bg-ink/30" : "bg-ok";
         const stockTone = !p.tool ? "" : p.schedule.stockRunDays === 0 ? "text-danger" : p.schedule.stockRunDays < 7 ? "text-warn" : "";
         const bar = Math.min(100, Math.round((p.schedule.stockRunDays / 30) * 100));
         const owner = ownerName(r.card?.ownerId ?? null);
         return (
-          <div key={r.site.id} className="grid grid-cols-2 grid-flow-row-dense items-center gap-x-5 gap-y-2 py-3 lg:grid-flow-row lg:grid-cols-[minmax(220px,1.3fr)_170px_170px_150px_minmax(140px,1fr)_auto]">
+          <div key={r.site.id} className={`${isFrozen(r.status) ? "opacity-55 " : ""}grid grid-cols-2 grid-flow-row-dense items-center gap-x-5 gap-y-2 py-3 lg:grid-flow-row lg:grid-cols-[minmax(220px,1.3fr)_170px_170px_150px_minmax(140px,1fr)_auto]`}>
             <div className="col-span-2 lg:col-span-1 flex items-start gap-2.5 min-w-0">
-              <span title={r.alerts.map((a) => a.text).join(" · ") || "Сигналов нет"} className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${dot}`} />
+              <span title={isFrozen(r.status) ? "Заморожен: сигналы выключены" : r.alerts.map((a) => a.text).join(" · ") || "Сигналов нет"} className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${dot}`} />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5"><Link href={href} className="font-semibold hover:underline truncate">{r.site.name}</Link><Badge tone={statusTone(r.status)}>{statusLabel(r.status)}</Badge></div>
                 <div className="help truncate">{teamName(r.site.teamId)}{owner ? ` · ${owner}` : ""}{r.stepsAll ? ` · этапы ${r.stepsDone}/${r.stepsAll}` : ""}{r.lastAct ? ` · ${ago(r.lastAct, now)}` : ""}</div>

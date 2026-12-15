@@ -13,7 +13,10 @@ export const dynamic = "force-dynamic";
 
 export default async function PinsHome() {
   const me = await requireUser();
-  const sites = await prisma.pinSite.findMany({ where: { ...(await pinSiteWhere(me)), isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true, recipe: true } });
+  const sites = await prisma.pinSite.findMany({ where: { ...(await pinSiteWhere(me)), isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true, recipe: true, wpConnectionId: true } });
+  // Замороженные в «Проектах» сайты: в календаре остаются, но внизу и без красного списка.
+  const accessIds = sites.map((x) => x.wpConnectionId).filter((x): x is string => !!x);
+  const frozenAccess = new Set(accessIds.length ? (await prisma.prjCard.findMany({ where: { accessId: { in: accessIds }, status: "PAUSED" }, select: { accessId: true } })).map((c) => c.accessId) : []);
   const [overview, stock, lastRuns] = await Promise.all([
     runsOverview(await pinRunWhere(me)),
     sitesStock(sites.map((s) => s.id), 92),
@@ -21,10 +24,10 @@ export default async function PinsHome() {
   ]);
   // Ориентир «пинов в день» — из последнего прогона сайта.
   const calendarSites = sites
-    .map((s) => ({ id: s.id, name: s.name, target: runDefaultsFrom(s.recipe, lastRuns.find((x) => x.siteId === s.id)?.settings ?? null).schedule.pinsPerDay, counts: stock.bySite.get(s.id) ?? [] }))
+    .map((s) => ({ id: s.id, name: s.name, target: runDefaultsFrom(s.recipe, lastRuns.find((x) => x.siteId === s.id)?.settings ?? null).schedule.pinsPerDay, counts: stock.bySite.get(s.id) ?? [], frozen: !!s.wpConnectionId && frozenAccess.has(s.wpConnectionId) }))
     .sort((a, b) => {
       const run = (c: number[]) => { let n = 0; while (n < c.length && c[n] > 0) n++; return n; };
-      return run(a.counts) - run(b.counts) || a.name.localeCompare(b.name);
+      return Number(a.frozen) - Number(b.frozen) || run(a.counts) - run(b.counts) || a.name.localeCompare(b.name);
     });
 
   return (

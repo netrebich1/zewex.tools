@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
-export type StockSite = { id: string; name: string; target: number; counts: number[] };
+export type StockSite = { id: string; name: string; target: number; counts: number[]; frozen?: boolean };
 
 const MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
 const DOW = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
@@ -37,7 +37,7 @@ export function StockCalendar({ sites, days }: { sites: StockSite[]; days: strin
   const dow = (d: string) => DOW[new Date(d + "T12:00:00Z").getUTCDay()];
   const tone = (n: number, target: number) => n === 0 ? "bg-ink/8 text-muted" : n < target * 0.7 ? "bg-warn-soft text-warn" : "bg-ok-soft text-ok";
   const stockTone = (n: number) => n === 0 ? "bg-danger-soft text-danger" : n < 7 ? "bg-warn-soft text-warn" : "bg-ok-soft text-ok";
-  const empty = sites.filter((s) => stats(s).stock === 0);
+  const empty = sites.filter((s) => !s.frozen && stats(s).stock === 0);
 
   if (!sites.length) return <p className="help">Сайтов пока нет. Добавьте сайт в разделе «Сайты» портала и включите Pinterest Pins.</p>;
 
@@ -85,10 +85,10 @@ export function StockCalendar({ sites, days }: { sites: StockSite[]; days: strin
             {sites.map((s) => {
               const st = stats(s);
               return (
-                <tr key={s.id}>
-                  <td className="sticky left-0 bg-surface z-10 max-w-[140px] sm:max-w-none"><Link href={`/pinterest/pins/sites/${s.id}`} className="font-semibold text-[13px] hover:underline [overflow-wrap:anywhere]">{s.name}</Link></td>
+                <tr key={s.id} className={s.frozen ? "opacity-55" : ""}>
+                  <td className="sticky left-0 bg-surface z-10 max-w-[140px] sm:max-w-none"><Link href={`/pinterest/pins/sites/${s.id}`} className="font-semibold text-[13px] hover:underline [overflow-wrap:anywhere]">{s.name}</Link>{s.frozen && <div className="text-[11.5px] text-muted">заморожен</div>}</td>
                   <td className="whitespace-nowrap">{fmt(st.closedUntil)}</td>
-                  <td><span className={`badge px-2 py-0.5 ${stockTone(st.stock)}`}>{st.stock} дн.</span></td>
+                  <td><span className={`badge px-2 py-0.5 ${s.frozen ? "bg-ink/8 text-muted" : stockTone(st.stock)}`}>{st.stock} дн.</span></td>
                   <td className="text-muted">{s.target}</td>
                   {month?.idx.map((i) => {
                     const n = s.counts[i];

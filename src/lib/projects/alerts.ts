@@ -11,6 +11,7 @@ export function projectAlerts(
   now = new Date(),
 ): Alert[] {
   const out: Alert[] = [];
+  if (card?.status === "PAUSED") return out; // заморожен — молчит
   const archived = card?.status === "ARCHIVED" || card?.status === "DONE";
   const pinsOn = !!s.pins.tool?.active;
   const pinsHref = s.pins.tool?.ids[0] ? `/pinterest/pins/sites/${s.pins.tool.ids[0]}` : "/pinterest/pins";

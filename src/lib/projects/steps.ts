@@ -19,11 +19,13 @@ export const PROJECT_STATUSES: ReadonlyArray<{ key: "NEW" | "SETUP" | "ACTIVE" |
   { key: "NEW", label: "Новый", tone: "neutral" },
   { key: "SETUP", label: "Подготовка", tone: "brand" },
   { key: "ACTIVE", label: "В работе", tone: "ok" },
-  { key: "PAUSED", label: "На паузе", tone: "warn" },
+  { key: "PAUSED", label: "Заморожен", tone: "neutral" },
   { key: "DONE", label: "Готов", tone: "ink" },
   { key: "ARCHIVED", label: "Архив", tone: "neutral" },
 ];
 
+/** Заморозка: сайт молчит (нет сигналов, красных списков и уведомлений), но ничего не отключается — прогоны, автозапуск и заливка идут как шли. */
+export const isFrozen = (status: string | null | undefined) => status === "PAUSED";
 export const statusLabel = (k: string) => PROJECT_STATUSES.find((s) => s.key === k)?.label ?? k;
 export const statusTone = (k: string) => PROJECT_STATUSES.find((s) => s.key === k)?.tone ?? "neutral";
 

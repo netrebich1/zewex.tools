@@ -47,6 +47,8 @@ export type CrmSite = {
   until: string; stock: number | null;
   /** Первый день, когда по сайту появились показы Pinterest или визиты ("" — данных нет); fresh — это было не раньше 60 дней назад. */
   since: string; fresh: boolean;
+  /** Сайт заморожен в «Проектах»: данные собираются, сигналов и уведомлений по нему нет. */
+  frozen?: boolean;
   /** Визиты (Метрика) и доход по дням за 30 дней до последнего дня Метрики команды — для графика. */
   sVisits: number[]; sRevenue: number[];
   /** Для графиков карточки: клики Pinterest за 30 дней до pDay сайта; доход по сетям (ezoic / adsense / mediavine) за 30 дней до дня дохода команды; vEnd / rEnd — последние дни рядов визитов и дохода. */
@@ -124,6 +126,7 @@ async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; 
   ]);
   const profile = new Set(accounts.filter((a) => a.profileId).map((a) => siteDom.get(a.pinSiteId)!));
   const inPins = new Set(siteDom.values());
+  const frozen = new Set((await prisma.prjCard.findMany({ where: { accessId: { in: access.map((a) => a.id) }, status: "PAUSED" }, select: { accessId: true } })).map((c) => accDom.get(c.accessId) ?? "").filter(Boolean));
   const upSet = new Set(uploads.map((u) => `${siteDom.get(u.pinSiteId)}|${u.day}`));
   type T = (typeof tasks)[number];
   const taskBy = new Map<string, T>();
@@ -175,7 +178,7 @@ async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; 
       mDay: s?.mDay ?? "", pDay: s?.pDay ?? "", rDay: s?.rDay ?? "", rpmBy: s?.ez.size ? "v" : s?.ad.size ? "p" : "",
       up, upLast: g?.uploadLast ?? [...up].reverse().find((u) => u.state === "ok")?.day ?? "", profile: profile.has(site), inPins: inPins.has(site),
       until, stock: until ? Math.round((Date.parse(`${until}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000) : null,
-      since: first.get(site) ?? "", fresh: !!first.get(site) && first.get(site)! >= addDays(today, -CRM_RULES.newDays),
+      since: first.get(site) ?? "", fresh: !!first.get(site) && first.get(site)! >= addDays(today, -CRM_RULES.newDays), frozen: frozen.has(site),
       sVisits: mDay && s?.v.size ? Array.from({ length: 30 }, (_, i) => s.v.get(addDays(mDay, i - 29)) ?? 0) : [],
       sRevenue: rDay && s?.r.size ? Array.from({ length: 30 }, (_, i) => round2(s.r.get(addDays(rDay, i - 29)) ?? 0)) : [],
       sClicks: s?.pDay && s.c.size ? Array.from({ length: 30 }, (_, i) => s.c.get(addDays(s.pDay, i - 29)) ?? 0) : [],
@@ -204,6 +207,7 @@ export function crmSignals(sites: CrmSite[], teams: CrmTeam[], today: string): C
   const usd = (n: number) => `$${n.toFixed(2)}`;
   const sign = (p: number) => `${p > 0 ? "+" : "−"}${Math.abs(p)}%`;
   for (const s of sites) {
+    if (s.frozen) continue;
     const push = (sev: CrmSignal["sev"], group: CrmSignal["group"], type: string, text: string, score: number) => out.push({ sev, group, type, site: s.site, team: s.team, text, score });
     // Трафик: день к тому же дню недели и 7 дней к предыдущим 7 — одним сигналом на сайт.
     const dv = pct(s.visits.d, s.visits.dp), wv = pct(s.visits.w, s.visits.wp);
