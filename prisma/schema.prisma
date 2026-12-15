@@ -3113,6 +3113,31 @@ model PrjTplResult {
   at    DateTime @updatedAt
 }
 
+/// «CRM Pinterest»: уведомления (сигналы) и задачи из них. Сигнал живёт, пока его вручную не пропустят, не отложат или не переведут в задачу.
+/// key — «команда|сайт|тип» (у задачи, заведённой руками, — «manual|uuid»). state: new | skipped | later | task | done.
+model PrjCrmSignal {
+  id      String    @id @default(uuid()) @db.Char(36)
+  key     String    @unique @db.VarChar(255)
+  team    String    @db.VarChar(40)
+  site    String    @db.VarChar(190)
+  type    String    @db.VarChar(30)
+  sev     String    @db.VarChar(10)
+  text    String    @db.Text
+  score   Float     @default(0)
+  /// Сигнал ещё горит по свежим данным (false — причина уже прошла, но запись ждёт решения)
+  active  Boolean   @default(true)
+  state   String    @default("new") @db.VarChar(12)
+  /// «Напомнить позже»: до какого дня скрыт (YYYY-MM-DD)
+  until   String?   @db.VarChar(10)
+  note    String?   @db.Text
+  firstAt DateTime  @default(now())
+  lastAt  DateTime  @default(now())
+  stateAt DateTime?
+  stateBy String?   @db.VarChar(191)
+
+  @@index([state])
+}
+
 /// «Аналитика Pinterest → URL»: страницы от порога визитов за 7 дней (статьи моложе 7 дней и страницы вне сезона не входят).
 /// Пересчитывается целиком по команде вместе с вкладками таблицы (urlTabTick в lib/projects/urltab.ts).
 model PrjUrlRow {

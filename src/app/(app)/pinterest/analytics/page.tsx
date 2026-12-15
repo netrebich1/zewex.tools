@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { Empty, PageHeader, type SearchParams, sp } from "@/components/ui";
-import { buildCrm, loadCrm, type Cmp, type CrmSite } from "@/lib/projects/crm";
+import { SIGNAL_TYPES, buildCrm, loadCrm, loadNotes, type Cmp, type CrmSite } from "@/lib/projects/crm";
 import { CrmSignals } from "@/components/pinanalytics/CrmSignals";
 import { TEAM_NAME, dm, nf, pctOf, pctText, pctTone, usd, wd } from "@/components/pinanalytics/crmFormat";
 
@@ -52,7 +52,9 @@ export default async function CrmTodayPage({ searchParams }: { searchParams: Pro
   const rDay = teams.filter((t) => t.rDay).reduce((m, t) => (!m || t.rDay < m ? t.rDay : m), "");
   const v = dayTotal(sites, "visits"), pv = dayTotal(sites, "pinVisits"), c = dayTotal(sites, "clicks"), r = dayTotal(sites, "revenue"), rpm = dayRpm(sites);
   const cDays = [...new Set(sites.filter((s) => s.clicks.d != null).map((s) => s.pDay))].sort();
-  const signals = data.signals.filter((s) => !team || s.team === team);
+  const notes = (await loadNotes(["new", "later", "skipped"])).filter((n) => !team || n.team === team);
+  const fresh = sites.filter((x) => x.fresh).sort((a, b) => (b.impressions.w ?? 0) - (a.impressions.w ?? 0));
+  const cell = (c: Cmp) => { const p = pctOf(c.w, c.wp); return c.w == null ? <span className="text-muted">—</span> : <><span className="font-semibold">{nf(c.w)}</span> <span className={`text-[13px] ${pctTone(p)}`}>{pctText(p)}</span></>; };
   const missing = teams.filter((t) => !t.hasMetrika || !t.hasRevenue).map((t) => `${t.name}: ${[!t.hasMetrika ? "Метрика" : "", !t.hasRevenue ? "доход" : ""].filter(Boolean).join(" и ")} не подключены`);
 
   return (
@@ -102,7 +104,29 @@ export default async function CrmTodayPage({ searchParams }: { searchParams: Pro
         </table></div>
       )}
 
-      <CrmSignals signals={signals} showTeam={!team} />
+      <CrmSignals notes={notes} types={SIGNAL_TYPES} showTeam={!team} />
+
+      {fresh.length > 0 && (
+        <div className="mt-6">
+          <h2 className="mb-1 text-[17px] font-semibold">Новые сайты <span className="font-normal text-muted">· {fresh.length}</span></h2>
+          <p className="mb-2 text-[13px] text-muted">Сайты, у которых первые показы Pinterest или визиты появились не раньше 60 дней назад. Числа — за 7 дней, рядом изменение к предыдущим 7.</p>
+          <div className="table-wrap"><table className="table">
+            <thead><tr><th>Сайт</th><th className="text-right">Старт</th><th className="text-right">Показы Pinterest</th><th className="text-right">Клики на сайт</th><th className="text-right">Визиты (Метрика)</th><th className="text-right">Пины до</th></tr></thead>
+            <tbody>
+              {fresh.map((x) => (
+                <tr key={`${x.team}|${x.site}`}>
+                  <td><Link href={`/pinterest/analytics/sites?q=${encodeURIComponent(x.site)}`} className="font-medium hover:underline">{x.site}</Link><div className="text-[12.5px] text-muted">{TEAM_NAME[x.team] ?? x.team}{x.kind ? ` · ${x.kind}` : ""}</div></td>
+                  <td className="text-right tabular-nums">{dm(x.since)}</td>
+                  <td className="text-right tabular-nums">{cell(x.impressions)}</td>
+                  <td className="text-right tabular-nums">{cell(x.clicks)}</td>
+                  <td className="text-right tabular-nums">{cell(x.visits)}</td>
+                  <td className="text-right tabular-nums">{x.until ? dm(x.until) : <span className="text-muted">нет пинов</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+        </div>
+      )}
     </div>
   );
 }

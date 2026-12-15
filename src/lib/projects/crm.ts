@@ -18,7 +18,13 @@ import { UPLOAD_ERR_SHORT } from "./uploads";
 export const CRM_SCOPE = "crm";
 export const CRM_TEAMS = ["zewex", "pinora", "wexora"];
 /** Пороги сигналов (владелец может поменять — всё в одном месте). */
-export const CRM_RULES = { dayPct: 30, dayMin: 150, weekPct: 30, weekMin: 700, revPct: 20, revMin: 5, rpmPct: 20, flatPct: 15, stockDays: 7, pinLagDays: 4 };
+export const CRM_RULES = { dayPct: 30, dayMin: 150, weekPct: 30, weekMin: 700, revPct: 20, revMin: 5, rpmPct: 20, flatPct: 15, stockDays: 7, pinLagDays: 4, impPct: 30, impMin: 10_000, newDays: 60 };
+/** Типы сигналов: по ним табы на «Сегодня» и ключ записи (один сигнал типа на сайт). Порядок — порядок табов. */
+export const SIGNAL_TYPES: [string, string][] = [
+  ["traffic_down", "Трафик упал"], ["traffic_up", "Трафик вырос"], ["imp_down", "Показы упали"], ["imp_up", "Показы выросли"],
+  ["rev_down", "Доход упал"], ["rpm_down", "RPM упал"], ["rev_up", "Доход вырос"],
+  ["pins_out", "Пины кончились"], ["pins_soon", "Пины скоро кончатся"], ["upload", "Заливка"], ["data", "Данные"], ["manual", "Своя задача"],
+];
 
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const dom = (s: string | null | undefined) => (s || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "").trim();
@@ -39,10 +45,12 @@ export type CrmSite = {
   rpmBy: "v" | "p" | "";
   up: UpDay[]; upLast: string; profile: boolean; inPins: boolean;
   until: string; stock: number | null;
+  /** Первый день, когда по сайту появились показы Pinterest или визиты ("" — данных нет); fresh — это было не раньше 60 дней назад. */
+  since: string; fresh: boolean;
   /** Визиты (Метрика) и доход по дням за 30 дней до последнего дня Метрики команды — для графика. */
   sVisits: number[]; sRevenue: number[];
 };
-export type CrmSignal = { sev: "bad" | "warn" | "good"; group: "traffic" | "revenue" | "upload" | "pins" | "data"; site: string; team: string; text: string; score: number };
+export type CrmSignal = { sev: "bad" | "warn" | "good"; group: "traffic" | "revenue" | "upload" | "pins" | "data"; type: string; site: string; team: string; text: string; score: number };
 export type CrmTeam = { slug: string; name: string; sites: number; mDay: string; rDay: string; pDay: string; hasMetrika: boolean; hasRevenue: boolean };
 /** Общий трафик кластера статей на сайте (Метрика, страницы входа): все статьи кластера старше 3 дней, без порога по визитам. */
 export type CrmCluster = { team: string; site: string; kind: string; key: string; title: string; total: number; pages: number; young: number; v7: number; p7: number; d1: number; pd1: number };
@@ -67,6 +75,7 @@ async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; 
   if (!team) return null;
   const from = addDays(today, -70);
   const weeks = await urlWeeks(slug);
+  const first = new Map((await prisma.prjStatDay.groupBy({ by: ["site"], where: { teamId: team.id, OR: [{ visits: { gt: 0 } }, { impressions: { gt: 0 } }] }, _min: { day: true } })).map((r) => [r.site, r._min.day ?? ""]));
   const [grid, stat, rev, pinSites, access] = await Promise.all([
     collectGrid(slug, today, weeks),
     prisma.prjStatDay.findMany({ where: { teamId: team.id, day: { gte: from } }, select: { source: true, site: true, day: true, estimate: true, visits: true, pinVisits: true, outboundClicks: true, impressions: true } }),
@@ -161,6 +170,7 @@ async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; 
       mDay: s?.mDay ?? "", pDay: s?.pDay ?? "", rDay: s?.rDay ?? "", rpmBy: s?.ez.size ? "v" : s?.ad.size ? "p" : "",
       up, upLast: g?.uploadLast ?? [...up].reverse().find((u) => u.state === "ok")?.day ?? "", profile: profile.has(site), inPins: inPins.has(site),
       until, stock: until ? Math.round((Date.parse(`${until}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000) : null,
+      since: first.get(site) ?? "", fresh: !!first.get(site) && first.get(site)! >= addDays(today, -CRM_RULES.newDays),
       sVisits: mDay && s?.v.size ? Array.from({ length: 30 }, (_, i) => s.v.get(addDays(mDay, i - 29)) ?? 0) : [],
       sRevenue: rDay && s?.r.size ? Array.from({ length: 30 }, (_, i) => round2(s.r.get(addDays(rDay, i - 29)) ?? 0)) : [],
     });
@@ -183,7 +193,7 @@ export function crmSignals(sites: CrmSite[], teams: CrmTeam[], today: string): C
   const usd = (n: number) => `$${n.toFixed(2)}`;
   const sign = (p: number) => `${p > 0 ? "+" : "−"}${Math.abs(p)}%`;
   for (const s of sites) {
-    const push = (sev: CrmSignal["sev"], group: CrmSignal["group"], text: string, score: number) => out.push({ sev, group, site: s.site, team: s.team, text, score });
+    const push = (sev: CrmSignal["sev"], group: CrmSignal["group"], type: string, text: string, score: number) => out.push({ sev, group, type, site: s.site, team: s.team, text, score });
     // Трафик: день к тому же дню недели и 7 дней к предыдущим 7 — одним сигналом на сайт.
     const dv = pct(s.visits.d, s.visits.dp), wv = pct(s.visits.w, s.visits.wp);
     const dayHit = dv != null && (s.visits.dp ?? 0) >= R.dayMin && Math.abs(dv) >= R.dayPct;
@@ -192,31 +202,48 @@ export function crmSignals(sites: CrmSite[], teams: CrmTeam[], today: string): C
       const day = tm.get(s.team)?.mDay ?? "";
       const lead = dayHit ? dv! : wv!;
       const parts = [
-        dayHit || dv != null ? `за ${dm(day)}: ${fmt(s.visits.d!)} против ${fmt(s.visits.dp!)} неделей раньше (${sign(dv!)})` : "",
-        weekHit || wv != null ? `за 7 дней: ${fmt(s.visits.w!)} против ${fmt(s.visits.wp!)} (${sign(wv!)})` : "",
+        dv != null ? `за ${dm(day)}: ${fmt(s.visits.d!)} против ${fmt(s.visits.dp!)} неделей раньше (${sign(dv)})` : "",
+        wv != null ? `за 7 дней: ${fmt(s.visits.w!)} против ${fmt(s.visits.wp!)} (${sign(wv)})` : "",
       ].filter(Boolean);
-      push(lead < 0 ? "bad" : "good", "traffic", `визиты ${parts.join("; ")}`, Math.max(Math.abs((s.visits.d ?? 0) - (s.visits.dp ?? 0)), Math.abs((s.visits.w ?? 0) - (s.visits.wp ?? 0)) / 7));
+      push(lead < 0 ? "bad" : "good", "traffic", lead < 0 ? "traffic_down" : "traffic_up", `визиты ${parts.join("; ")}`, Math.max(Math.abs((s.visits.d ?? 0) - (s.visits.dp ?? 0)), Math.abs((s.visits.w ?? 0) - (s.visits.wp ?? 0)) / 7));
+    }
+    // Показы Pinterest: 7 закрытых дней к предыдущим 7 (ранний признак: показы меняются раньше визитов).
+    const di = pct(s.impressions.w, s.impressions.wp);
+    if (di != null && (s.impressions.wp ?? 0) >= R.impMin && Math.abs(di) >= R.impPct) {
+      const dc = pct(s.clicks.w, s.clicks.wp);
+      push(di < 0 ? "warn" : "good", "traffic", di < 0 ? "imp_down" : "imp_up", `показы Pinterest за 7 дней по ${dm(s.pDay)}: ${fmt(s.impressions.w!)} против ${fmt(s.impressions.wp!)} (${sign(di)})${dc == null ? "" : `; клики на сайт ${fmt(s.clicks.w!)} против ${fmt(s.clicks.wp!)} (${sign(dc)})`}`, Math.abs((s.impressions.w ?? 0) - (s.impressions.wp ?? 0)) / 1000);
     }
     // Доход и RPM за 7 дней: что именно просело.
     const dr = pct(s.revenue.w, s.revenue.wp), drpm = pct(s.rpm.w, s.rpm.wp);
     if (dr != null && (s.revenue.wp ?? 0) >= R.revMin) {
       const lost = (s.revenue.wp ?? 0) - (s.revenue.w ?? 0);
-      if (drpm != null && drpm <= -R.rpmPct && (wv == null || Math.abs(wv) <= R.flatPct)) push("bad", "revenue", `трафик держится${wv == null ? "" : ` (${sign(wv)})`}, а RPM упал: ${usd(s.rpm.w!)} против ${usd(s.rpm.wp!)} (${sign(drpm)}); доход за 7 дней ${usd(s.revenue.w!)} против ${usd(s.revenue.wp!)}`, lost * 3);
-      else if (dr <= -R.revPct) push("bad", "revenue", `доход за 7 дней ${usd(s.revenue.w!)} против ${usd(s.revenue.wp!)} (${sign(dr)}) — ${drpm != null && drpm <= -R.rpmPct ? `упали и трафик, и RPM (${sign(drpm)})` : `из-за трафика, RPM ${drpm == null ? "нет данных" : sign(drpm)}`}`, lost);
-      else if (drpm != null && drpm <= -R.rpmPct) push("warn", "revenue", `RPM упал: ${usd(s.rpm.w!)} против ${usd(s.rpm.wp!)} (${sign(drpm)}), доход ${sign(dr)}`, lost);
-      else if (dr >= R.revPct) push("good", "revenue", `доход за 7 дней ${usd(s.revenue.w!)} против ${usd(s.revenue.wp!)} (${sign(dr)})`, -lost);
+      // В каждом сигнале по доходу — обе причины с числами: трафик (визиты по счёту рекламной сети) и RPM.
+      const dd = pct(s.den.w, s.den.wp);
+      const word = (p: number | null, f: string) => (p == null ? "нет данных" : Math.abs(p) < 5 ? `без изменений${f}` : p > 0 ? `вырос${f}` : `упал${f}`);
+      const revLine = `доход за 7 дней ${usd(s.revenue.w!)} против ${usd(s.revenue.wp!)} (${sign(dr)})`;
+      const trafLine = `трафик ${word(dd, "")}: ${s.den.w == null ? "—" : fmt(s.den.w)} против ${s.den.wp == null ? "—" : fmt(s.den.wp)}${dd == null ? "" : ` (${sign(dd)})`}`;
+      const rpmLine = `RPM ${word(drpm, "")}: ${s.rpm.w == null ? "—" : usd(s.rpm.w)} против ${s.rpm.wp == null ? "—" : usd(s.rpm.wp)}${drpm == null ? "" : ` (${sign(drpm)})`}`;
+      const full = `${revLine}; ${trafLine}; ${rpmLine}`;
+      const flat = dd == null ? (wv == null || Math.abs(wv) <= R.flatPct) : Math.abs(dd) <= R.flatPct;
+      if (drpm != null && drpm <= -R.rpmPct && flat) push("bad", "revenue", "rpm_down", `трафик держится, а RPM упал. ${full}`, lost * 3);
+      else if (dr <= -R.revPct) push("bad", "revenue", "rev_down", full, lost);
+      else if (drpm != null && drpm <= -R.rpmPct) push("warn", "revenue", "rpm_down", `RPM упал, доход вытянул трафик. ${full}`, lost);
+      else if (dr >= R.revPct) push("good", "revenue", "rev_up", full, -lost);
     }
     // Заливка: вчера и позавчера.
     const y = s.up.find((u) => u.day === yesterday), y2 = s.up.find((u) => u.day === addDays(today, -2));
-    if (y?.state === "fail") push(y2?.state === "fail" ? "bad" : "warn", "upload", `${y2?.state === "fail" ? "заливки нет 2 дня" : "вчера не залито"}: ${y.text}`, y2?.state === "fail" ? 2 : 1);
-    else if (y?.state === "skip" && y.text === "нет профиля") push("warn", "upload", "пины есть, а профиля Dolphin нет — заливать некуда", 0.5);
-    // Запас пинов.
-    if (s.stock != null && s.stock < R.stockDays && s.inPins && s.up.some((u) => u.state === "ok")) push(s.stock <= 2 ? "bad" : "warn", "pins", s.stock < 0 ? `пины закончились ${dm(s.until)}` : `пины расписаны до ${dm(s.until)} — запас ${s.stock} дн.`, R.stockDays - s.stock);
+    if (y?.state === "fail") push(y2?.state === "fail" ? "bad" : "warn", "upload", "upload", `${y2?.state === "fail" ? "заливки нет 2 дня" : "вчера не залито"}: ${y.text}`, y2?.state === "fail" ? 2 : 1);
+    else if (y?.state === "skip" && y.text === "нет профиля") push("warn", "upload", "upload", "пины есть, а профиля Dolphin нет — заливать некуда", 0.5);
+    // Запас пинов: кончились и скоро кончатся — разные типы.
+    if (s.stock != null && s.stock < R.stockDays && s.inPins && s.up.some((u) => u.state === "ok")) {
+      if (s.stock < 0) push("bad", "pins", "pins_out", `пины закончились ${dm(s.until)}`, R.stockDays - s.stock);
+      else push(s.stock <= 2 ? "bad" : "warn", "pins", "pins_soon", `пины расписаны до ${dm(s.until)} — запас ${s.stock} дн.`, R.stockDays - s.stock);
+    }
   }
   // Данные: источник отстал.
   for (const t of teams) {
-    if (t.hasMetrika && t.mDay < yesterday) out.push({ sev: "warn", group: "data", site: "", team: t.slug, text: `Метрика ${t.name} собрана только до ${dm(t.mDay)}`, score: 1 });
-    if (t.pDay && t.pDay < addDays(today, -R.pinLagDays)) out.push({ sev: "warn", group: "data", site: "", team: t.slug, text: `Pinterest ${t.name} отдал данные только до ${dm(t.pDay)}`, score: 1 });
+    if (t.hasMetrika && t.mDay < yesterday) out.push({ sev: "warn", group: "data", type: "data", site: "metrika", team: t.slug, text: `Метрика ${t.name} собрана только до ${dm(t.mDay)}`, score: 1 });
+    if (t.pDay && t.pDay < addDays(today, -R.pinLagDays)) out.push({ sev: "warn", group: "data", type: "data", site: "pinterest", team: t.slug, text: `Pinterest ${t.name} отдал данные только до ${dm(t.pDay)}`, score: 1 });
   }
   const sevN = { bad: 0, warn: 1, good: 2 };
   return out.sort((a, b) => sevN[a.sev] - sevN[b.sev] || b.score - a.score);
@@ -233,10 +260,44 @@ export async function crmTick(): Promise<{ sites: number; signals: number }> {
   const data = await buildCrm();
   const json = JSON.stringify(data);
   await prisma.prjTplResult.upsert({ where: { scope: CRM_SCOPE }, create: { scope: CRM_SCOPE, json }, update: { json } });
+  await syncSignals(data.signals, data.today);
   return { sites: data.sites.length, signals: data.signals.length };
 }
 
 export async function loadCrm(): Promise<CrmData | null> {
   const r = await prisma.prjTplResult.findUnique({ where: { scope: CRM_SCOPE } });
   return r ? (JSON.parse(r.json) as CrmData) : null;
+}
+
+/** Запись уведомления для экранов. site у сигналов типа «data» — имя источника, а не сайт. */
+export type CrmNote = { id: string; team: string; site: string; type: string; sev: string; text: string; active: boolean; state: string; until: string; note: string; firstAt: string; lastAt: string; stateAt: string };
+
+/**
+ * Свежие сигналы → таблица уведомлений. Уведомление не исчезает само: «новое» и «в задаче» лежат, пока владелец не решит (даже если причина прошла —
+ * тогда active = false и текст остаётся последним). «Пропущенное» скрыто, пока горит; когда причина прошла — запись удаляется, и при повторе придёт заново.
+ * «Позже» возвращается в новые в свой день, если ещё горит.
+ */
+export async function syncSignals(signals: CrmSignal[], today: string): Promise<void> {
+  const rows = await prisma.prjCrmSignal.findMany({ where: { type: { not: "manual" } }, select: { id: true, key: true, state: true, until: true, active: true } });
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const now = new Date(); const seen = new Set<string>();
+  for (const s of signals) {
+    const key = `${s.team}|${s.site}|${s.type}`.slice(0, 255); seen.add(key);
+    const old = byKey.get(key);
+    if (!old) { await prisma.prjCrmSignal.create({ data: { key, team: s.team, site: s.site, type: s.type, sev: s.sev, text: s.text, score: s.score } }); continue; }
+    if (old.state === "done") continue;
+    const wake = old.state === "later" && (old.until ?? "") <= today;
+    await prisma.prjCrmSignal.update({ where: { id: old.id }, data: { sev: s.sev, text: s.text, score: s.score, active: true, lastAt: now, ...(wake ? { state: "new", until: null } : {}) } });
+  }
+  for (const r of rows) {
+    if (seen.has(r.key)) continue;
+    if (r.state === "skipped" || r.state === "later") await prisma.prjCrmSignal.delete({ where: { id: r.id } });
+    else if (r.active && r.state !== "done") await prisma.prjCrmSignal.update({ where: { id: r.id }, data: { active: false } });
+  }
+}
+
+export async function loadNotes(states: string[]): Promise<CrmNote[]> {
+  const rows = await prisma.prjCrmSignal.findMany({ where: { state: { in: states } }, orderBy: [{ score: "desc" }] });
+  const iso = (d: Date | null) => (d ? d.toISOString() : "");
+  return rows.map((r) => ({ id: r.id, team: r.team, site: r.site, type: r.type, sev: r.sev, text: r.text, active: r.active, state: r.state, until: r.until ?? "", note: r.note ?? "", firstAt: iso(r.firstAt), lastAt: iso(r.lastAt), stateAt: iso(r.stateAt) }));
 }
