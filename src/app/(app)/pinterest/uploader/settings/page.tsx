@@ -4,9 +4,11 @@ import { SubmitButton } from "@/components/ui/SubmitButton";
 import { isAdmin, requireUploader } from "@/lib/uploader/access";
 import { uplSettings } from "@/lib/uploader/runs";
 import { HUMANIZE_FIELDS, parseHumanize } from "@/lib/uploader/types";
-import { addEzoicAccountAction, deleteRevAccountAction, saveDolphinTokenAction, saveGoogleClientAction, saveMetrikaTokenAction, saveSettingsAction } from "@/actions/uploader";
+import { addEzoicAccountAction, deleteProxyKeyAction, deleteRevAccountAction, saveDolphinTokenAction, saveProxyKeyAction, saveProxyOptionsAction, saveGoogleClientAction, saveMetrikaTokenAction, saveSettingsAction } from "@/actions/uploader";
 import { prisma } from "@/lib/db";
 import { teamTokenRows } from "@/lib/uploader/teams";
+import { PL_PERIODS, teamProxies, teamProxyBalance } from "@/lib/uploader/proxyline";
+import { BUY_PER_DAY, RENEW_PER_DAY, STAGE_LABEL, proxyCaseRows } from "@/lib/uploader/proxy";
 import { adsenseRedirectUri, googleClient, SOURCE_LABEL } from "@/lib/projects/revenue";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +25,22 @@ export default async function UploaderSettingsPage({ searchParams }: { searchPar
   const gClient = me.superAdmin ? await googleClient() : null;
   const gClientId = me.superAdmin ? (await prisma.prjGoogleClient.findUnique({ where: { id: 1 }, select: { clientId: true } }))?.clientId ?? null : null;
   const admin = isAdmin(me);
+  // Proxyline по командам: ключ, баланс (кэш 5 мин) и сводка по срокам прокси аккаунта.
+  const plKeys = new Map((await prisma.uplProxyKey.findMany({ where: { teamId: { in: tokens.map((t) => t.teamId) } } })).map((k) => [k.teamId, k]));
+  const plInfo = new Map(await Promise.all([...plKeys.keys()].map(async (teamId) => {
+    const bal = await teamProxyBalance(teamId).catch(() => null);
+    let sum: { active: number; soon: number; expired: number } | null = null;
+    let err: string | null = null;
+    try {
+      const list = (await teamProxies(teamId)) ?? [];
+      const now = Date.now();
+      sum = { active: 0, soon: 0, expired: 0 };
+      for (const p of list) { const end = new Date(p.date_end).getTime(); if (end < now) sum.expired++; else { sum.active++; if (end < now + 3 * 86400_000) sum.soon++; } }
+    } catch (e) { err = e instanceof Error ? e.message : String(e); }
+    return [teamId, { bal, sum, err }] as const;
+  })));
+  const cases = await proxyCaseRows(me.role === "ADMIN" ? "all" : tokens.map((t) => t.teamId), 30);
+  const fmt = (d: Date) => d.toLocaleString("ru-RU", { timeZone: "Europe/Kyiv", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
   return (
     <>
       <PageHeader title="Настройки" subtitle="Общие для всех агентов. Меняет администратор; агенты получают настройки при каждом выходе на связь, пересобирать программу не нужно." />
@@ -41,6 +59,57 @@ export default async function UploaderSettingsPage({ searchParams }: { searchPar
               )}
             </div>
           ))}</div>
+        </Card>
+        <Card title="Прокси профилей: Proxyline по командам" description={`Когда Dolphin не может открыть профиль из‑за прокси, портал сам: смотрит в Proxyline срок прокси этого профиля; срок вышел — продлевает (не вышло — ещё 2 раза через 15 мин); срок в порядке и прокси отвечает — считает это временным глюком и повторяет заливку через час; прокси мёртв или глючит второй раз за сутки — покупает новый той же страны и вписывает его в профиль Dolphin, затем повторяет заливку. Деньги — с баланса Proxyline команды сайта. Предел в сутки на команду: ${RENEW_PER_DAY} продлений и ${BUY_PER_DAY} покупок. Ключ хранится зашифрованным.`}>
+          <div className="space-y-3">{tokens.map((t) => {
+            const k = plKeys.get(t.teamId);
+            const info = plInfo.get(t.teamId);
+            return (
+              <div key={t.teamId} className="rounded-xl border border-line p-3">
+                <div className="flex flex-wrap items-center gap-2 text-[13.5px]"><b>{t.teamName}</b>
+                  {k ? <code>{k.hint}</code> : <span className="help">ключ не задан — прокси не чинятся, баланса нет</span>}
+                  {k && <span>· баланс <b className={info?.bal?.balance != null && info.bal.balance < 5 ? "text-danger" : ""}>{info?.bal?.balance ?? "—"}</b></span>}
+                  {info?.sum && <span className="help">· прокси: действующих {info.sum.active}{info.sum.soon ? <>, <span className="text-warn">истекают за 3 дня: {info.sum.soon}</span></> : null}{info.sum.expired ? `, истёкших ${info.sum.expired}` : ""}</span>}
+                  {k && !k.auto && <span className="text-warn">· автопочинка выключена</span>}
+                  {(info?.bal?.note || info?.err) && <span className="text-danger">· {info?.err ?? info?.bal?.note}</span>}
+                </div>
+                {t.canEdit && (
+                  <>
+                    <ActionForm action={saveProxyKeyAction} className="mt-2 flex flex-wrap gap-2">
+                      <input type="hidden" name="teamId" value={t.teamId} />
+                      <input name="key" type="text" className="input font-mono text-[12.5px] min-w-[240px] flex-1" placeholder={`ключ API Proxyline команды ${t.teamName}`} autoComplete="off" data-1p-ignore data-lpignore="true" spellCheck={false} required />
+                      <SubmitButton className="btn-primary" pendingText="Проверяю…">{k ? "Заменить" : "Сохранить"}</SubmitButton>
+                    </ActionForm>
+                    {k && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <ActionForm action={saveProxyOptionsAction} className="flex flex-wrap items-center gap-2 text-[13px]">
+                          <input type="hidden" name="teamId" value={t.teamId} />
+                          <label className="flex items-center gap-1.5"><input type="checkbox" name="auto" defaultChecked={k.auto} /> чинить самому (продлевать и покупать)</label>
+                          <label className="flex items-center gap-1.5">срок <select name="period" className="input w-[90px]" defaultValue={String(k.period)}>{PL_PERIODS.map((d) => <option key={d} value={d}>{d} дн.</option>)}</select></label>
+                          <SubmitButton className="btn" pendingText="Сохраняю…">Сохранить</SubmitButton>
+                        </ActionForm>
+                        <ActionForm action={deleteProxyKeyAction} className="ml-auto">
+                          <input type="hidden" name="teamId" value={t.teamId} />
+                          <SubmitButton className="btn-ghost text-[12.5px]" pendingText="Отключаю…">Отключить ключ</SubmitButton>
+                        </ActionForm>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })}</div>
+          <div className="help mt-3">Где взять ключ: войдите в кабинет Proxyline команды и откройте <a className="underline" href="https://panel.proxyline.net/dev/" target="_blank" rel="noreferrer">panel.proxyline.net/dev/</a> — блок «Your API-key». Портал ищет прокси профиля по IP сначала в Proxyline команды сайта, потом команды, в чьём Dolphin лежит профиль.</div>
+        </Card>
+        <Card title="Починка прокси: журнал" description="Последние 30 случаев, когда Dolphin не открыл профиль из‑за прокси, и что портал сделал по шагам.">
+          {!cases.length ? <div className="help">Случаев пока не было.</div> : (
+            <div className="space-y-2">{cases.map((c) => (
+              <details key={c.id} className="rounded-xl border border-line p-2.5 text-[13px]">
+                <summary className="cursor-pointer"><b>{c.site}</b> <span className="help">· {fmt(c.createdAt)}{c.ip ? ` · ${c.ip}` : ""}</span> · <span className={c.stage === "manual" ? "text-danger" : c.stage === "done" ? "text-ok" : "text-warn"}>{STAGE_LABEL[c.stage] ?? c.stage}</span>{c.result ? <span className="help"> · {c.result}</span> : null}{c.spent != null ? <span className="help"> · потрачено {c.spent}</span> : null}</summary>
+                <ul className="mt-1.5 space-y-0.5 pl-4">{c.log.map((l, i) => <li key={i}><span className="help">{fmt(new Date(l.at))}</span> {l.text}</li>)}</ul>
+              </details>
+            ))}</div>
+          )}
         </Card>
         <Card title="Яндекс Метрика по командам" description="Для вкладки «Трафик» в таблице команды: визиты сайтов без роботов и отдельно переходы с Pinterest. Портал каждую ночь сам находит счётчики сайтов команды по домену. Нужен токен OAuth с правом «Яндекс Метрика: чтение статистики» от аккаунта, которому видны счётчики. Хранится зашифрованным.">
           <div className="space-y-3">{tokens.map((t) => {

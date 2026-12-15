@@ -5,7 +5,7 @@ import { fmtMoney } from "@/lib/utils";
 import type { MyKeyBalance, ProviderBalance } from "@/lib/balances";
 
 /** Короткие подписи для плашки в шапке; полные имена — в выпадающем окне. */
-const SHORT: Record<string, string> = { openrouter: "OR", laozhang: "LZ", openai: "OAI", dataforseo: "DFS" };
+const SHORT: Record<string, string> = { openrouter: "OR", laozhang: "LZ", openai: "OAI", dataforseo: "DFS", proxyline: "Прокси" };
 
 function tone(v: number | null) {
   if (v == null) return "text-muted";
@@ -69,7 +69,8 @@ export function HeaderBalances({ mine = false, teamName = null }: { mine?: boole
         .filter((c) => c.remaining != null)
     : (rows ?? []).filter((p) => p.remaining != null).map((p) => ({ id: p.slug, label: SHORT[p.slug] ?? p.name, remaining: p.remaining }));
   const title = mine ? (teamName ? `Балансы ключей команды «${teamName}»` : "Балансы ваших ключей") : "Балансы провайдеров";
-  const total = mine && keys ? sumAccounts(keys) : null;
+  // Прокси (Proxyline) — отдельный счёт не на нейросети: в «Всего на ключах» не складываем.
+  const total = mine && keys ? sumAccounts(keys.filter((k) => k.providerSlug !== "proxyline")) : null;
 
   return (
     <div className="relative min-w-0" ref={ref}>

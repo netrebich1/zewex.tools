@@ -15,6 +15,7 @@ import { deeplCheckKeys, deeplPurgeCache, deeplRequeueStale } from "./deepl";
 import { analyticsPurge, analyticsRequeueStale } from "./analytics";
 import { keywordsArticleDatesTick, keywordsDaily, keywordsRequeueStale, keywordsStyleTick } from "./keywords";
 import { uploaderTick } from "@/lib/uploader/runs";
+import { proxyTick } from "@/lib/uploader/proxy";
 import { newsDaily, newsFailStale } from "./news";
 import { socialPurgeFiles, socialRequeueStale } from "./social";
 import { tasksTick } from "./tasks";
@@ -84,6 +85,8 @@ export function startCron(): () => void {
   timers.push(setInterval(() => keywordsDaily().catch((e) => log.warn("keywords daily failed", e)), 24 * 60 * 60_000));
   // Заливка в Pinterest (Pin Uploader): агенты офлайн, просроченные аренды, фаза проверки, расписание — раз в минуту.
   timers.push(setInterval(() => uploaderTick().then((r) => { if (r.verify || r.scheduled) log.info(`uploader tick: verify ${r.verify}, scheduled ${r.scheduled}, stale ${r.stale}`); }).catch((e) => log.warn("uploader tick failed", e)), 60_000));
+  // Прокси профилей Dolphin (Proxyline): проверка, продление, замена и повтор заливки после сбоя proxy_failed — раз в минуту.
+  timers.push(setInterval(() => proxyTick().then((n) => { if (n) log.info(`proxy tick: ${n} cases`); }).catch((e) => log.warn("proxy tick failed", e)), 60_000));
   // Новости (Google Discover): уборка старых инфоповодов, избранного и векторов — только в 04:00 по Киеву (решение владельца 07.11:
   // редакция работает до ночи, а раньше уборка шла через 5 мин после каждого перезапуска, то есть после каждого деплоя, и днём).
   // Проверка раз в минуту; перезапуск в 04:xx повторит уборку — она идемпотентна.

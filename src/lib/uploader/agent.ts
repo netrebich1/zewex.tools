@@ -16,6 +16,7 @@ import { saveTopPins } from "@/lib/projects/toppins";
 import { markDayUploaded, markPinsUploaded } from "@/lib/pins/export/uploaded";
 import { STATS_WITH_UPLOAD_MS } from "./stats";
 import { afterReject, canHandleReject, partStep, settleParts } from "./reject";
+import { openProxyCase } from "./proxy";
 import { applyVerify, leaseUntil, settleRun, uplSettings, verifyText } from "./runs";
 import { ERROR_LABELS, MAX_ATTEMPTS, PAUSE_HOURS, PROTOCOL, TRANSIENT, UPLOADER, parseHumanize, type AgentTask, type ErrorKind, type Step, type TaskResult, type VerifyResult } from "./types";
 
@@ -280,6 +281,8 @@ export async function fail(ctx: Ctx, b: Body) {
       return { ok: true, retry: true };
     }
   }
+  // Двойника нет — чиним прокси самого профиля: проверка срока в Proxyline, продление, замена, повтор заливки (proxy.ts).
+  if (kind === "proxy_failed") await openProxyCase(t, msg).catch((e) => console.error("[uploader] случай прокси", e));
   const retry = !stopped && TRANSIENT.has(kind) && t.attempts < MAX_ATTEMPTS;
   await prisma.uplTask.update({
     where: { id: t.id },

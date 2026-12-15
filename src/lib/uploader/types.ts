@@ -36,7 +36,7 @@ export const ERROR_LABELS: Record<ErrorKind, string> = {
   dolphin_auth: "Dolphin: токен не принят или Dolphin на ПК вошёл в чужой аккаунт",
   profile_not_found: "Профиль Dolphin не найден — проверьте сопоставление",
   profile_busy: "Профиль уже открыт в Dolphin — закройте его и повторите",
-  proxy_failed: "Прокси профиля не отвечает — смените прокси в Dolphin или выберите другой профиль",
+  proxy_failed: "Прокси профиля не отвечает — портал сам проверит, продлит или заменит его через Proxyline (если у команды задан ключ), иначе смените прокси в Dolphin",
   browser_missing: "В Dolphin не скачано ядро браузера — откройте профиль вручную один раз",
   not_logged_in: "В профиле нет входа в Pinterest — войдите в аккаунт вручную",
   pinterest_rejected: "Pinterest отклонил файл",

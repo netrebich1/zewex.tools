@@ -2963,6 +2963,61 @@ model UplTeamToken {
   updatedAt   DateTime @updatedAt
 }
 
+/// Ключ API Proxyline команды (прокси профилей Dolphin, 15.12.2026): баланс в шапке и починка прокси при сбое заливки (src/lib/uploader/proxy.ts)
+model UplProxyKey {
+  teamId      String    @id @db.VarChar(191)
+  keyEnc      String    @db.Text
+  hint        String    @db.VarChar(32)
+  /// Чинить самому: проверка → продление → замена; выкл — только журнал
+  auto        Boolean   @default(true)
+  /// Срок продления и новой покупки, дней (5…360 — как принимает Proxyline)
+  period      Int       @default(30)
+  balance     Float?
+  balanceAt   DateTime?
+  lastError   String?   @db.VarChar(255)
+  updatedById String?   @db.VarChar(64)
+  updatedAt   DateTime  @updatedAt
+}
+
+/// Случай «Dolphin не открыл профиль из-за прокси»: check → renew → replace → retry → done | manual (src/lib/uploader/proxy.ts)
+model UplProxyCase {
+  id            String    @id @default(uuid()) @db.Char(36)
+  pinSiteId     String    @db.Char(36)
+  profileId     String    @db.VarChar(40)
+  taskId        String?   @db.Char(36)
+  /// Агент, который заливал: им же ставится повтор
+  agentId       String?   @db.Char(36)
+  day           String    @db.VarChar(10)
+  siteTeamId    String?   @db.VarChar(191)
+  profileTeamId String?   @db.VarChar(191)
+  /// check | renew | replace | retry | done | manual
+  stage         String    @default("check") @db.VarChar(12)
+  nextAt        DateTime  @default(now())
+  /// Прокси в Proxyline: IP, id и команда, в чьём аккаунте он найден
+  ip            String?   @db.VarChar(64)
+  plProxyId     Int?
+  plTeamId      String?   @db.VarChar(191)
+  checks        Int       @default(0)
+  tries         Int       @default(0)
+  errors        Int       @default(0)
+  renewedAt     DateTime?
+  /// Новый прокси (ответ new-order), команда-покупатель и сумма
+  newProxy      Json?
+  buyTeamId     String?   @db.VarChar(191)
+  boughtAt      DateTime?
+  spent         Float?
+  retryAt       DateTime?
+  retryRunId    String?   @db.Char(36)
+  result        String?   @db.VarChar(190)
+  /// [{at, text}] — что сделано по шагам
+  log           Json?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([stage, nextAt])
+  @@index([profileId, createdAt])
+}
+
 /// Профили Dolphin, которые видят агенты (для выпадающего списка сопоставления)
 model UplProfile {
   id       String   @id @db.VarChar(40)
