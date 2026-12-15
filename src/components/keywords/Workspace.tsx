@@ -5,7 +5,7 @@ import { savePrefsAction, type ViewItem } from "@/actions/keywords";
 import { SearchBox } from "@/components/analytics/SearchBox";
 import { buildChips } from "@/lib/keywords/chips";
 import type { TableRow } from "@/lib/keywords/query";
-import { MIN_VOLUME, NICHES, VERDICTS } from "@/lib/keywords/types";
+import { AUDIENCES, MIN_VOLUME, NICHES, POOLS, VERDICTS, VOL_CLASSES } from "@/lib/keywords/types";
 import { ColumnPicker, ViewsMenu } from "./ColumnsAndViews";
 import { DataTable } from "./DataTable";
 import { FILTER_KEYS, FilterPanel } from "./FilterPanel";
@@ -75,6 +75,10 @@ export function Workspace({ rows, total, page, perPage, columns: initialCols, vi
   const changePer = (n: number) => { startSave(() => savePrefsAction(cols, n)); apply({ pp: String(n) }); };
   const verdicts = (sp.get("verdict") ?? "").split(",").filter(Boolean);
   const niches = (sp.get("niche") ?? "").split(",").filter(Boolean);
+  const auds = (sp.get("aud") ?? "").split(",").filter(Boolean);
+  const pools = (sp.get("pool") ?? "").split(",").filter(Boolean);
+  const vcs = (sp.get("vc") ?? "").split(",").filter(Boolean);
+  const work = sp.get("work");
   const toggleList = (k: string, cur: string[], v: string) => apply({ [k]: (cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]).join(",") || null });
   const presetOn = (p: Record<string, string>) => sp.get("fu") !== "cnt" && Object.entries(p).every(([k, v]) => sp.get(k) === v);
   // Быстрые наборы заданы в процентах: включение набора возвращает фильтры в режим «в процентах».
@@ -95,6 +99,17 @@ export function Workspace({ rows, total, page, perPage, columns: initialCols, vi
         {VERDICTS.map((v) => <Chip key={v.key} on={verdicts.includes(v.key)} onClick={() => toggleList("verdict", verdicts, v.key)}>{v.label}</Chip>)}
         <span className="mx-1 h-5 w-px bg-line" />
         {NICHES.map((x) => <Chip key={x.key} on={niches.includes(x.key)} onClick={() => toggleList("niche", niches, x.key)}>{x.label}</Chip>)}
+      </div>
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+        {POOLS.map((x) => <Chip key={x.key} title="Пул сбора" on={pools.includes(x.key)} onClick={() => toggleList("pool", pools, x.key)}>{x.label}</Chip>)}
+        <span className="mx-1 h-5 w-px bg-line" />
+        {AUDIENCES.map((x) => <Chip key={x.key} on={auds.includes(x.key)} onClick={() => toggleList("aud", auds, x.key)}>{x.label}</Chip>)}
+        <span className="mx-1 h-5 w-px bg-line" />
+        {VOL_CLASSES.map((x) => <Chip key={x.key} title={`${x.label}: ${x.hint} в месяц (частотность или оценка в пик)`} on={vcs.includes(x.key)} onClick={() => toggleList("vc", vcs, x.key)}>{x.label}</Chip>)}
+        <span className="mx-1 h-5 w-px bg-line" />
+        <Chip title="Есть наши опубликованные статьи" on={work === "1"} onClick={() => apply({ work: work === "1" ? null : "1" })}>В работе</Chip>
+        <Chip title="Наших статей по ключу нет" on={work === "0"} onClick={() => apply({ work: work === "0" ? null : "0" })}>Не брали</Chip>
+        <Chip title="Показать и сезонные ключи со словом сезона (spring, праздники) — по умолчанию скрыты" on={sp.get("season") === "none,soft,trend,hard"} onClick={() => apply({ season: sp.get("season") ? null : "none,soft,trend,hard" })}>+ сезонные</Chip>
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-1.5">
         {PRESETS.map((p) => <Chip key={p.label} title={p.title} on={presetOn(p.patch)} onClick={() => togglePreset(p.patch)}>{p.label}</Chip>)}

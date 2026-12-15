@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 const ITEMS = [
   { href: "/pinterest/keywords", label: "Ключи", exact: true },
   { href: "/pinterest/keywords/new", label: "Новые" },
+  { href: "/pinterest/keywords/work", label: "В работе" },
   { href: "/pinterest/keywords/competitors", label: "Конкуренты" },
   { href: "/pinterest/keywords/collect", label: "Сбор" },
   { href: "/pinterest/keywords/compare", label: "Сравнение аккаунтов" },

@@ -11,7 +11,46 @@ export const NICHES = [
   { key: "outfits", label: "Одежда", scenario: "7" },
   /** Декор-ключи из «Темы 2027»/Decor, загружены 07.11.2026 только с частотностью (scripts/keywords/import-decor.ts). */
   { key: "interior", label: "Интерьер", scenario: "" },
+  /** Пулы ручного сбора, загружены 15.12.2026 (scripts/keywords/import-pools.ts). */
+  { key: "outdoor", label: "Outdoor", scenario: "9" },
+  { key: "tattoo", label: "Тату", scenario: "18" },
+  { key: "wedding", label: "Свадьба", scenario: "" },
 ] as const;
+
+export const AUDIENCES = [
+  { key: "women", label: "Женские" },
+  { key: "men", label: "Мужские" },
+  { key: "kids", label: "Детские" },
+  { key: "unisex", label: "Унисекс" },
+  { key: "couple", label: "Парные" },
+] as const;
+export const audienceLabel = (k: string) => AUDIENCES.find((n) => n.key === k)?.label ?? "—";
+
+export const POOLS = [
+  { key: "evergreen", label: "Evergreen" },
+  { key: "spring", label: "Весна" },
+  { key: "outdoor", label: "Outdoor" },
+  { key: "tattoo", label: "Тату" },
+  { key: "wedding", label: "Свадьба" },
+  { key: "men", label: "Мужская" },
+  { key: "kids", label: "Детская" },
+] as const;
+export const poolLabel = (k: string) => k.split(",").filter(Boolean).map((x) => POOLS.find((n) => n.key === x)?.label ?? x).join(", ");
+
+export const VOL_CLASSES = [
+  { key: "hf", label: "ВЧ", hint: "от 10 000" },
+  { key: "mf", label: "СЧ", hint: "3 000–10 000" },
+  { key: "lf", label: "НЧ", hint: "до 3 000" },
+] as const;
+export const volClassOf = (demand: number | null | undefined) => (demand == null || demand <= 0 ? "" : demand >= 10000 ? "hf" : demand >= 3000 ? "mf" : "lf");
+export const volClassLabel = (k: string) => VOL_CLASSES.find((n) => n.key === k)?.label ?? "—";
+
+export const WORK_KINDS = [
+  { key: "list", label: "Подборка" },
+  { key: "mashup", label: "Мешап" },
+  { key: "blog", label: "Блог" },
+] as const;
+export const workKindLabel = (k: string) => WORK_KINDS.find((n) => n.key === k)?.label ?? k;
 export type Niche = (typeof NICHES)[number]["key"];
 export const nicheLabel = (k: string) => NICHES.find((n) => n.key === k)?.label ?? "—";
 /** Сценарий запуска статей по нише (как в Google Таблице: 2 ногти, 5 волосы, 7 одежда). */
@@ -59,6 +98,7 @@ export const SOURCES = [
   { key: "autocomplete", label: "Подсказки Pinterest" },
   { key: "generated", label: "Генерация" },
   { key: "manual", label: "Вручную" },
+  { key: "work", label: "Из наших статей" },
 ] as const;
 export const sourceLabel = (k: string) => SOURCES.find((s) => s.key === k)?.label ?? k;
 

@@ -2146,9 +2146,36 @@ model KwKeyword {
   prevSerpAt      DateTime?
   /// Всё посчитанное для показа (`KwMetrics`: проценты, профили бизнес-аккаунтов, вариации, топ-10)
   metrics         Json?
+  // — пулы ручного сбора (scripts/keywords/import-pools.ts) —
+  /// Для кого: women | men | kids | unisex | couple | "" (не задано)
+  audience        String           @default("") @db.VarChar(8)
+  /// Пулы через запятую: evergreen, spring, outdoor, tattoo, wedding, men, kids…
+  pool            String           @default("") @db.VarChar(64)
+  /// Тип в пуле («Spring (слово в ключе)», «Весенний пик без слова spring», «Праздник»)
+  kwType          String           @default("") @db.VarChar(60)
+  /// Оценка частотности в пиковый месяц (сезонные ключи) и месяц пика 1–12
+  peakVolume      Int?
+  peakMonth       Int?
+  /// Наибольшее из volume и peakVolume — для деления на ВЧ/СЧ/НЧ и сортировки
+  demand          Int?
+  /// hf (от 10 000) | mf (3 000–10 000) | lf (до 3 000) | "" — частоты нет
+  volClass        String           @default("") @db.VarChar(4)
+  // — «В работе»: наши опубликованные статьи по ключу (lib/keywords/work.ts, таблица KwUse) —
+  workArticles    Int              @default(0)
+  workSites       Int              @default(0)
+  /// Форматы через запятую: list (подборка) | mashup | blog
+  workKinds       String           @default("") @db.VarChar(32)
+  /// Команды через запятую (названия)
+  workTeams       String           @default("") @db.VarChar(64)
+  workFirstAt     DateTime?
+  workLastAt      DateTime?
+  /// Наши сайты в топ-10 последнего снимка: сколько мест занято и лучшее место; null — снимка нет
+  ourTop10        Int?
+  ourBestPos      Int?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   cluster         KwCluster?       @relation(fields: [clusterId], references: [id], onDelete: SetNull)
+  uses            KwUse[]
   volumes         KwVolume[]
   snapshots       KwSerpSnapshot[]
   tasks           KwTask[]
@@ -2157,6 +2184,36 @@ model KwKeyword {
   @@index([verdict, score])
   @@index([volume])
   @@index([status])
+  @@index([workSites])
+  @@index([pool])
+  @@index([demand])
+}
+
+/// Наша опубликованная статья по ключу: строка «В работе» (пересобирается lib/keywords/work.ts из Article, CopyArticle, BlogPost).
+model KwUse {
+  id          String    @id @default(uuid()) @db.Char(36)
+  keywordId   String    @db.Char(36)
+  /// article | blog
+  source      String    @db.VarChar(8)
+  /// Article.id или BlogPost.id
+  refId       String    @db.Char(36)
+  teamId      String    @db.VarChar(40)
+  team        String    @default("") @db.VarChar(40)
+  site        String    @default("") @db.VarChar(190)
+  domain      String    @default("") @db.VarChar(190)
+  url         String    @db.VarChar(1000)
+  /// Заголовок статьи (h1) — как обыграли ключ
+  title       String    @default("") @db.VarChar(300)
+  /// Тема запуска (Article.keyword)
+  topic       String    @default("") @db.VarChar(300)
+  /// list (подборка) | mashup | blog
+  kind        String    @db.VarChar(8)
+  publishedAt DateTime?
+  keyword     KwKeyword @relation(fields: [keywordId], references: [id], onDelete: Cascade)
+
+  @@unique([source, refId])
+  @@index([keywordId])
+  @@index([domain])
 }
 
 /// История частотности (Ads Manager «Monthly active ads audience», US).

@@ -1,3 +1,4 @@
+import { syncWork } from "@/lib/keywords/work";
 import http from "node:http";
 import https from "node:https";
 import { prisma } from "@/lib/db";
@@ -204,6 +205,8 @@ export async function keywordsArticleDatesTick(): Promise<number> {
 /** Раз в сутки: пересчёт всех ключей и уборка очереди. */
 export async function keywordsDaily(): Promise<void> {
   const n = await recomputeKeywords();
+  // «В работе»: наши статьи по ключам, спрос и наши места в топ-10 (lib/keywords/work.ts).
+  await syncWork().then((w) => log.info(`keywords: work sync ${w.uses} article(s), ${w.keywords} keyword(s), +${w.created} new`)).catch((e) => log.warn("keywords work sync failed", e));
   const del = await prisma.kwTask.deleteMany({ where: { status: "DONE", updatedAt: { lt: new Date(Date.now() - 30 * 864e5) } } });
   log.info(`keywords: daily recompute ${n} keyword(s), removed ${del.count} old task(s)`);
 }

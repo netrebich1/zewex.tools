@@ -22,7 +22,8 @@ const list = (v: string | undefined) => (v ? v.split(",").map((x) => x.trim()).f
 export function keywordWhere(tab: Tab, p: Params, now = new Date()): Prisma.KwKeywordWhereInput {
   const and: Prisma.KwKeywordWhereInput[] = [];
   // «Ключи» — лист Evergreen и взятые в работу новые; «Новые» — остальные кандидаты.
-  and.push(tab === "main" ? { OR: [{ source: "sheet" }, { status: { in: ["picked", "sent"] } }] } : { source: { not: "sheet" }, status: { in: ["new", "rejected"] } });
+  // Ключи из наших статей без частотности (source work) — только на «В работе».
+  and.push(tab === "main" ? { OR: [{ source: "sheet" }, { status: { in: ["picked", "sent"] } }] } : { source: { notIn: ["sheet", "work"] }, status: { in: ["new", "rejected"] } });
   if (p.q?.trim()) and.push({ phrase: { contains: p.q.trim() } });
   for (const w of list(p.qx)) and.push({ NOT: { phrase: { contains: w } } });
   const inList = (field: keyof Prisma.KwKeywordWhereInput, v: string | undefined) => {
@@ -35,6 +36,13 @@ export function keywordWhere(tab: Tab, p: Params, now = new Date()): Prisma.KwKe
   inList("source", p.source);
   inList("serpAccountId", p.acc);
   inList("prevVerdict", p.prev);
+  inList("audience", p.aud);
+  inList("volClass", p.vc);
+  // Пул хранится списком через запятую — ищем вхождение каждого выбранного.
+  const pools = list(p.pool);
+  if (pools.length) and.push({ OR: pools.map((x) => ({ pool: { contains: x } })) });
+  if (p.work === "1") and.push({ workArticles: { gt: 0 } });
+  if (p.work === "0") and.push({ workArticles: 0 });
   // Сезонные (hard) по умолчанию скрыты, как в листе Evergreen.
   if (p.season) inList("season", p.season);
   else and.push({ season: { not: "hard" } });
@@ -51,7 +59,9 @@ export function keywordWhere(tab: Tab, p: Params, now = new Date()): Prisma.KwKe
     let lo = num(p[`${f.key}_min`]);
     let hi = num(p[`${f.key}_max`]);
     if (spec.factor !== 1) { lo = lo == null ? null : lo * spec.factor; hi = hi == null ? null : hi * spec.factor; }
-    if (f.key === "volume") lo = lo == null ? MIN_VOLUME : lo > 0 ? lo : null;
+    // Порог по умолчанию — по спросу (частотность или оценка в пик): сезонный ключ с малой частотностью сейчас не прячется.
+    if (f.key === "volume" && lo == null && hi == null) { and.push({ OR: [{ volume: { gte: MIN_VOLUME } }, { peakVolume: { gte: MIN_VOLUME } }] }); continue; }
+    if (f.key === "volume") lo = lo != null && lo > 0 ? lo : null;
     if (lo == null && hi == null) continue;
     if (f.kind === "days") {
       // Давность в днях: «от N» = дата не позже now − N дней, «до N» = не раньше now − N.
