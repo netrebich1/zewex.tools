@@ -29,7 +29,7 @@ async function main() {
   const known = new Set((await prisma.kwKeyword.findMany({ where: { id: { in: rows.map((r) => r.id) } }, select: { id: true } })).map((k) => k.id));
   let added = 0, skipped = 0, shots = 0, withUs = 0;
   for (const r of rows) {
-    if (!known.has(r.id)) { skipped++; continue; }
+    if (!known.has(r.id) || !r.pins?.length) { skipped++; continue; } // пустой ответ (ограничение Pinterest) не грузим: ключ снимется повторно
     let shot: string | null = null;
     const local = r.shot?.file ? join(shotsDir || ".", basename(r.shot.file.replace(/\\/g, "/"))) : "";
     const variant = (r.v ?? "").slice(0, 8);

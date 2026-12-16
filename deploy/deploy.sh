@@ -2,7 +2,7 @@
 # Deploy zewex-tools to the server. Usage: bash deploy/deploy.sh (Git Bash on Windows, or Terminal on Mac)
 # Needs only ssh + tar locally: the code goes over ssh as a tar stream, rsync --delete runs on the server.
 set -euo pipefail
-HOST=root@159.69.234.194
+HOST=root@45.67.130.161  # новый сервер с 16.12.2026 (старый 159.69.234.194)
 KEY=~/.ssh/fastvps_ed25519
 APP=/var/www/zewex_tools_usr/data/app
 WEBROOT=/var/www/zewex_tools_usr/data/www/zewex.tools
