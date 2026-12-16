@@ -120,6 +120,33 @@ function conflicts(text: string, core: string, niche: string): boolean {
   }
   return false;
 }
+/**
+ * Аудитория темы (владелец 16.12.2026: в женских мешапах оказались мужчины, дети, пары и свадьбы — кадры «похожих тем»
+ * брались из мужских и детских статей, а проверка зрением смотрела только на причёску/ногти/вещь, не на то, кто в кадре).
+ * Тема без слов про мужчин/детей/свадьбу — для взрослых женщин: кадр с мужчиной, ребёнком, парой, группой или невестой
+ * не проходит. Подросток допустим только в темах про школу/выпускной, пожилая — только в темах про возраст/седину.
+ */
+const AUD_MEN = /\b(men|mens|man|male|guys?|boys?|husband|boyfriend|dad|groom|beard)\b/i;
+const AUD_KIDS = /\b(kids?|baby|babies|toddlers?|children|child|little|girls|boys)\b/i;
+const AUD_WEDDING = /\b(wedding|bride|brides|bridal|bridesmaids?|engagement)\b/i;
+const AUD_TEEN = /\b(teens?|teenage|tween|school|prom|homecoming|college|graduation)\b/i;
+const AUD_SENIOR = /\b(older|mature|senior|over \d0|gray|grey|silver|white hair)\b/i;
+const AUD_COUPLE = /\b(couples?|matching|family|date night)\b/i;
+/** Аудитория по тексту темы или ключа: статьи-доноры «похожих тем» берутся только той же аудитории. */
+export const audienceOf = (text: string): "men" | "kids" | "wedding" | "women" => (AUD_MEN.test(text) ? "men" : AUD_KIDS.test(text) ? "kids" : AUD_WEDDING.test(text) ? "wedding" : "women");
+/** Кто в кадре (ответ модели) подходит теме. Пустой ответ не бракуем. */
+function whoOk(who: string, core: string): boolean {
+  if (!who) return true;
+  const ok = new Set<string>(["none"]);
+  const a = audienceOf(core);
+  if (a === "men") { ok.add("man"); if (AUD_KIDS.test(core)) { ok.add("child"); ok.add("teen"); } }
+  else if (a === "kids") { ok.add("child"); ok.add("teen"); }
+  else ok.add("woman");
+  if (AUD_TEEN.test(core)) ok.add("teen");
+  if (AUD_SENIOR.test(core)) ok.add("senior");
+  if (AUD_COUPLE.test(core) || a === "wedding") { ok.add("couple"); ok.add("group"); ok.add("man"); }
+  return ok.has(who);
+}
 const REL_VISION_MODEL = "openrouter:google/gemini-3.1-flash-lite";
 /** Лимит проверок зрением на статью (≈ $0.0002 за кадр). */
 const MAX_REL_CHECKS = 60;
@@ -161,15 +188,23 @@ async function visionOk(ctx: { userId: string; teamId: string; siteId: string },
         "- nails: shape, color and design must match;",
         "- outfits: the named garment/shoe must be clearly visible and central, color must match if named;",
         "- interiors: the room type must match, style/color must match if named.",
-        'Return JSON {"seen":"<=20 words: subject, color, shape/style","main":"base color of the main subject in 1-2 words (for hair: the base/root color, not highlights)","collage":true|false,"text":true|false,"fit":"yes"|"no"}.',
+        "who = the main subject of the photo: woman (adult woman), senior (clearly 60+), man (adult man), child (under about 12), teen, couple (a man and a woman together), group (several people of mixed gender or age), none (no person in focus: only hands, nails, a garment, an object, a room).",
+        "wedding=true when the photo shows a bride, a wedding dress or a wedding ceremony.",
+        "quality=bad when the photo is blurry, very dark, tiny or heavily pixelated, a screenshot, or a careless amateur snapshot that would look poor in a magazine-style article; otherwise ok.",
+        'Return JSON {"seen":"<=20 words: subject, color, shape/style","main":"base color of the main subject in 1-2 words (for hair: the base/root color, not highlights)","who":"woman|senior|man|child|teen|couple|group|none","wedding":true|false,"quality":"ok"|"bad","collage":true|false,"text":true|false,"fit":"yes"|"no"}.',
       ].join("\n"),
       user: [{ type: "text", text: `Topic: "${core}" (${nicheLabel(niche)})` }, img],
     }).finally(release);
-    const j = r.json as { fit?: string; collage?: boolean; text?: boolean; main?: string } | null;
+    const j = r.json as { fit?: string; collage?: boolean; text?: boolean; main?: string; who?: string; wedding?: boolean; quality?: string } | null;
     // Основной цвет, названный моделью, сверяется с темой кодом: «copper» не пройдёт в «brown hair color».
     if (j?.collage === true) return no("collage");
     if (j?.text === true) return no("text");
     if (j?.fit !== "yes") return no("fit");
+    if (groupOf(niche) === "women") {
+      if (!whoOk(String(j.who ?? "").toLowerCase(), core)) return no("who");
+      if (j.wedding === true && audienceOf(core) !== "wedding") return no("wedding");
+    }
+    if (j.quality === "bad") return no("quality");
     if (conflicts(String(j.main ?? "").toLowerCase(), core, niche)) return no("conflict");
     return true;
   } catch { if (attempt) return no("error"); await new Promise((r) => setTimeout(r, 1500)); }
@@ -362,7 +397,7 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
       where: { status: "COMPLETED", publishedAt: { not: null }, wpUrl: { not: null }, id: { notIn: [...coreIds] }, OR: words.map((w) => ({ keyword: { contains: w } })) },
       select: { id: true, teamId: true, siteId: true, keyword: true, recipeRef: { select: { nicheCode: true } }, site: { select: { nicheCode: true } } },
       take: 1500,
-    })).filter((a) => (a.recipeRef?.nicheCode || a.site.nicheCode || "other") === niche && !notDonor.has(a.siteId) && (st.sharedBank || a.teamId === site.teamId) && splitKeyword(a.keyword).core !== core);
+    })).filter((a) => (a.recipeRef?.nicheCode || a.site.nicheCode || "other") === niche && !notDonor.has(a.siteId) && (st.sharedBank || a.teamId === site.teamId) && splitKeyword(a.keyword).core !== core && audienceOf(a.keyword) === audienceOf(core));
     const relMash = new Set((await prisma.copyArticle.findMany({ where: { articleId: { in: relArts.map((a) => a.id) } }, select: { articleId: true } })).map((m) => m.articleId));
     const shared = (k: string) => { const t = splitKeyword(k).core.split(" "); return words.filter((w) => t.some((x) => x.replace(/s$/, "") === w.replace(/s$/, ""))).length; };
     const relIds = relArts.filter((a) => !relMash.has(a.id)).sort((a, b) => shared(b.keyword) - shared(a.keyword)).slice(0, 80).map((a) => a.id);
