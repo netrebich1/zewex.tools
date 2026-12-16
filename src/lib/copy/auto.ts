@@ -72,7 +72,7 @@ export async function siteNiches(siteId: string): Promise<Map<string, number>> {
 }
 
 /** Собрать одну статью по ядру для сайта. dry — без скачивания и записи (проверка подбора). */
-export type BuildOpts = { /** Только опубликованные кадры обычных статей (одобрены ИИ в генераторе): без резерва и без счётчиков повторов кадра — владелец 16.12.2026. Совпадение с одной статьёй (maxOverlapPct) и проверка зрением остаются. */ pubOnly?: boolean; dry?: boolean; review?: boolean; /** Фото в статье вместо правила по умолчанию. */ photos?: number; /** Партия, в которой собирается статья, и имя её запуска в «Статьях». */ batchId?: string; runName?: string; /** Год в ключе вместо года статьи-донора. */ year?: number; /** Модель писателя (секции, вступление/заключение) вместо модели сценария — A/B тесты. */ writerModel?: string; /** Модель плана по фото и плана секций вместо модели сценария. */ planModel?: string; /** Приоритет статьи в очереди «Статей» (партия с приоритетом). */ priority?: number };
+export type BuildOpts = { /** Пересобрать кадры СУЩЕСТВУЮЩЕЙ мешап-статьи (добор после повторной проверки): тот же id, ключ, адрес и запись WP; старые кадры и секции заменяются, текст пишется заново с этапа «План по фото». */ replaceArticleId?: string; /** Только опубликованные кадры обычных статей (одобрены ИИ в генераторе): без резерва и без счётчиков повторов кадра — владелец 16.12.2026. Совпадение с одной статьёй (maxOverlapPct) и проверка зрением остаются. */ pubOnly?: boolean; dry?: boolean; review?: boolean; /** Фото в статье вместо правила по умолчанию. */ photos?: number; /** Партия, в которой собирается статья, и имя её запуска в «Статьях». */ batchId?: string; runName?: string; /** Год в ключе вместо года статьи-донора. */ year?: number; /** Модель писателя (секции, вступление/заключение) вместо модели сценария — A/B тесты. */ writerModel?: string; /** Модель плана по фото и плана секций вместо модели сценария. */ planModel?: string; /** Приоритет статьи в очереди «Статей» (партия с приоритетом). */ priority?: number };
 /** Этапы, которые пишет «писатель»: их модель подменяет BuildOpts.writerModel. */
 const WRITER_STAGES = ["stage_7_writer_system", "stage_7_writer_user", "stage_7_intro_outro"];
 /** Этапы плана: их модель подменяет BuildOpts.planModel. */
@@ -227,7 +227,9 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
     where: { OR: [{ id: { in: formIds } }, { keyword: { contains: core } }] },
     select: { id: true, teamId: true, siteId: true, keyword: true, wpUrl: true, publishedAt: true, recipeId: true, createdById: true, recipeRef: { select: { nicheCode: true } }, site: { select: { nicheCode: true } } },
   })).filter((a) => splitKeyword(a.keyword).core === core && (a.recipeRef?.nicheCode || a.site.nicheCode || "other") === niche);
-  if (all.some((a) => a.siteId === site.id)) return fail("тема уже есть на сайте");
+  if (all.some((a) => a.siteId === site.id && a.id !== opts.replaceArticleId)) return fail("тема уже есть на сайте");
+  const oldKeyword = opts.replaceArticleId ? all.find((a) => a.id === opts.replaceArticleId)?.keyword : undefined;
+  if (opts.replaceArticleId && !oldKeyword) return fail("заменяемая статья не найдена среди статей темы");
   const [mashups, notDonorRows] = await Promise.all([
     prisma.copyArticle.findMany({ where: { articleId: { in: all.map((a) => a.id) } }, select: { articleId: true } }),
     prisma.copySite.findMany({ where: { donor: false }, select: { artSiteId: true } }),
@@ -243,7 +245,7 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
   let modifier: string | null = null;
   let keyword = "";
   const withYear = (k: string) => (opts.year ? `${k.replace(/\s*20\d\d(-20\d\d)?\s*/g, " ").replace(/\s+/g, " ").trim()} ${opts.year}` : k);
-  for (;;) {
+  if (oldKeyword) { keyword = oldKeyword; modifier = splitKeyword(oldKeyword).modifier; } else for (;;) {
     modifier = pickModifier(used);
     if (modifier === null) {
       // 30.11: у частотных ядер все 16 формулировок заняты на других сайтах (темы между сайтами владелец разрешил
@@ -306,6 +308,7 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
   for (let i = 0; i < shas.length; i += 500) {
     const rows = await prisma.artPhoto.findMany({ where: { sha256: { in: shas.slice(i, i + 500) }, excluded: false }, select: { sha256: true, articleId: true, article: { select: { siteId: true } } } });
     for (const r of rows) {
+      if (r.articleId === opts.replaceArticleId) continue;
       let s = articlesOf.get(r.sha256!);
       if (!s) articlesOf.set(r.sha256!, (s = new Set()));
       s.add(r.articleId);
@@ -339,8 +342,13 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
     for (const a of articlesOf.get(c.sha) ?? []) perArticle.set(a, (perArticle.get(a) ?? 0) + d);
   };
 
-  const articleId = randomUUID();
+  const articleId = opts.replaceArticleId ?? randomUUID();
   const picked: Stored[] = [];
+  /** Убрать файлы несостоявшейся сборки; при замене — только новые файлы (в папке статьи лежат и старые кадры). */
+  const dropNew = async () => {
+    if (!opts.replaceArticleId) { await removePath(articleDir(articleId)).catch(() => {}); return; }
+    for (const p of picked) { await removePath(p.path).catch(() => {}); await removePath(p.thumbPath).catch(() => {}); }
+  };
   let lost = 0;
   const store = async (c: Cand): Promise<Stored | null> => {
     const photoId = randomUUID();
@@ -419,6 +427,7 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
     for (let i = 0; i < rShas.length; i += 500) {
       const rows = await prisma.artPhoto.findMany({ where: { sha256: { in: rShas.slice(i, i + 500) }, excluded: false }, select: { sha256: true, articleId: true, article: { select: { siteId: true } } } });
       for (const r of rows) {
+      if (r.articleId === opts.replaceArticleId) continue;
         let s = articlesOf.get(r.sha256!);
         if (!s) articlesOf.set(r.sha256!, (s = new Set()));
         s.add(r.articleId);
@@ -454,7 +463,7 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
   const fromReserve = picked.filter((p) => p.c.kind !== "pub").length;
   const usedDonors = new Set(picked.map((p) => p.c.donorId)).size;
   if (picked.length < Math.min(n, st.minPhotos)) {
-    if (!opts.dry) await removePath(articleDir(articleId)).catch(() => {});
+    if (!opts.dry) await dropNew();
     const errs = why.error ?? 0;
     if (errs >= 5 && errs * 2 >= Object.values(why).reduce((x, y) => x + y, 0)) return fail(`${AI_DOWN}: ${errs} запросов к ИИ не прошли`);
     return fail(`набралось ${picked.length} кадров из ${n} (минимум ${st.minPhotos}; не скачалось ${lost})`);
@@ -498,6 +507,30 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
     // Этап плана опишет каждый файл заново (describeLatePhotos, по одному кадру), ~$0.01 на статью.
     fileName: `${i + 1}-${s.c.sha.slice(0, 12)}.jpg`, facts: Prisma.DbNull, description: null, aiScore: s.c.score || null,
   }));
+  if (opts.replaceArticleId) {
+    const oldPhotos = await prisma.artPhoto.findMany({ where: { articleId }, select: { path: true, thumbPath: true } });
+    try {
+      await prisma.$transaction([
+        prisma.artSection.deleteMany({ where: { articleId } }),
+        prisma.artPhoto.deleteMany({ where: { articleId } }),
+        prisma.artPhoto.createMany({ data: rows }),
+        prisma.article.update({
+          where: { id: articleId },
+          data: {
+            photoCount: picked.length, status: "PENDING", stage: "plan", attempts: 0, publishAttempts: 0, error: null, errorStage: null, nextRunAt: null,
+            plan: Prisma.DbNull, introHtml: null, outroHtml: null, html: null, recipe: snapshot as unknown as Prisma.InputJsonValue, facts: facts as unknown as Prisma.InputJsonValue,
+            cursor: { reviewApproved: true, copy: { core, modifier, donors: [...new Set(picked.map((p) => p.c.donorId))], related, relRejected, ownChecks, ownRejected, why, relatedShas: picked.filter((p) => p.c.kind === "rel").map((p) => p.c.sha), recheck: { at: new Date().toISOString(), state: "refilled" } } } as Prisma.InputJsonValue,
+          },
+        }),
+        prisma.copyArticle.update({ where: { articleId }, data: { photos: picked.length, fromReserve, fromPublished: picked.length - fromReserve, donors: usedDonors, lost } }),
+      ]);
+    } catch (e) {
+      await dropNew();
+      throw e;
+    }
+    for (const p of oldPhotos) { if (p.path) await removePath(p.path).catch(() => {}); if (p.thumbPath) await removePath(p.thumbPath).catch(() => {}); }
+    return { ok: true, articleId, ...summary };
+  }
   try {
     await prisma.$transaction([
       prisma.article.create({
@@ -512,7 +545,7 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
       prisma.copyArticle.create({ data: { articleId, teamId: site.teamId, siteId: site.id, niche, core, modifier, keyword, photos: picked.length, fromReserve, fromPublished: picked.length - fromReserve, donors: usedDonors, lost, batchId: opts.batchId ?? null } }),
     ]);
   } catch (e) {
-    await removePath(articleDir(articleId)).catch(() => {});
+    await dropNew();
     throw e;
   }
   await recordPhotoFingerprints({ teamId: site.teamId, siteId: site.id, articleId, uniqueMode, rows: picked.map((p) => ({ sha256: p.c.sha, phash: p.c.phash, sourceUrl: p.c.sourceUrl })) }).catch(() => 0);

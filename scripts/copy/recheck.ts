@@ -3,7 +3,7 @@
 //   npx tsx scripts/copy/recheck.ts --batch "Zewex 14.12" [--limit 200] [--parallel 3] [--dry]
 // Порядок: сначала статьи с наибольшей долей кадров из «похожих тем». Проверенные (cursor.copy.recheck) пропускаются.
 import { prisma } from "@/lib/db";
-import { recheckCopyArticle, type RecheckResult } from "@/lib/copy/recheck";
+import { recheckCopyArticle, refillCopyArticle, type RecheckResult } from "@/lib/copy/recheck";
 async function main() {
   const args = process.argv.slice(2);
   const get = (k: string) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
@@ -11,6 +11,21 @@ async function main() {
   const parallel = Math.max(1, Number(get("--parallel") ?? 2));
   const limit = Number(get("--limit") ?? 0);
   let ids = (get("--ids") ?? "").split(",").filter(Boolean);
+  if (args.includes("--refill")) {
+    // Добор: статьи с отметкой needRefill (или явный список --ids) набирают кадры заново; по одной, чтобы не спорить за одни и те же кадры.
+    if (!ids.length) ids = (await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM Article WHERE status = 'COMPLETED' AND JSON_UNQUOTE(JSON_EXTRACT(cursor, '$.copy.recheck.state')) = 'needRefill'`).map((r) => r.id);
+    if (limit) ids = ids.slice(0, limit);
+    console.log(`статей на добор: ${ids.length}`);
+    let ok = 0, bad = 0;
+    for (const id of ids) {
+      const r = await refillCopyArticle(id);
+      if (r.ok) ok++; else bad++;
+      console.log(`${id} ${r.ok ? `набрано ${r.photos}` : "НЕ набрано"}: ${r.note}`);
+    }
+    console.log(`итог добора: набрано ${ok}, не набрано ${bad}`);
+    await prisma.$disconnect();
+    return;
+  }
   if (!ids.length) {
     const prefix = get("--batch");
     if (!prefix) throw new Error("нужен --ids или --batch");

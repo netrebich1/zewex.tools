@@ -9,7 +9,9 @@
  */
 import { prisma } from "@/lib/db";
 import { removePath } from "@/lib/articles/storage";
-import { copyVisionVerdict } from "./auto";
+import { buildCopyArticle, copyVisionVerdict } from "./auto";
+import { copySettings } from "./build";
+import { SHARED_TEAM } from "./keys";
 
 export type RecheckResult = { articleId: string; state: "clean" | "fixed" | "needRefill" | "skipped"; checked: number; removed: number; left: number; why: Record<string, number>; note?: string };
 
@@ -85,4 +87,27 @@ export async function recheckCopyArticle(articleId: string, opts: { dry?: boolea
   });
   if (!r.count) return { ...base, state: "skipped", note: "статус статьи изменился во время проверки" };
   return { ...base, state: "fixed" };
+}
+
+/**
+ * Добор: статья, где после проверки осталось бы меньше minKeep кадров (recheck.state = needRefill). Кадры набираются заново
+ * по правилам режима «только опубликованные» (buildCopyArticle c replaceArticleId + pubOnly), текст пишется заново, адрес и
+ * запись WP прежние. Не набралось — статья остаётся как есть с отметкой refillFailed и причиной.
+ */
+export async function refillCopyArticle(articleId: string, photos = 25): Promise<{ articleId: string; ok: boolean; photos: number; note: string }> {
+  const [a, ca, st] = await Promise.all([
+    prisma.article.findUnique({ where: { id: articleId }, select: { id: true, status: true, cursor: true, wpPostId: true, site: { select: { id: true, teamId: true, name: true, nicheCode: true } } } }),
+    prisma.copyArticle.findUnique({ where: { articleId }, select: { core: true, niche: true } }),
+    copySettings(),
+  ]);
+  if (!a || !ca) return { articleId, ok: false, photos: 0, note: "не мешап-статья" };
+  if (a.status !== "COMPLETED" || !a.wpPostId) return { articleId, ok: false, photos: 0, note: `статус ${a.status}` };
+  const row = await prisma.copyCore.findFirst({ where: { teamId: st.sharedBank ? SHARED_TEAM : a.site.teamId, niche: ca.niche, core: ca.core }, select: { niche: true, core: true, formulations: true } });
+  const r = row
+    ? await buildCopyArticle(a.site, st, row, { replaceArticleId: articleId, pubOnly: true, photos }).catch((e) => ({ ok: false as const, core: ca.core, reason: e instanceof Error ? e.message : String(e) }))
+    : { ok: false as const, core: ca.core, reason: "ядра нет в карте" };
+  if (r.ok) return { articleId, ok: true, photos: r.photos, note: `из похожих тем ${r.related}` };
+  const cur = (a.cursor ?? {}) as Record<string, unknown> & { copy?: Record<string, unknown> };
+  await prisma.article.updateMany({ where: { id: articleId, status: "COMPLETED" }, data: { cursor: { ...cur, copy: { ...(cur.copy ?? {}), recheck: { ...((cur.copy?.recheck as object) ?? {}), state: "refillFailed", refillNote: r.reason.slice(0, 300) } } } as object } });
+  return { articleId, ok: false, photos: 0, note: r.reason };
 }
