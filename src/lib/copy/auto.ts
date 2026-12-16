@@ -170,10 +170,16 @@ const VISION_PARALLEL = 6;
  */
 export const AI_DOWN = "проверка фото недоступна";
 async function visionOk(ctx: { userId: string; teamId: string; siteId: string }, path: string, core: string, niche: string, why?: Record<string, number>): Promise<boolean> {
-  const no = (k: string) => { if (why) why[k] = (why[k] ?? 0) + 1; return false; };
+  const v = await copyVisionVerdict(ctx, path, core, niche);
+  if (v && why) why[v] = (why[v] ?? 0) + 1;
+  return !v;
+}
+/** Вердикт проверки кадра: null — годен, иначе причина (collage | text | fit | who | wedding | quality | conflict | error). src — путь в хранилище или байты картинки. */
+export async function copyVisionVerdict(ctx: { userId: string; teamId: string; siteId: string }, src: string | Buffer, core: string, niche: string): Promise<string | null> {
+  const no = (k: string) => k;
   // Сбой запроса (лимит, таймаут) — одна повторная попытка: иначе хороший кадр терялся бы как отклонённый.
   for (let attempt = 0; attempt < 2; attempt++) try {
-    const img = imagePart(await readFile(absPath(path)), "image/jpeg", "low");
+    const img = imagePart(typeof src === "string" ? await readFile(absPath(src)) : src, "image/jpeg", "low");
     const release = await acquire("copy:vision", VISION_PARALLEL);
     const r = await aiChat(ctx, {
       slot: SLOTS.vision, lane: "copycheck", model: REL_VISION_MODEL, json: true, temperature: 0, maxTokens: 200,
@@ -206,7 +212,7 @@ async function visionOk(ctx: { userId: string; teamId: string; siteId: string },
     }
     if (j.quality === "bad") return no("quality");
     if (conflicts(String(j.main ?? "").toLowerCase(), core, niche)) return no("conflict");
-    return true;
+    return null;
   } catch { if (attempt) return no("error"); await new Promise((r) => setTimeout(r, 1500)); }
   return no("error");
 }
