@@ -95,6 +95,7 @@ export function recipeFromForm(f: FormData, base: unknown, opts: RecipeFormOptio
       wpConnectionId: opts.wpConnectionId === undefined ? r.publishing.wpConnectionId : opts.wpConnectionId,
       linkDomain: has("linkDomain") ? str(f, "linkDomain") : r.publishing.linkDomain,
       photoLinkPercent: num(f, "photoLinkPercent", r.publishing.photoLinkPercent, 0, 100),
+      utm: has("utmPresent") ? f.get("utmOn") === "on" : !!r.publishing.utm,
     },
     schedule: {
       dailyMode: has("dailyMode") ? asScheduleMode(str(f, "dailyMode")) : r.schedule.dailyMode,

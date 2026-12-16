@@ -107,6 +107,11 @@ export function RecipeFields({ r, data, scope }: { r: Recipe; data: RecipeFields
             <Field label="Какие фото брать" hint="Миниатюра — главная картинка записи в WordPress"><select name="photosMode" className="input py-1.5" defaultValue={r.photosMode}><option value="auto">Авто: кулинария — миниатюра, остальное — фото из статьи</option><option value="sections">Всегда фото из статьи</option><option value="featured_only">Всегда только миниатюра записи</option></select></Field>
             <Field label="Фото со ссылкой, %"><input name="photoLinkPercent" type="number" min={0} max={100} className="input py-1.5" defaultValue={r.publishing.photoLinkPercent} /></Field>
           </div>
+          <label className="flex items-start gap-2 text-[13px]">
+            <input type="hidden" name="utmPresent" value="1" />
+            <input type="checkbox" name="utmOn" defaultChecked={!!r.publishing.utm} className="mt-0.5 h-4 w-4" />
+            <span>UTM-метки в ссылках пинов <span className="help">· по ним видно, какой тип пина и какой шаблон дал переход; коды у каждого сайта свои, каждому пину — свой</span></span>
+          </label>
           <div>
             <div className="text-[12px] text-muted mb-1">Фото на одном Canvas-пине <span className="help">· ничего не отмечено — как умеет стиль; для кулинарии обычно только 1</span></div>
             <input type="hidden" name="canvasPhotoCountsPresent" value="1" />

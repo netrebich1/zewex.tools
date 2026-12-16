@@ -624,6 +624,8 @@ model PinRunItem {
   description     String        @default("") @db.Text
   altText         String        @default("") @db.VarChar(600)
   targetLink      String        @default("") @db.VarChar(1000)
+  /// Случайный код пина для utm_term (lib/pins/utm.ts); пусто — пин без UTM-меток. targetLink остаётся чистым.
+  utmCode         String?       @db.VarChar(16)
   boardName       String        @default("")
   scheduledAt     DateTime?
   scheduleFixed   Boolean       @default(false)
@@ -652,6 +654,7 @@ model PinRunItem {
   @@index([runId, moderation])
   @@index([siteId, scheduledAt, moderation, status]) // покрывающий: запас по дням считается по индексу без чтения строк
   @@index([runId, sourceImageUrl(length: 191)])
+  @@index([utmCode])
 }
 
 model PinJob {

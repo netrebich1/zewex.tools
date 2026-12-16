@@ -144,7 +144,8 @@ export type Recipe = {
     /** Имя сайта на пинах и в текстах; пусто — домен сайта (домен для ссылок или хост статьи). Уровень прогона. */
     siteName: string;
   };
-  publishing: { wpConnectionId: string | null; linkDomain: string; photoLinkPercent: number };
+  /** utm — дописывать UTM-метки к ссылкам пинов прогона (lib/pins/utm.ts). Уровень прогона. */
+  publishing: { wpConnectionId: string | null; linkDomain: string; photoLinkPercent: number; utm?: boolean };
   /**
    * Расписание прогона: pinsPerDay — потолок на сайт в день; windowDays — окно; perPagePerDay — максимум пинов одной статьи в день;
    * firstPinWindowDays — первый пин статьи в первые N дней; stepMinDays/stepMaxDays — шаг между пинами одной статьи.
@@ -298,7 +299,7 @@ export function runDefaultsFrom(siteRecipe: unknown, lastRunSettings: unknown | 
     // Число фото на Canvas-пине задаётся только в прогоне — берём из прошлого прогона, остальные наборы — из сайта.
     sets: { ...site.sets, canvasPhotoCounts: last.sets.canvasPhotoCounts },
     text: { ...site.text, percents: last.text.percents, numberSource: last.text.numberSource, hashtags: last.text.hashtags, variety: last.text.variety, elements: last.text.elements, year: last.text.year, yearRules: last.text.yearRules, siteName: last.text.siteName },
-    publishing: { ...site.publishing, photoLinkPercent: last.publishing.photoLinkPercent },
+    publishing: { ...site.publishing, photoLinkPercent: last.publishing.photoLinkPercent, utm: !!last.publishing.utm },
     // «Вклинить» и «плавный рост» — разовые решения под конкретный прогон: следующий прогон начинается
     // со «строго N в день» (после роста — с нормой последней ступени), ступени запоминаются для формы.
     schedule: {

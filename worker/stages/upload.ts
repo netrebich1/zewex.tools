@@ -1,6 +1,7 @@
 import { readFile } from "fs/promises";
 import { prisma } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
+import { newUtmCode } from "@/lib/pins/utm";
 import { uploadMedia, rewriteLinkDomain, mediaUrlOnDomain, safeFilename, type WpCreds } from "@/lib/pins/wp/client";
 import { toCleanJpeg } from "@/lib/pins/images";
 import { safeFetch } from "@/lib/pins/fetch";
@@ -50,7 +51,7 @@ export const upload: StageHandler = async (ctx) => {
       const r = await uploadMedia(creds, { data, filename, mime: "image/jpeg" }, { title: it.title.slice(0, 120), altText: it.altText.slice(0, 480) }, { signal: ctx.signal });
       const url = mediaUrlOnDomain(r.url, conn.mediaDomain);
       const link = it.targetLink || (it.kind === "pin" ? it.page.finalUrl || it.page.url : "");
-      await prisma.pinRunItem.update({ where: { id: it.id }, data: { wpMediaUrl: url, wpMediaId: String(r.id), targetLink: link ? rewriteLinkDomain(link, rc.recipe.publishing.linkDomain || conn.linkDomain) : "", ...okPatch } });
+      await prisma.pinRunItem.update({ where: { id: it.id }, data: { wpMediaUrl: url, wpMediaId: String(r.id), targetLink: link ? rewriteLinkDomain(link, rc.recipe.publishing.linkDomain || conn.linkDomain) : "", ...(rc.recipe.publishing.utm && link && !it.utmCode ? { utmCode: newUtmCode() } : {}), ...okPatch } });
     } catch (e) {
       await failItem(it, "upload", e, acc);
     }

@@ -8,6 +8,7 @@ import { zip } from "@/lib/xlsx";
 import type { Prisma } from "@prisma/client";
 import { TZ } from "../runs/stats";
 import { publicUrl } from "../storage";
+import { withUtm } from "../utm";
 import { eventText, logEventByPinSite } from "@/lib/projects/events";
 
 // uploadedAt: null — уже залитые в Pinterest пины в файлы не попадают никогда (защита от дублей).
@@ -19,7 +20,8 @@ const toExportItem = (r: Row): ExportItem => ({
   description: r.description,
   altText: r.altText,
   imageUrl: r.wpMediaUrl || (r.imagePath ? publicUrl(r.imagePath) : r.sourceImageUrl),
-  link: r.targetLink,
+  // UTM-метки дописываются только здесь, на выходе: в базе ссылка чистая (по ней считают CRM и проверки).
+  link: withUtm(r.targetLink, r),
   /** Фото-пины без ссылки — по рецепту («Фото со ссылкой, %»), а не ошибка. */
   linkOptional: r.kind === "photo",
   boardName: r.boardName,
