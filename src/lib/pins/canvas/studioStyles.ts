@@ -12,8 +12,8 @@ import type { CanvasPalette } from "./recipe";
 import type { StudioSpec } from "./studio";
 import { studioPhotoCount } from "./studio";
 import type { StyleCount, StyleSpec } from "./styleSpec";
-import { LIKED_PREFIX, LIKED_STYLES } from "./studioLiked";
-import { TOP_PREFIX, TOP_STYLES } from "./studioTop";
+import { LIKED_STYLES } from "./studioLiked";
+import { TOP_STYLES } from "./studioTop";
 
 export const AUDIENCE_TAG_PREFIX = "aud:";
 /** Метка пачки «Новый Canvas» — по ней стили пачки отличаются от старых общих. */
@@ -499,10 +499,11 @@ export function stylesForAudience<T extends { spec: { tags?: string[] } }>(style
 }
 
 /**
- * Наборы пачки «3» (название дал владелец 10.12.2026): по одному Canvas-набору на нишу у каждого сайта.
+ * Наборы «Женский Canvas», «Детский Canvas»… (16.12.2026 владелец убрал «3» из названий; в женском — все шаблоны, включая lk-* и tp-*):
+ * по одному Canvas-набору на нишу у каждого сайта.
  * Набор в рецепт не включается: без наборов сайт берёт все утверждённые стили и сам делит их по нишам страниц.
  */
-export const STUDIO_SET_NAMES: Record<StyleAudience, string> = { women: "Женские 3", kids: "Детские 3", men: "Мужские 3", tattoo: "Тату 3", wedding: "Свадьба 3", interior: "Декор 3" };
+export const STUDIO_SET_NAMES: Record<StyleAudience, string> = { women: "Женский Canvas", kids: "Детский Canvas", men: "Мужской Canvas", tattoo: "Тату Canvas", wedding: "Свадебный Canvas", interior: "Декор Canvas" };
 export function studioSets(): Array<{ name: string; styleIds: string[] }> {
-  return STYLE_AUDIENCES.map((a) => ({ name: STUDIO_SET_NAMES[a], styleIds: STUDIO_STYLES.filter((c) => styleAudience(c.spec.tags) === a && !c.id.startsWith(`zxw:${LIKED_PREFIX}`) && !c.id.startsWith(`zxw:${TOP_PREFIX}`)).map((c) => c.id) }));
+  return STYLE_AUDIENCES.map((a) => ({ name: STUDIO_SET_NAMES[a], styleIds: STUDIO_STYLES.filter((c) => styleAudience(c.spec.tags) === a).map((c) => c.id) }));
 }

@@ -84,7 +84,20 @@ export function planCanvasPins(input: CanvasPlanInput): CanvasPlanRow[] {
 
     const have = (page.existingStyleIds ?? []).filter(Boolean);
     const usedOnPage = new Set<CanvasPhotoCount>();
-    picker.pick(candidates, need, have).forEach((styleId, i) => {
+    // Шаблоны «на одно число фото» (Новый Canvas): каждой странице — смесь форматов (16.12.2026, слово владельца:
+    // «равномерно по 1, 2, 3 фото, чтобы больше охват и разнообразие»). Доли: 1 фото 40 %, 2–3 фото 20 %, 4+ фото 40 %;
+    // внутри формата шаблоны берутся поровну. Шаблонов на 2–3 фото мало, поэтому без долей они почти не выпадали.
+    const one = (id: string) => styleById.get(id)?.counts.filter(isAllowedCount) ?? [];
+    let picked: string[];
+    if (need >= 3 && candidates.every((id) => one(id).length === 1)) {
+      const cls = (id: string) => { const n = one(id)[0]; return n === 1 ? 0 : n <= 3 ? 1 : 2; };
+      const buckets = [0, 1, 2].map((c) => candidates.filter((id) => cls(id) === c));
+      const share = [0.4, 0.2, 0.4], live = [0, 1, 2].filter((c) => buckets[c].length), total = live.reduce((s, c) => s + share[c], 0);
+      let left = need;
+      picked = live.flatMap((c, i) => { const q = i === live.length - 1 ? left : Math.min(left, Math.round((need * share[c]) / total)); left -= q; return picker.pick(buckets[c], q, have); });
+      for (let i = picked.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [picked[i], picked[j]] = [picked[j], picked[i]]; }
+    } else picked = picker.pick(candidates, need, have);
+    picked.forEach((styleId, i) => {
       const style = styleById.get(styleId);
       const feasible = style ? feasibleCounts(style, pool) : [];
       const photoCount = chooseCount(feasible, usedOnPage, rng);
