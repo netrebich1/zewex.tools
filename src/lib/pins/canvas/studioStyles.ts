@@ -13,6 +13,7 @@ import type { StudioSpec } from "./studio";
 import { studioPhotoCount } from "./studio";
 import type { StyleCount, StyleSpec } from "./styleSpec";
 import { LIKED_PREFIX, LIKED_STYLES } from "./studioLiked";
+import { TOP_PREFIX, TOP_STYLES } from "./studioTop";
 
 export const AUDIENCE_TAG_PREFIX = "aud:";
 /** Метка пачки «Новый Canvas» — по ней стили пачки отличаются от старых общих. */
@@ -445,6 +446,8 @@ export const STUDIO_STYLES: Array<{ id: string; category: string; spec: StyleSpe
   ...BASE_STYLES,
   // Пачка по образцам, отмеченным владельцем (11.12.2026): свои палитры и шрифты у каждого шаблона, см. studioLiked.ts.
   ...LIKED_STYLES.map((x) => style("women", `zxw:${x.id}`, x.name, x.studio, x.palettes)),
+  // Пачка по нашим топ-пинам и ночной выдаче (16.12.2026): постеры, коллажи на 4 фото, стекло, белые — см. studioTop.ts.
+  ...TOP_STYLES.map((x) => style("women", `zxw:${x.id}`, x.name, x.studio, x.palettes)),
   ...generate("women", "zxw", 36, [...Object.values(WP2), ...Object.values(WP)], Object.values(WP3)),
   ...generate("kids", "zxk", 32, [...Object.values(KP2), ...Object.values(KP)]),
   ...generate("men", "zxm", 24, [...Object.values(MP2), ...Object.values(MP)]),
@@ -501,5 +504,5 @@ export function stylesForAudience<T extends { spec: { tags?: string[] } }>(style
  */
 export const STUDIO_SET_NAMES: Record<StyleAudience, string> = { women: "Женские 3", kids: "Детские 3", men: "Мужские 3", tattoo: "Тату 3", wedding: "Свадьба 3", interior: "Декор 3" };
 export function studioSets(): Array<{ name: string; styleIds: string[] }> {
-  return STYLE_AUDIENCES.map((a) => ({ name: STUDIO_SET_NAMES[a], styleIds: STUDIO_STYLES.filter((c) => styleAudience(c.spec.tags) === a && !c.id.startsWith(`zxw:${LIKED_PREFIX}`)).map((c) => c.id) }));
+  return STYLE_AUDIENCES.map((a) => ({ name: STUDIO_SET_NAMES[a], styleIds: STUDIO_STYLES.filter((c) => styleAudience(c.spec.tags) === a && !c.id.startsWith(`zxw:${LIKED_PREFIX}`) && !c.id.startsWith(`zxw:${TOP_PREFIX}`)).map((c) => c.id) }));
 }

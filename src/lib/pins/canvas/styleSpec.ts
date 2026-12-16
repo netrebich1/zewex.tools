@@ -596,7 +596,7 @@ export function validateStyle(spec: StyleSpec): string[] {
     else if (spec.counts.length !== 1 || spec.counts[0] !== studioPhotoCount(st.layout, st)) out.push(`Studio: раскладке ${st.layout} нужно ровно ${studioPhotoCount(st.layout, st)} фото`);
     for (const fam of [st.fonts.title, st.fonts.sans, st.fonts.script]) if (fam && !fontSupports(fam, "latin")) out.push(`Studio: шрифт ${fam} не поддерживает латиницу`);
     if (st.title.scriptLast && !st.fonts.script) out.push("Studio: рукописное слово без script-шрифта");
-    if (st.title.min > st.title.max || st.title.max > (["bigtype", "collage", "deco", "deco-multi", "badge-quad", "glass"].includes(st.layout) ? 420 : 200) || st.title.min < 34) out.push(`Studio: кегль ${st.title.min}–${st.title.max} вне 34–200`);
+    if (st.title.min > st.title.max || st.title.max > (["bigtype", "collage", "deco", "deco-multi", "badge-quad", "glass", "poster", "quad4", "top1", "tobi", "white"].includes(st.layout) ? 440 : 200) || st.title.min < 34) out.push(`Studio: кегль ${st.title.min}–${st.title.max} вне 34–200`);
     if (st.number && !spec.number) out.push("Studio: цифра задана в studio, но нет number у стиля");
   }
 
@@ -607,7 +607,9 @@ export function validateStyle(spec: StyleSpec): string[] {
     const bad = colors.filter(([k, v]) => (k !== "accent2" || v !== undefined) && !(typeof v === "string" && HEX_RE.test(v)));
     if (bad.length) { out.push(`Палитра ${label}: не hex-цвета ${bad.map(([k]) => k).join(", ")}`); return; }
     const fgOnBg = contrast(p.fg, p.bg);
-    if (fgOnBg < CONTRAST_TEXT) out.push(`Палитра ${label}: текст на фоне ${round2(fgOnBg)} < ${CONTRAST_TEXT}`);
+    // Заголовок с обводкой по фото: fg палитры — цвет обводки, сам текст белый; контраст fg/bg тут не про читаемость.
+    const outlined = spec.studio?.poster?.kind === "outline" || spec.studio?.quad?.kind === "quadout";
+    if (fgOnBg < CONTRAST_TEXT && !outlined) out.push(`Палитра ${label}: текст на фоне ${round2(fgOnBg)} < ${CONTRAST_TEXT}`);
     const onAcc = contrast(p.onAccent, p.accent);
     if (onAcc < CONTRAST_ACCENT) out.push(`Палитра ${label}: текст на акценте ${round2(onAcc)} < ${CONTRAST_ACCENT}`);
     if (spec.title.accentWord && contrast(p.accent, p.bg) < CONTRAST_TEXT) {

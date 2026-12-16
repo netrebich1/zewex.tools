@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
 import { guessAccent, renderPin } from "@/lib/pins/canvas";
 import { toRecipe } from "@/lib/pins/canvas/styleSpec";
+import { studioCaptions } from "@/lib/pins/canvas/studio";
 import { scriptForLanguage } from "@/lib/pins/canvas/fonts";
 import { approvedStylesForSite } from "@/lib/pins/canvas/catalog";
 import { pageAudience, stylesForAudience } from "@/lib/pins/canvas/studioStyles";
@@ -188,9 +189,11 @@ export const canvasStage: StageHandler = async (ctx) => {
       // Фигура без фона (2026-12-12): только шаблонам «фигура на ровном поле» и только фото в рост (по оценке фото).
       // Вырезку берём, лишь если она прошла строгую проверку (canvas/cutout.ts); иначе пин идёт обычным фото.
       let cutout: Buffer | null = null;
-      const big = style.spec.studio?.layout === "bigtype" ? style.spec.studio.big : undefined;
+      const st0 = style.spec.studio, big = st0?.layout === "bigtype" ? st0.big : undefined;
+      // Фигура без фона нужна и постерам (сцена, список, буквы за фигурой), и белым пинам с фигурой (16.12.2026).
+      const figureTpl = (big?.mode === "side" && !!big.solid) || (st0?.layout === "poster" && (st0.poster?.kind === "stage" || st0.poster?.kind === "sidelist" || (st0.poster?.kind === "behind" && !st0.poster.masthead))) || (st0?.layout === "white" && (st0.white?.kind === "cstripe" || st0.white?.kind === "cframe"));
       const framing = choice.ranks.get(photoUrls[0])?.framing;
-      if (cutOn && photos.length === 1 && big?.mode === "side" && big.solid && (!framing || framing === "full")) {
+      if (cutOn && photos.length === 1 && figureTpl && (!framing || framing === "full")) {
         let c = cutOnce.get(photoUrls[0]);
         if (!c) { c = cutoutFor(photoUrls[0], (m) => ctx.log(m), ctx.signal); cutOnce.set(photoUrls[0], c); cutTried++; }
         const cut = await c;
@@ -223,7 +226,7 @@ export const canvasStage: StageHandler = async (ctx) => {
       const kicker = blogKind ? [kindKicker(blogKind, rc.recipe.text.language), yearTxt].filter(Boolean).join(" ") : kickerParts.length ? kickerParts.join(" ") : hook.kicker;
       // Наборы шрифтов отбираются по письменности языка пина (латинские наборы не идут на кириллицу).
       const recipe = { ...toRecipe(style.spec, seed, photos.length, { script: scriptForLanguage(lang) }), accent };
-      const r = await renderPin({ recipe, photos, subjects, cutout, texts: { title: hook.title, focus: hook.focus, kicker, cta: tags.cta ? hook.cta : undefined, domain: tags.siteName ? (rc.recipe.text.siteName.trim() || domainFor(page.finalUrl || page.url)) : undefined, number: showNumber ? String(ideaCount) : undefined }, seed });
+      const r = await renderPin({ recipe, photos, subjects, cutout, captions: studioCaptions(accent, seed, lang, pinYearFor(rc.recipe.text, page)), texts: { title: hook.title, focus: hook.focus, kicker, cta: tags.cta ? hook.cta : undefined, domain: tags.siteName ? (rc.recipe.text.siteName.trim() || domainFor(page.finalUrl || page.url)) : undefined, number: showNumber ? String(ideaCount) : undefined }, seed });
       const item = await prisma.pinRunItem.create({
         data: { runId: rc.run.id, pageId: page.id, siteId: rc.site.id, kind: "pin", engine: "CANVAS", styleId: row.styleId, sourceImageUrl: chosen[0] ?? "", sortOrder: 2000 + row.sortOrder, status: "PENDING", title: "", styleParams: { hook, tags, ideaCount, photos: photoUrls, photoScores: photoUrls.map((u) => choice.ranks.get(u)?.score ?? null), photoCount: photos.length, cutout: !!cutout, issues: r.issues } as object },
       });

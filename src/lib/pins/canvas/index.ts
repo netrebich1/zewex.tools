@@ -60,6 +60,8 @@ export interface RenderPinArgs {
   subjects?: Array<SubjectRect | null | undefined>;
   /** Вырезанная фигура первого фото (PNG с прозрачным фоном, размер как у фото) — canvas/cutout.ts; только Studio. */
   cutout?: Buffer | null;
+  /** Универсальные подписи по нише (studioCaptions из canvas/studio.ts); только Studio. */
+  captions?: { tags: string[]; label?: string; line?: string };
 }
 
 export interface RenderPinResult {
@@ -105,6 +107,7 @@ export async function renderPin(args: RenderPinArgs): Promise<RenderPinResult> {
     subjects: args.subjects,
     cutout: args.cutout ? await host.loadImage(args.cutout) : null,
     cutoutFree: !!args.cutout,
+    captions: args.captions,
     text: { title: args.texts.title, kicker: args.texts.kicker, cta: args.texts.cta, focus: args.texts.focus },
     domain: args.texts.domain,
     seed: args.seed,
