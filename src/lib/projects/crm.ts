@@ -109,7 +109,11 @@ async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; 
     if (r.day > (lastBySource.get(r.source) ?? "")) lastBySource.set(r.source, r.day);
   }
   // Общие дни команды: Метрика — самый свежий; доход — день, до которого дошли все сети (Ezoic закрывает день позже AdSense).
-  const mDay = [...by.values()].reduce((m, s) => (s.mDay > m ? s.mDay : m), "");
+  // Метрика собирается по аккаунтам по очереди: пока самый свежий день есть не у всех сайтов, у кого был предыдущий,
+  // день считается недособранным и берётся предыдущий — иначе у недособранных сайтов выходит «0 визитов» и ложное «трафик упал».
+  const mTop = [...by.values()].reduce((m, s) => (s.mDay > m ? s.mDay : m), "");
+  const mHave = (d: string) => [...by.values()].filter((s) => s.v.has(d)).length;
+  const mDay = mTop && mHave(mTop) < mHave(addDays(mTop, -1)) ? addDays(mTop, -1) : mTop;
   const rDay = [...lastBySource.values()].sort()[0] ?? "";
   const pDay = [...by.values()].reduce((m, s) => (s.pDay > m ? s.pDay : m), "");
 
@@ -299,7 +303,7 @@ export type CrmNote = { id: string; team: string; site: string; type: string; se
  * «Позже» возвращается в новые в свой день, если ещё горит.
  */
 export async function syncSignals(signals: CrmSignal[], today: string): Promise<void> {
-  const rows = await prisma.prjCrmSignal.findMany({ where: { type: { not: "manual" } }, select: { id: true, key: true, state: true, until: true, active: true } });
+  const rows = await prisma.prjCrmSignal.findMany({ where: { type: { not: "manual" } }, select: { id: true, key: true, state: true, until: true, active: true, firstAt: true } });
   const byKey = new Map(rows.map((r) => [r.key, r]));
   const now = new Date(); const seen = new Set<string>();
   for (const s of signals) {
@@ -312,7 +316,9 @@ export async function syncSignals(signals: CrmSignal[], today: string): Promise<
   }
   for (const r of rows) {
     if (seen.has(r.key)) continue;
-    if (r.state === "skipped" || r.state === "later") await prisma.prjCrmSignal.delete({ where: { id: r.id } });
+    // Уведомление, к которому не прикасались и чья причина исчезла меньше чем за 3 часа, — всплеск недособранных данных: убираем совсем.
+    const blip = r.state === "new" && now.getTime() - r.firstAt.getTime() < 3 * 3_600_000;
+    if (r.state === "skipped" || r.state === "later" || blip) await prisma.prjCrmSignal.delete({ where: { id: r.id } });
     else if (r.active && r.state !== "done") await prisma.prjCrmSignal.update({ where: { id: r.id }, data: { active: false } });
   }
 }
