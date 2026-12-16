@@ -670,6 +670,8 @@ No filler words in the title ("Ideas / Looks / Best / Stunning / Must-Try / Top"
 
   // URL: слова ключа + 2–3 смысловых слова из H1 (запас — LSI секций), не голый ключ (владелец 31.10: адреса по ключу палевные)
   seoMeta.url_slug = applySlugYear(contextSlug({ keyword: keywordNoYear, h1: seoMeta.h1, extra: secondaryKeywords, seed: article.id }) || slugExample, year, yearInSlug);
+  // Статья уже опубликована (есть запись WP): адрес не меняется никогда — на него идут пины и ссылки (16.12.2026, добор кадров мешапа).
+  if (article.wpPostId && article.slug) seoMeta.url_slug = article.slug;
 
   // Год в заголовках обязателен (оригинал: 626-634)
   if (year) {
