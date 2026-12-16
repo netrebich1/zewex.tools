@@ -13,7 +13,7 @@ async function main() {
   let ids = (get("--ids") ?? "").split(",").filter(Boolean);
   if (args.includes("--refill")) {
     // Добор: статьи с отметкой needRefill (или явный список --ids) набирают кадры заново; по одной, чтобы не спорить за одни и те же кадры.
-    if (!ids.length) ids = (await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM Article WHERE status = 'COMPLETED' AND JSON_UNQUOTE(JSON_EXTRACT(cursor, '$.copy.recheck.state')) = 'needRefill'`).map((r) => r.id);
+    if (!ids.length) ids = (await prisma.$queryRaw<Array<{ id: string }>>`SELECT a.id FROM Article a WHERE a.status = 'COMPLETED' AND JSON_UNQUOTE(JSON_EXTRACT(a.cursor, '$.copy.recheck.state')) = 'needRefill'`).map((r) => r.id);
     if (limit) ids = ids.slice(0, limit);
     console.log(`статей на добор: ${ids.length}`);
     let ok = 0, bad = 0;
