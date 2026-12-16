@@ -72,7 +72,7 @@ export async function siteNiches(siteId: string): Promise<Map<string, number>> {
 }
 
 /** Собрать одну статью по ядру для сайта. dry — без скачивания и записи (проверка подбора). */
-export type BuildOpts = { dry?: boolean; review?: boolean; /** Фото в статье вместо правила по умолчанию. */ photos?: number; /** Партия, в которой собирается статья, и имя её запуска в «Статьях». */ batchId?: string; runName?: string; /** Год в ключе вместо года статьи-донора. */ year?: number; /** Модель писателя (секции, вступление/заключение) вместо модели сценария — A/B тесты. */ writerModel?: string; /** Модель плана по фото и плана секций вместо модели сценария. */ planModel?: string; /** Приоритет статьи в очереди «Статей» (партия с приоритетом). */ priority?: number };
+export type BuildOpts = { /** Только опубликованные кадры обычных статей (одобрены ИИ в генераторе): без резерва и без счётчиков повторов кадра — владелец 16.12.2026. Совпадение с одной статьёй (maxOverlapPct) и проверка зрением остаются. */ pubOnly?: boolean; dry?: boolean; review?: boolean; /** Фото в статье вместо правила по умолчанию. */ photos?: number; /** Партия, в которой собирается статья, и имя её запуска в «Статьях». */ batchId?: string; runName?: string; /** Год в ключе вместо года статьи-донора. */ year?: number; /** Модель писателя (секции, вступление/заключение) вместо модели сценария — A/B тесты. */ writerModel?: string; /** Модель плана по фото и плана секций вместо модели сценария. */ planModel?: string; /** Приоритет статьи в очереди «Статей» (партия с приоритетом). */ priority?: number };
 /** Этапы, которые пишет «писатель»: их модель подменяет BuildOpts.writerModel. */
 const WRITER_STAGES = ["stage_7_writer_system", "stage_7_writer_user", "stage_7_intro_outro"];
 /** Этапы плана: их модель подменяет BuildOpts.planModel. */
@@ -253,7 +253,7 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
     if (bad.has(p.sha256!) || bySha.has(p.sha256!)) continue;
     bySha.set(p.sha256!, { sha: p.sha256!, phash: p.phash, kind: "pub", donorId: p.articleId, urls: [p.wpUrl!, p.sourceUrl], used: 0, score: p.aiScore ?? 0, sourceUrl: p.sourceUrl, sourcePageUrl: p.sourcePageUrl, sourceDomain: p.sourceDomain, altText: p.altText, caption: p.caption, facts: p.facts, description: p.description });
   }
-  for (const c of res) {
+  for (const c of opts.pubOnly ? [] : res) {
     if (bad.has(c.sha256!) || bySha.has(c.sha256!)) continue;
     bySha.set(c.sha256!, { sha: c.sha256!, phash: c.phash, kind: "res", donorId: c.articleId, urls: [c.url], used: 0, score: c.aiScore ?? 0, sourceUrl: c.url.slice(0, 2000), sourcePageUrl: (c.pageUrl || "").slice(0, 2000), sourceDomain: c.domain || "", altText: c.title || "", caption: null, facts: c.aiFacts, description: c.aiDescription });
   }
@@ -290,7 +290,9 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
   // Лимит на тему: сколько статей этого ядра уже содержат кадр (исходная считается).
   const coreIds = new Set(all.map((a) => a.id));
   const usedInCore = (c: Cand) => { let n = 0; for (const a of articlesOf.get(c.sha) ?? []) if (coreIds.has(a)) n++; return n; };
-  const canTake = (c: Cand) => !taken.has(c.sha) && !(c.phash && phashes.has(c.phash)) && (onSite.get(c.sha) ?? 0) < st.maxPerSite && c.used < st.maxUsesTotal && usedInCore(c) < st.maxUsesPerCore && [...(articlesOf.get(c.sha) ?? [])].every((a) => (perArticle.get(a) ?? 0) < cap);
+  // pubOnly: счётчики повторов кадра (на сайте, всего, в теме) не действуют — кадр ограничен только совпадением со статьёй.
+  const free = !!opts.pubOnly;
+  const canTake = (c: Cand) => !taken.has(c.sha) && !(c.phash && phashes.has(c.phash)) && (free || ((onSite.get(c.sha) ?? 0) < st.maxPerSite && c.used < st.maxUsesTotal && usedInCore(c) < st.maxUsesPerCore)) && [...(articlesOf.get(c.sha) ?? [])].every((a) => (perArticle.get(a) ?? 0) < cap);
   const mark = (c: Cand, d: 1 | -1) => {
     if (d > 0) { taken.add(c.sha); if (c.phash) phashes.add(c.phash); } else { if (c.phash) phashes.delete(c.phash); }
     for (const a of articlesOf.get(c.sha) ?? []) perArticle.set(a, (perArticle.get(a) ?? 0) + d);
@@ -370,7 +372,7 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
     ]);
     const relBy = new Map<string, Cand>();
     for (const p of rPub) if (!bySha.has(p.sha256!) && !relBy.has(p.sha256!)) relBy.set(p.sha256!, { sha: p.sha256!, phash: p.phash, kind: "rel", donorId: p.articleId, urls: [p.wpUrl!, p.sourceUrl], used: 0, score: p.aiScore ?? 0, sourceUrl: p.sourceUrl, sourcePageUrl: p.sourcePageUrl, sourceDomain: p.sourceDomain, altText: p.altText, caption: p.caption, facts: p.facts, description: p.description });
-    for (const c of rRes) if (!bySha.has(c.sha256!) && !relBy.has(c.sha256!)) relBy.set(c.sha256!, { sha: c.sha256!, phash: c.phash, kind: "rel", donorId: c.articleId, urls: [c.url], used: 0, score: c.aiScore ?? 0, sourceUrl: c.url.slice(0, 2000), sourcePageUrl: (c.pageUrl || "").slice(0, 2000), sourceDomain: c.domain || "", altText: c.title || "", caption: null, facts: c.aiFacts, description: c.aiDescription });
+    for (const c of opts.pubOnly ? [] : rRes) if (!bySha.has(c.sha256!) && !relBy.has(c.sha256!)) relBy.set(c.sha256!, { sha: c.sha256!, phash: c.phash, kind: "rel", donorId: c.articleId, urls: [c.url], used: 0, score: c.aiScore ?? 0, sourceUrl: c.url.slice(0, 2000), sourcePageUrl: (c.pageUrl || "").slice(0, 2000), sourceDomain: c.domain || "", altText: c.title || "", caption: null, facts: c.aiFacts, description: c.aiDescription });
     const relCands = [...relBy.values()].filter((c) => !bad.has(c.sha) && relTextOk(c, core, niche));
     const rShas = relCands.map((c) => c.sha);
     for (let i = 0; i < rShas.length; i += 500) {

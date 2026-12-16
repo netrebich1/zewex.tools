@@ -4219,6 +4219,8 @@ model CopyBatch {
   /// Разнообразие: не больше стольких тем партии с одним и тем же словом в ядре
   maxPerWord  Int             @default(3)
   review      Boolean         @default(false)
+  /// Только опубликованные кадры обычных статей: без резерва и без счётчиков повторов кадра (владелец 16.12.2026)
+  pubOnly     Boolean         @default(false)
   /// Не брать сезонные темы (christmas, halloween, summer…)
   noSeason    Boolean         @default(true)
   /// Год в ключе статьи; null — как у статьи-донора
