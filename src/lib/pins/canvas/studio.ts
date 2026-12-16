@@ -45,6 +45,8 @@ export interface StudioSpec {
   fontPool?: Array<{ fonts: StudioSpec["fonts"]; title: StudioSpec["title"]; squeeze?: number }>;
   /** Палитры шаблона чередуются по seed (а не подбираются по тону фото). */
   rotate?: boolean;
+  /** Без сердечек, звёздочек и прочих «милых» значков (мужские шаблоны, studioTopMen.ts). */
+  plain?: boolean;
   /** Для panel: где панель с текстом. */
   pos?: "top" | "bottom";
   fonts: { title: string; sans: string; script?: string };
@@ -1684,14 +1686,22 @@ const CAPTION_SETS: Record<string, string[][]> = {
   hair: [["Soft & Easy", "Fresh Look", "Easy To Style", "Trending Now"], ["Texture & Volume", "Modern Styles", "Easy To Maintain", "Hair Inspo"], ["Effortless", "Polished", "Playful", "Classic"], ["Must-Try Styles", "Everyday Chic", "Salon Ready", "Low Effort"], ["Face Framing", "Quick Styling", "Any Occasion", "Fresh Ideas"]],
   auto: [["Fresh Ideas", "Trending Now", "Easy To Try", "Save For Later"], ["Chic & Simple", "Must-Try Picks", "Everyday Style", "Get Inspired"], ["Modern", "Timeless", "Bold", "Classic"], ["Top Picks", "Easy Wins", "New Favorites", "Worth Saving"], ["Simple", "Stylish", "Effortless", "Fresh"]],
 };
+/** Мужские подписи: те же роли, другой словарь (стрижки, борода, одежда). */
+const CAPTION_SETS_MEN: Record<string, string[][]> = {
+  outfit: [["Sharp & Simple", "Easy To Wear", "Smart Casual", "Trending Now"], ["Clean Fits", "Mix & Match", "Everyday Wear", "Style Guide"], ["Must-Try Fits", "Easy To Style", "Fresh Ideas", "Outfit Guide"], ["Casual", "Timeless", "Weekend Ready", "Wear On Repeat"], ["Sharp", "Relaxed", "Rugged", "Classic"]],
+  hair: [["Clean Cut", "Low Upkeep", "Easy To Style", "Trending Now"], ["Sharp Fade", "Modern Cuts", "Barber Approved", "Fresh Look"], ["Classic", "Textured", "Short", "Bold"], ["Must-Try Cuts", "Everyday Sharp", "Barbershop Ready", "Low Effort"], ["Face Shape Fit", "Quick Styling", "Any Occasion", "Fresh Ideas"]],
+  auto: [["Fresh Ideas", "Trending Now", "Easy To Try", "Save For Later"], ["Clean & Simple", "Must-Try Picks", "Everyday Style", "Top Picks"], ["Modern", "Timeless", "Bold", "Classic"], ["Top Picks", "Easy Wins", "New Favorites", "Worth Saving"], ["Simple", "Sharp", "Rugged", "Fresh"]],
+};
+const CAPTION_LINES_MEN = ["Bold looks. Modern edge.", "Clean. Sharp. Timeless.", "Fresh ideas to save.", "Sharp & effortless", "Your next go-to look"];
 const CAPTION_LABELS = ["The {Y} Edit", "Fresh For {Y}", "{Y} Favorites", "The {Y} List", "Trending In {Y}"];
 const CAPTION_LINES = ["Bold looks. Modern mood.", "Simple. Chic. Timeless.", "Fresh ideas to save.", "Effortless & chic", "Your next favorite"];
-export function studioCaptions(accent: string | undefined, seed: number, language = "en", year = ""): { tags: string[]; label?: string; line?: string } | undefined {
+export function studioCaptions(accent: string | undefined, seed: number, language = "en", year = "", audience?: string | null): { tags: string[]; label?: string; line?: string } | undefined {
   if (!/^en/i.test(language)) return undefined;
   const key = accent === "nails" ? "nails" : accent === "hair" ? "hair" : accent === "outfit" ? "outfit" : "auto";
-  const sets = CAPTION_SETS[key], k = (seed >>> 2) % sets.length, rot = (seed >>> 5) % 4;
+  const men = audience === "men";
+  const sets = men ? CAPTION_SETS_MEN[key] ?? CAPTION_SETS_MEN.auto : CAPTION_SETS[key], k = (seed >>> 2) % sets.length, rot = (seed >>> 5) % 4;
   const tags = sets[k].map((_, i, arr) => arr[(i + rot) % arr.length]);
-  return { tags, label: year ? CAPTION_LABELS[(seed >>> 4) % CAPTION_LABELS.length].replace("{Y}", year) : undefined, line: CAPTION_LINES[(seed >>> 6) % CAPTION_LINES.length] };
+  return { tags, label: year ? CAPTION_LABELS[(seed >>> 4) % CAPTION_LABELS.length].replace("{Y}", year) : undefined, line: (men ? CAPTION_LINES_MEN : CAPTION_LINES)[(seed >>> 6) % CAPTION_LINES.length] };
 }
 
 /** Фото (или вырезка) в двух цветах: тени — dark, света — light; прозрачность сохраняется. */
@@ -1790,7 +1800,7 @@ const drawPoster: Draw = (ctx, a0, f) => {
     const g = cutRect(a, fb, po.flip ? 0.34 : 0.5, false, W * 0.5);
     if (g) {
       if (po.orb) { ctx.fillStyle = acc2; ctx.beginPath(); ctx.arc(g.dx + g.dw / 2, fy + fb.h * 0.56, Math.min(fb.w * 0.44, fb.h * 0.42), 0, Math.PI * 2); ctx.fill(); }
-      doodles(ctx, [[90, fy + 90], [W - 100, fy + 60], [80, H - 330], [W - 90, H - 420], [W - 130, fy + fb.h * 0.5]], [tone.accent, acc2, tone.ink], seed);
+      if (!a.studio.plain) doodles(ctx, [[90, fy + 90], [W - 100, fy + 60], [80, H - 330], [W - 90, H - 420], [W - 130, fy + fb.h * 0.5]], [tone.accent, acc2, tone.ink], seed);
       drawCut(ctx, g, po.duo ? [mix(tone.ink, "#000000", 0.15), lum(tone.bg) > 0.7 ? "#FFFFFF" : mix(tone.bg, "#FFFFFF", 0.72)] : undefined);
     } else {
       const b: Box = { x: 60, y: fy + 10, w: W - 120, h: H - fy + 60 };
@@ -1889,7 +1899,7 @@ const drawPoster: Draw = (ctx, a0, f) => {
       setFont(ctx, f.title, 400, 44, true); ctx.fillStyle = p.fg;
       let fs = 44; const mw = Math.max(ctx.measureText(l1).width, ctx.measureText(l2).width); if (mw > R * 1.5) { fs *= (R * 1.5) / mw; setFont(ctx, f.title, 400, fs, true); }
       ctx.fillText(l1, cx - ctx.measureText(l1).width / 2, cy - (l2 ? 8 : -10)); if (l2) ctx.fillText(l2, cx - ctx.measureText(l2).width / 2, cy + fs * 0.95 - 8);
-      ctx.fillStyle = p.accent; heartPath(ctx, cx, cy + R * 0.58, 11); ctx.fill();
+      if (!a.studio.plain) { ctx.fillStyle = p.accent; heartPath(ctx, cx, cy + R * 0.58, 11); ctx.fill(); }
     }
     return;
   }
@@ -1983,8 +1993,8 @@ const drawPoster: Draw = (ctx, a0, f) => {
     // Фигура без фона справа во всю высоту, слева — цифра, строки заголовка на мазках кисти и подписи со значками; колонка заполняет высоту пина.
     ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
     const fb: Box = { x: W * 0.4, y: 70, w: W * 0.6, h: H - 70 }, g = cutRect(a, fb, 0.7, false, W * 0.52);
-    doodles(ctx, [[W - 70, 70], [W * 0.56, 60], [W - 60, H * 0.5]], [p.accent, acc2, tone.ink], seed);
-    if (g) { ctx.fillStyle = rgba(acc2, 0.5); ctx.beginPath(); ctx.arc(g.dx + g.dw / 2, H * 0.6, W * 0.33, 0, Math.PI * 2); ctx.fill(); drawCut(ctx, g); }
+    if (!a.studio.plain) doodles(ctx, [[W - 70, 70], [W * 0.56, 60], [W - 60, H * 0.5]], [p.accent, acc2, tone.ink], seed);
+    if (g) { if (!a.studio.plain) { ctx.fillStyle = rgba(acc2, 0.5); ctx.beginPath(); ctx.arc(g.dx + g.dw / 2, H * 0.6, W * 0.33, 0, Math.PI * 2); ctx.fill(); } drawCut(ctx, g); }
     else photo(ctx, a, 0, { x: W * 0.5, y: 0, w: W * 0.5, h: H });
     const colW = g ? W * 0.54 : W * 0.5 - 70, lines = bigLines({ ...a, studio: { ...s, big: { ...s.big!, numberHero: false, inlineNumber: false } } }, true, 3);
     const hasCta = !!(a.text.cta || "").trim() && !edgeMode(a), bottom = H - (hasCta ? 150 : 60);
@@ -2150,7 +2160,7 @@ const drawQuad4: Draw = (ctx, a0, f) => {
     const tx = left ? sx + sw + 50 : 50, tw = W - sw - 60 - 100;
     const st = bigStack(ctx, a, f, { maxW: tw, maxH: H - 330, ink: tone.ink, accent: tone.accent, maxWordLines: 4 });
     st.draw(tx, tw, Math.max(90, (H - st.h) / 2 - 40), left ? "left" : "right");
-    doodles(ctx, [[tx + tw - 40, 70], [tx + 30, H - 170]], [tone.accent, acc2], seed);
+    if (!a.studio.plain) doodles(ctx, [[tx + tw - 40, 70], [tx + 30, H - 170]], [tone.accent, acc2], seed);
     if (hasCta) smallCta(ctx, a, f, tx, tw, H - 70, tone.ink, tone.accent, left ? "left" : "right", p.onAccent);
     return;
   }
@@ -2243,7 +2253,7 @@ const drawTop1: Draw = (ctx, a0, f) => {
     const y0 = 590;
     ctx.save(); ctx.shadowColor = "rgba(0,0,0,.22)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = 8; ctx.fillStyle = "#FFFFFF"; roundRect(ctx, 64, y0 - 14, W - 128, H - y0 + 60, 54); ctx.fill(); ctx.restore();
     photo(ctx, a, 0, { x: 78, y: y0, w: W - 156, h: H - y0 + 40 }, "rect", 44);
-    doodles(ctx, [[110, 120], [W - 110, 470]], [tone.accent, acc2], seed);
+    if (!a.studio.plain) doodles(ctx, [[110, 120], [W - 110, 470]], [tone.accent, acc2], seed);
     if (hasCta) { vshade(H - 190, 190, 0.4); smallCta(ctx, a, f, 60, W - 120, H - 54, "#FFFFFF", p.accent, "center", p.onAccent); }
     return;
   }
