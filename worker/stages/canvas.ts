@@ -139,7 +139,34 @@ export const canvasStage: StageHandler = async (ctx) => {
   type PageChoice = { byRow: Map<number, string[]>; ranks: Map<string, PhotoRank> };
   const choiceOnce = new Map<string, Promise<PageChoice>>();
   const subjectOnce = new Map<string, ReturnType<typeof subjectBoxFor>>();
-  let assessed = 0, cutTried = 0, cutUsed = 0;
+  let assessed = 0, cutTried = 0, cutUsed = 0, photoSwaps = 0;
+  /**
+   * Меняет местами адреса фото между фото-пином и запасным фото той же статьи: пин получает лучшее оценённое фото.
+   * Трогаем только пины, ещё не загруженные в WordPress и без текста — после этого фото уже привязано к пину.
+   */
+  const swapPhotoPins = async (pageId: string, cands: Array<{ url: string; index: number; score: number; bad: boolean }>): Promise<number> => {
+    const good = cands.filter((c) => !c.bad).sort((a, b) => b.score - a.score || a.index - b.index).map((c) => c.url);
+    if (!good.length) return 0;
+    const items = await prisma.pinRunItem.findMany({ where: { runId: rc.run.id, pageId, engine: "PHOTO", status: { in: ["READY", "POOL"] } }, select: { id: true, status: true, sourceImageUrl: true, wpMediaUrl: true, title: true, uploadedAt: true, sourceImagePath: true, imagePath: true, thumbPath: true, imageW: true, imageH: true } });
+    const pins = items.filter((i) => i.status === "READY"), pool = items.filter((i) => i.status === "POOL");
+    const want = good.slice(0, pins.length);
+    const free = want.filter((u) => !pins.some((p) => p.sourceImageUrl === u));
+    let n = 0;
+    for (const pin of pins) {
+      if (want.includes(pin.sourceImageUrl) || pin.wpMediaUrl || pin.title || pin.uploadedAt) continue;
+      const url = free.shift();
+      if (!url) break;
+      const spare = pool.find((x) => x.sourceImageUrl === url);
+      if (!spare) continue;
+      const f = (x: typeof pin) => ({ sourceImageUrl: x.sourceImageUrl, sourceImagePath: x.sourceImagePath, imagePath: x.imagePath, thumbPath: x.thumbPath, imageW: x.imageW, imageH: x.imageH });
+      await prisma.$transaction([
+        prisma.pinRunItem.update({ where: { id: pin.id }, data: f(spare) }),
+        prisma.pinRunItem.update({ where: { id: spare.id }, data: f(pin) }),
+      ]);
+      n++;
+    }
+    return n;
+  };
   const cutOnce = new Map<string, ReturnType<typeof cutoutFor>>();
   const cutOn = cutoutAvailable();
   const choiceFor = (page: (typeof rc.pages)[number]): Promise<PageChoice> => {
@@ -160,6 +187,9 @@ export const canvasStage: StageHandler = async (ctx) => {
         return { url: c.url, index: c.index, score: r?.score ?? 5, bad: !!r?.flags.some((f) => BAD_PHOTO_FLAGS.has(f) || f === "duplicate"), hard: !!r?.flags.some((f) => f === "text" || f === "collage") };
       });
       const lists = assignPhotos(cands, rows.map((r) => r.photoCount));
+      // Фото-пины статьи (16.12.2026, слово владельца): брать из уже оценённых фото — лучшие без плохих флагов, чтобы
+      // мужское фото, коллаж или кадр не по теме не ушли в Pinterest. Оценка та же, что для Canvas: расхода не добавляет.
+      try { photoSwaps += await swapPhotoPins(page.id, cands); } catch (e) { ctx.log(`photo pins swap failed page=${page.id.slice(0, 8)}`, e); }
       return { byRow: new Map(rows.map((r, k) => [r.sortOrder, lists[k] ?? []])), ranks };
     })();
     choiceOnce.set(page.id, c);
@@ -243,5 +273,5 @@ export const canvasStage: StageHandler = async (ctx) => {
     await ctx.tick({ done, total: plan.length, label: `Canvas ${done}/${plan.length}` });
   }, ctx.signal);
   if (ctx.signal.aborted) throw ctx.signal.reason instanceof Error ? ctx.signal.reason : new Error("aborted");
-  return { summary: `canvas: ${done - failed} готово, ${failed} с ошибкой; фото оценено: ${assessed}${cutTried ? `; фигур без фона: ${cutUsed} из ${cutTried} проверенных фото` : ""}` };
+  return { summary: `canvas: ${done - failed} готово, ${failed} с ошибкой; фото оценено: ${assessed}; фото-пинов заменено на лучшие: ${photoSwaps}${cutTried ? `; фигур без фона: ${cutUsed} из ${cutTried} проверенных фото` : ""}` };
 };
