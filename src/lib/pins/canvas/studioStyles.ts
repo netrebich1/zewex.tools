@@ -16,6 +16,7 @@ import { LIKED_STYLES } from "./studioLiked";
 import { TOP_STYLES } from "./studioTop";
 import { MEN_TOP_STYLES } from "./studioTopMen";
 import { TATTOO_TOP_STYLES } from "./studioTopTattoo";
+import { DECOR_TOP_STYLES, decorGroup, type DecorGroup } from "./studioTopDecor";
 
 export const AUDIENCE_TAG_PREFIX = "aud:";
 /** Метка пачки «Новый Canvas» — по ней стили пачки отличаются от старых общих. */
@@ -459,6 +460,8 @@ export const STUDIO_STYLES: Array<{ id: string; category: string; spec: StyleSpe
   ...TATTOO_TOP_STYLES.map((x) => style("tattoo", `zxt:${x.id}`, x.name, x.studio, x.palettes)),
   ...generate("tattoo", "zxt", 20, [...Object.values(TP2), ...Object.values(TP)]),
   ...generate("wedding", "zxd", 24, [...Object.values(DP2), ...Object.values(DP)]),
+  // Декор-база (17.12.2026): раскладки по разбору топ-пинов декор-сайтов, свои палитры, шрифты и подписи — см. studioTopDecor.ts.
+  ...DECOR_TOP_STYLES.map((x) => style("interior", `zxi:${x.id}`, x.name, x.studio, x.palettes)),
   ...generate("interior", "zxi", 36, Object.values(IP)),
 ];
 
@@ -512,4 +515,12 @@ export function stylesForAudience<T extends { spec: { tags?: string[] } }>(style
 export const STUDIO_SET_NAMES: Record<StyleAudience, string> = { women: "Женский Canvas", kids: "Детский Canvas", men: "Мужской Canvas", tattoo: "Тату Canvas", wedding: "Свадебный Canvas", interior: "Декор Canvas" };
 export function studioSets(): Array<{ name: string; styleIds: string[] }> {
   return STYLE_AUDIENCES.map((a) => ({ name: STUDIO_SET_NAMES[a], styleIds: STUDIO_STYLES.filter((c) => styleAudience(c.spec.tags) === a).map((c) => c.id) }));
+}
+
+/** Тематические наборы декор-базы (17.12.2026): создаются только на декор-сайтах, в дополнение к общему «Декор Canvas». */
+export const DECOR_THEME_SET_NAMES: Record<DecorGroup, string> = { glass: "Декор Canvas · Стекло и таблички", type: "Декор Canvas · Крупный текст", collage: "Декор Canvas · Коллажи" };
+export function decorThemeSets(): Array<{ name: string; styleIds: string[] }> {
+  const by: Record<DecorGroup, string[]> = { glass: [], type: [], collage: [] };
+  for (const x of DECOR_TOP_STYLES) by[decorGroup(x.id, x.studio, studioPhotoCount(x.studio.layout, x.studio))].push(`zxi:${x.id}`);
+  return (Object.keys(by) as DecorGroup[]).map((g) => ({ name: DECOR_THEME_SET_NAMES[g], styleIds: by[g] }));
 }
