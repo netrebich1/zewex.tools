@@ -114,9 +114,9 @@ export interface StudioSpec {
   /** white: белые коллажи (w*) и белые пины с вырезанной фигурой (c*). */
   white?: { kind: "wtop" | "wmid" | "whero3" | "wstair" | "cstripe" | "cframe"; flip?: boolean };
   /** top1: вид пина по нашим топовым. */
-  top?: { kind: "swash" | "yearsplit" | "sandwich" | "sidecol" | "checklist" | "kraft" | "tornstrip" | "swatches" | "didone" | "cornernum"; flip?: boolean };
+  top?: { kind: "swash" | "yearsplit" | "sandwich" | "sidecol" | "checklist" | "kraft" | "tornstrip" | "swatches" | "didone" | "cornernum" | "archline" | "ribbon" | "tiles"; flip?: boolean };
   /** quad4: вид коллажа на 4 фото. */
-  quad?: { kind: "pennant" | "band3" | "paper" | "bubbles" | "quadout" | "arches" | "circles" | "booth" | "masonry" | "zigzag" | "xsplit" | "tornband"; flip?: boolean };
+  quad?: { kind: "pennant" | "band3" | "paper" | "bubbles" | "quadout" | "arches" | "circles" | "booth" | "masonry" | "zigzag" | "xsplit" | "tornband" | "numhead"; flip?: boolean };
   poster?: { kind: "stage" | "behind" | "outline" | "brushline" | "diagonal" | "diamond" | "numbered" | "herocaps" | "sidelist" | "stickers"; duo?: boolean; flip?: boolean; orb?: boolean; sticker?: string; masthead?: boolean };
 }
 
@@ -2204,6 +2204,28 @@ const drawQuad4: Draw = (ctx, a0, f) => {
     return;
   }
 
+  if (q.kind === "numhead") {
+    // Шапка: огромная цифра слева и столбик слов капсом справа, ниже сетка 2×2 (приём из топа декор-пинов, 17.12.2026).
+    const hh = 500, num = a.ideaCount ? String(a.ideaCount) : "";
+    ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
+    grid(0, hh, W, H - hh, g);
+    if (num) {
+      let z = 400; setFont(ctx, f.title, s.title.weight, z);
+      const w0 = ctx.measureText(num).width; if (w0 > 380) z = Math.floor((z * 380) / w0);
+      setFont(ctx, f.title, s.title.weight, z);
+      const m = ctx.measureText(num), asc = m.actualBoundingBoxAscent || z * 0.72, nw = m.width, tx = 60 + nw + 76, tw = W - tx - 56;
+      const st = bigStack(ctx, { ...a, studio: { ...s, big: { ...s.big!, numberHero: false, inlineNumber: false } } }, f, { maxW: tw, maxH: hh - 110, ink: tone.ink, accent: tone.accent, maxWordLines: 4 });
+      setFont(ctx, f.title, s.title.weight, z); ctx.fillStyle = tone.accent; ctx.fillText(num, 60, (hh + asc) / 2);
+      ctx.fillStyle = rgba(tone.ink, 0.35); ctx.fillRect(60 + nw + 36, 80, 3, hh - 160);
+      st.draw(tx, tw, (hh - st.h) / 2, "left");
+    } else {
+      const st = wideStack(ctx, a, f, { maxW: W - 140, maxH: hh - 120, ink: tone.ink, accent: tone.accent, maxLines: 3 });
+      st.draw(70, W - 140, (hh - st.h) / 2, "center");
+    }
+    ctaOnPhoto();
+    return;
+  }
+
   // tornband: сетка 2×2 и широкий мазок кисти через центр с заголовком.
   ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H); grid(0, 0, W, H, g);
   const st = wideStack(ctx, a, f, { maxW: W - 200, maxH: 330, ink: tone.ink, accent: tone.accent, maxLines: 3, inlineNum: true });
@@ -2371,6 +2393,74 @@ const drawTop1: Draw = (ctx, a0, f) => {
     restLines.forEach((l) => { setFont(ctx, f.sans, 600, zr); const lw = trackedWidth(ctx, l, 9); ctx.fillStyle = p.accent; drawTracked(ctx, l, (W - lw) / 2, y + zr * 0.9, 9); y += zr * 1.35; });
     if (yearOf) { y += 26; setFont(ctx, f.title, s.title.weight, zy); ctx.fillStyle = "#FFFFFF"; ctx.fillText(yearOf, (W - ctx.measureText(yearOf).width) / 2, y + hy); }
     if (hasCta) smallCta(ctx, a, f, 60, W - 120, H - 48, "#FFFFFF", p.accent, "center", p.onAccent);
+    return;
+  }
+
+  if (t.kind === "archline") {
+    // Арка-контур с заголовком внутри поверх фото комнаты (приём из топа декор-пинов, 17.12.2026).
+    photo(ctx, a, 0, { x: 0, y: 0, w: W, h: H });
+    ctx.fillStyle = "rgba(0,0,0,.16)"; ctx.fillRect(0, 0, W, H);
+    const dark = lum(tone.bg) < 0.4, ab: Box = { x: 140, y: flip ? 110 : 200, w: 720, h: 1020 };
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 40; ctx.shadowOffsetY = 10; ctx.fillStyle = rgba(tone.bg, dark ? 0.74 : 0.9); shapePath(ctx, ab, "arch", 0); ctx.fill(); ctx.restore();
+    ctx.strokeStyle = rgba(tone.accent, 0.95); ctx.lineWidth = 3; shapePath(ctx, { x: ab.x + 20, y: ab.y + 20, w: ab.w - 40, h: ab.h - 40 }, "arch", 0); ctx.stroke();
+    const kick = (cap[0] || "").toLocaleUpperCase(), kh = kick ? 74 : 0;
+    const st = wideStack(ctx, { ...a, studio: { ...s, big: { ...s.big!, numberHero: true, inlineNumber: false } } }, f, { maxW: ab.w - 150, maxH: 620, ink: tone.ink, accent: tone.accent, maxLines: 3 });
+    const bodyTop = ab.y + 190, bodyH = ab.h - 190 - 80;
+    let y = bodyTop + Math.max(0, (bodyH - kh - st.h - 50) / 2);
+    if (kick) { setFont(ctx, f.sans, 600, 27); const kw = trackedWidth(ctx, kick, 5); ctx.fillStyle = tone.accent; drawTracked(ctx, kick, (W - kw) / 2, y + 27, 5); y += kh; }
+    st.draw(ab.x + 75, ab.w - 150, y, "center");
+    ctx.fillStyle = tone.accent; ctx.fillRect(W / 2 - 45, y + st.h + 44, 90, 3);
+    if (hasCta) { vshade(H - 220, 220, 0.55); smallCta(ctx, a, f, 60, W - 120, H - 62, "#FFFFFF", p.accent, "center", p.onAccent); }
+    return;
+  }
+
+  if (t.kind === "ribbon" || t.kind === "tiles") {
+    const all = [...(a.ideaCount ? [String(a.ideaCount)] : []), ...plainWords, ...(yearOf ? [yearOf] : [])].map((w) => w.toLocaleUpperCase());
+    const onAcc = p.onAccent ?? "#FFFFFF";
+    photo(ctx, a, 0, { x: 0, y: 0, w: W, h: H });
+    if (t.kind === "ribbon") {
+      // Косая лента через фото: жирный капс, вторая строка — на ленте второго цвета (приём из топа декор-пинов, 17.12.2026).
+      const cutN = all.length <= 3 ? all.length : Math.ceil(all.length / 2), rows = [all.slice(0, cutN).join(" "), all.slice(cutN).join(" ")].filter(Boolean);
+      const tr = s.title.tracking ?? 1;
+      const meas = rows.map((r) => { const z = fitSize(r, f.title, s.title.weight, 830, Math.min(s.title.max, 160), tr); return { r, z, w: trackedWidth(ctx, r, tr), h: Math.round(z + 66) }; });
+      const total = meas.reduce((n, m) => n + m.h, 0) + (meas.length - 1) * 14;
+      ctx.save(); ctx.translate(W / 2, flip ? 330 : H * 0.61); ctx.rotate(-0.1);
+      let y = -total / 2;
+      meas.forEach((m, i) => {
+        const fill = i === 0 ? tone.bg : p.accent, ink = i === 0 ? tone.ink : onAcc;
+        ctx.save(); ctx.shadowColor = "rgba(0,0,0,.38)"; ctx.shadowBlur = 26; ctx.shadowOffsetY = 8; ctx.fillStyle = fill; ctx.fillRect(-W, y, W * 2, m.h); ctx.restore();
+        ctx.fillStyle = rgba(ink, 0.4); ctx.fillRect(-W, y + 9, W * 2, 2); ctx.fillRect(-W, y + m.h - 11, W * 2, 2);
+        setFont(ctx, f.title, s.title.weight, m.z); ctx.fillStyle = ink;
+        const asc = ctx.measureText("H").actualBoundingBoxAscent || m.z * 0.72;
+        drawTracked(ctx, m.r, -m.w / 2, y + (m.h + asc) / 2, tr);
+        y += m.h + 14;
+      });
+      ctx.restore();
+    } else {
+      // Заголовок плитками-буквами (как «tipo» у PinOra): слово с цифрой или годом — плитки акцентного цвета.
+      ctx.fillStyle = "rgba(0,0,0,.34)"; ctx.fillRect(0, 0, W, H);
+      const pack = (maxC: number) => { const rows: string[] = []; for (const w of all) { const k = rows.length - 1; if (k >= 0 && (rows[k] + " " + w).length <= maxC) rows[k] += " " + w; else rows.push(w); } return rows; };
+      let rows = pack(9); if (rows.length > 6) rows = pack(12); rows = rows.slice(0, 7);
+      const SP = 0.42, units = (r: string) => { const sp = r.split(" ").length - 1; return r.length - sp + sp * SP; };
+      const n = Math.max(...rows.map(units)), gap = 8, size = Math.min(132, Math.floor((900 - (n - 1) * gap) / n)), rg = Math.round(size * 0.22);
+      const bh = rows.length * size + (rows.length - 1) * rg;
+      let y = flip ? 110 : Math.round((H - bh) / 2 - 30);
+      setFont(ctx, f.title, s.title.weight, size * 0.8);
+      const asc = ctx.measureText("H").actualBoundingBoxAscent || size * 0.52;
+      for (const r of rows) {
+        const ws = r.split(" "), rw = units(r) * size + (r.length - 1) * gap;
+        let x = (W - rw) / 2, wi = 0;
+        for (const ch of r) {
+          if (ch === " ") { x += size * SP + gap; wi++; continue; }
+          const num = /^\d+$/.test(ws[wi] ?? "");
+          ctx.save(); ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = 16; ctx.shadowOffsetY = 6; ctx.fillStyle = num ? p.accent : tone.bg; roundRect(ctx, x, y, size, size, size * 0.1); ctx.fill(); ctx.restore();
+          ctx.fillStyle = num ? onAcc : tone.ink; const cw = ctx.measureText(ch).width; ctx.fillText(ch, x + (size - cw) / 2, y + (size + asc) / 2);
+          x += size + gap;
+        }
+        y += size + rg;
+      }
+    }
+    if (hasCta) { vshade(H - 220, 220, 0.55); smallCta(ctx, a, f, 60, W - 120, H - 62, "#FFFFFF", p.accent, "center", p.onAccent); }
     return;
   }
 

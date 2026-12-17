@@ -110,6 +110,7 @@ function decorSpec(id: string, s: StudioSpec): StudioSpec {
 export type DecorGroup = "glass" | "type" | "collage";
 export function decorGroup(id: string, s: StudioSpec, photos: number): DecorGroup {
   if (photos > 1) return /glass/.test(id) ? "glass" : "collage";
+  if (/^tp-dx-(archline|tiles)-/.test(id)) return "glass";
   if (s.layout === "glass" || s.layout === "tobi" || /softglass|kraft|swatches|sandwich|blocktop/.test(id)) return "glass";
   return "type";
 }
@@ -117,3 +118,34 @@ export function decorGroup(id: string, s: StudioSpec, photos: number): DecorGrou
 export const DECOR_TOP_STYLES: Array<{ id: string; name: string; studio: StudioSpec; palettes: CanvasPalette[] }> = [...TOP_STYLES, ...LIKED_STYLES]
   .filter((x) => !SKIP.test(x.id) && !WEAK.test(x.id) && fits(x.studio))
   .map((x) => ({ id: x.id, name: x.name, studio: decorSpec(x.id, x.studio), palettes: x.palettes.map((p, k) => decorPalette(p, x.id, k)) }));
+
+/* ---------- приёмы, дорисованные под декор-топ (17.12.2026): арка-контур, косая лента, плитки-буквы, цифра со столбиком над сеткой ---------- */
+const palOf = (key: string, [bg, fg, accent, accent2]: Pal): CanvasPalette => ({
+  id: `i-${key}`, name: `decor ${key}`, bg, fg, accent, soft: mixHex(bg, fg, 0.08), accent2,
+  onAccent: ratio("#FFFFFF", accent) >= 4.5 ? "#FFFFFF" : ratio("#1B1B1B", accent) >= 4.5 ? "#1B1B1B" : lumOf(accent) > 0.4 ? "#1B1B1B" : "#FFFFFF",
+} as CanvasPalette);
+const pick = (list: Pal[], idx: number[], key: string) => idx.map((i, k) => palOf(`${key}-${k}`, list[i % list.length]));
+const ttl = (c: "upper" | "title", weight: number, max: number, min: number, leading = 1.04, tracking = 0): StudioSpec["title"] => ({ case: c, weight, max, min, leading, tracking });
+const dx = (id: string, name: string, studio: Partial<StudioSpec> & Pick<StudioSpec, "layout" | "fonts" | "title">, palettes: CanvasPalette[]) =>
+  ({ id: `tp-dx-${id}`, name, studio: { big: { mode: "full", numberHero: true, inlineNumber: true, accent: "number" }, cta: "text", plain: true, number: "above", ...studio } as StudioSpec, palettes });
+const T1 = (kind: NonNullable<StudioSpec["top"]>["kind"], flip = false) => ({ layout: "top1" as const, top: { kind, flip } });
+const DX_STYLES = [
+  dx("archline-serif-dark", "Декор: арка-контур, антиква, тёмная", { ...T1("archline"), fonts: { title: "Playfair Display", sans: "Montserrat" }, title: ttl("title", 600, 118, 58, 1.08) }, pick(DARK, [0, 1, 2], "al-sd")),
+  dx("archline-serif-light", "Декор: арка-контур, антиква, светлая", { ...T1("archline"), fonts: { title: "Cormorant Garamond", sans: "Montserrat" }, title: ttl("title", 700, 132, 62, 1.04) }, pick(LIGHT, [0, 1, 2], "al-sl")),
+  dx("archline-caps-dark", "Декор: арка-контур, капс, тёмная", { ...T1("archline"), fonts: { title: "Jost", sans: "Jost" }, title: ttl("upper", 600, 104, 52, 1.1, 2) }, pick(DARK, [3, 4, 6], "al-cd")),
+  dx("archline-didone-light", "Декор: арка-контур, дидона, светлая, сверху", { ...T1("archline", true), fonts: { title: "Bodoni Moda", sans: "Montserrat" }, title: ttl("upper", 700, 108, 54, 1.08, 1) }, pick(LIGHT, [3, 4, 5], "al-dl")),
+  dx("ribbon-gothic-color", "Декор: косая лента, узкий гротеск, цветная", { ...T1("ribbon"), fonts: { title: "League Gothic", sans: "Montserrat" }, title: ttl("upper", 400, 160, 80, 1, 2) }, pick(COLOR, [1, 0, 3], "rb-gc")),
+  dx("ribbon-anton-dark", "Декор: косая лента, плакатный, тёмная", { ...T1("ribbon"), fonts: { title: "Anton", sans: "Montserrat" }, title: ttl("upper", 400, 130, 70, 1, 1) }, pick(DARK, [0, 4, 2], "rb-ad")),
+  dx("ribbon-serif-color", "Декор: косая лента, антиква, цветная", { ...T1("ribbon"), fonts: { title: "Playfair Display", sans: "Montserrat" }, title: ttl("upper", 700, 112, 60, 1, 2) }, pick(COLOR, [4, 2, 5], "rb-sc")),
+  dx("ribbon-clean-dark", "Декор: косая лента, гротеск, тёмная", { ...T1("ribbon"), fonts: { title: "Montserrat", sans: "Montserrat" }, title: ttl("upper", 800, 104, 56, 1, 1) }, pick(DARK, [1, 3, 5], "rb-cd")),
+  dx("ribbon-oswald-top", "Декор: косая лента сверху, Oswald, цветная", { ...T1("ribbon", true), fonts: { title: "Oswald", sans: "Montserrat" }, title: ttl("upper", 600, 132, 70, 1, 1) }, pick(COLOR, [1, 5, 0], "rb-ot")),
+  dx("tiles-serif-light", "Декор: плитки-буквы, антиква, светлые", { ...T1("tiles"), fonts: { title: "DM Serif Display", sans: "Montserrat" }, title: ttl("upper", 400, 120, 60) }, pick(LIGHT, [0, 1, 3], "tl-sl")),
+  dx("tiles-poster-dark", "Декор: плитки-буквы, плакатный, тёмные", { ...T1("tiles"), fonts: { title: "Archivo Black", sans: "Montserrat" }, title: ttl("upper", 400, 120, 60) }, pick(DARK, [1, 5, 2], "tl-pd")),
+  dx("tiles-clean-light", "Декор: плитки-буквы, гротеск, светлые", { ...T1("tiles"), fonts: { title: "Jost", sans: "Jost" }, title: ttl("upper", 600, 120, 60) }, pick(LIGHT, [2, 4, 6], "tl-cl")),
+  dx("tiles-serif-top", "Декор: плитки-буквы сверху, антиква, белые", { ...T1("tiles", true), fonts: { title: "Playfair Display", sans: "Montserrat" }, title: ttl("upper", 700, 120, 60) }, pick(WHITE, [0, 1, 2], "tl-st")),
+  dx("numhead-serif-light", "Декор: цифра и столбик над сеткой, антиква, светлая", { layout: "quad4", quad: { kind: "numhead" }, gutter: 8, fonts: { title: "Playfair Display", sans: "Montserrat" }, title: ttl("upper", 700, 110, 50, 1.02, 1) }, pick(LIGHT, [0, 2, 4], "nh-sl")),
+  dx("numhead-gothic-dark", "Декор: цифра и столбик над сеткой, узкий гротеск, тёмная", { layout: "quad4", quad: { kind: "numhead" }, gutter: 6, fonts: { title: "League Gothic", sans: "Montserrat" }, title: ttl("upper", 400, 170, 70, 0.98, 1) }, pick(DARK, [0, 1, 4], "nh-gd")),
+  dx("numhead-clean-color", "Декор: цифра и столбик над сеткой, гротеск, цветная", { layout: "quad4", quad: { kind: "numhead" }, gutter: 8, fonts: { title: "Montserrat", sans: "Montserrat" }, title: ttl("upper", 800, 100, 46, 1.04) }, pick(COLOR, [0, 4, 2], "nh-cc")),
+  dx("numhead-didone-white", "Декор: цифра и столбик над сеткой, дидона, белая", { layout: "quad4", quad: { kind: "numhead" }, gutter: 10, fonts: { title: "Bodoni Moda", sans: "Montserrat" }, title: ttl("upper", 700, 104, 48, 1.04, 1) }, pick(WHITE, [0, 1, 2], "nh-dw")),
+];
+DECOR_TOP_STYLES.push(...DX_STYLES);
