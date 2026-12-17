@@ -5,6 +5,7 @@ import { artSiteWhere } from "@/lib/articles/access";
 import { mergeSiteSettings } from "@/lib/articles/types";
 import { recipeReadiness, recipeShape, userSlots } from "@/lib/articles/launch";
 import { sheetsConnection, siteDomains } from "@/lib/articles/sheets";
+import { diskRisk } from "@/lib/servers/risk";
 import { NewArticlesRunForm, type RunFormRecipe, type RunFormSite } from "@/components/articles/NewArticlesRunForm";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +22,10 @@ export default async function NewArticlesRunPage({ searchParams }: { searchParam
     sheetsConnection(),
   ]);
   const nicheName = (code: string | null) => niches.find((n) => n.code === code)?.name ?? code ?? null;
+  // Место на сервере сайта (раздел «Серверы»): статьи заливают на сайт фото.
+  const disk = new Map(await Promise.all(sites.map(async (s) => [s.id, (await diskRisk(s.access?.baseUrl).catch(() => null))?.text ?? ""] as const)));
   const siteRows: RunFormSite[] = sites.map((s) => ({
+    diskWarning: disk.get(s.id) || undefined,
     id: s.id, name: s.name, nicheCode: s.nicheCode, nicheName: nicheName(s.nicheCode), defaultRecipeId: s.defaultRecipeId, hasAccess: !!s.accessId,
     categoriesCount: Array.isArray(s.wpCategories) ? (s.wpCategories as unknown[]).length : 0, settings: mergeSiteSettings(s.settings), domain: siteDomains(s)[0] ?? "",
   }));

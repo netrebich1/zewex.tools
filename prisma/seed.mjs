@@ -369,6 +369,14 @@ if (analyticsSection) {
     create: { sectionId: analyticsSection.id, slug: "analytics", name: "Трафик сайтов", description: "Все аккаунты Google Analytics в одном кабинете: визиты, страницы, источники, рост и падение, сравнение периодов, группы сайтов", url: "/analytics", status: "ACTIVE", order: 1 },
   });
 }
+// Серверы хостинга: место на дисках, сайты по серверам, журнал работ. Страница /servers, доступ — по командам серверов.
+if (analyticsSection) {
+  await prisma.project.upsert({
+    where: { slug: "servers" },
+    update: {},
+    create: { sectionId: analyticsSection.id, slug: "servers", name: "Серверы", description: "Серверы хостинга по командам: место на диске, какие сайты где лежат и сколько занимают, что уже оптимизировано и что осталось", url: "/servers", status: "ACTIVE", order: 2 },
+  });
+}
 // ───────────────────────────── Подбор ключей Pinterest ─────────────────────────────
 // Выдачу снимает расширение Zewex Collector, частотность — Ads Manager; слоты ключей ИИ не нужны.
 if (pinterest) {

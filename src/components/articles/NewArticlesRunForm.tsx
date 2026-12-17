@@ -12,7 +12,7 @@ import { KeywordsInput } from "./KeywordsInput";
 import { RunParamsFields } from "./RunParamsFields";
 import { SheetImport } from "./SheetImport";
 
-export type RunFormSite = { id: string; name: string; nicheCode: string | null; nicheName: string | null; defaultRecipeId: string | null; hasAccess: boolean; categoriesCount: number; settings: ArtSiteSettings; /** Домен сайта = название вкладки Google Таблицы */ domain: string };
+export type RunFormSite = { id: string; name: string; nicheCode: string | null; nicheName: string | null; defaultRecipeId: string | null; hasAccess: boolean; categoriesCount: number; settings: ArtSiteSettings; /** Домен сайта = название вкладки Google Таблицы */ domain: string; /** Мало места на сервере сайта (раздел «Серверы») */ diskWarning?: string };
 export type RunFormRecipe = { id: string; name: string; description: string | null; nicheCode: string; nicheName: string; format: ArtFormat; isDefault: boolean; readiness: RecipeReadiness };
 
 export const FORMAT_LABELS: Record<ArtFormat, string> = { REAL_PHOTO: "Реальные фото", GENERATED_PHOTO: "ИИ-картинки" };
@@ -45,6 +45,7 @@ export function NewArticlesRunForm({ sites, recipes, presetSiteId, sheets }: { s
   }, [siteId]);
 
   const warnings: string[] = [];
+  if (site?.diskWarning) warnings.push(site.diskWarning);
   if (site && !site.hasAccess) warnings.push("У сайта нет доступа WordPress: публикация не пройдёт. Привяжите доступ в разделе «Сайты».");
   if (site && !site.nicheCode) warnings.push("У сайта не задана ниша: показаны все сценарии. Задайте нишу в настройках сайта, чтобы видеть только подходящие.");
   if (site && site.settings.publishMode !== "moderate_first" && !site.categoriesCount) warnings.push("Категории WordPress не синхронизированы: при публикации категория будет выбрана по умолчанию WordPress. Нажмите «Синхронизировать категории» в настройках сайта.");

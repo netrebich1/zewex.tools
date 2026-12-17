@@ -9,6 +9,7 @@ import { nextStageAfter } from "./stages";
 import { autoModerate, pendingModeration } from "./moderation";
 import { canAccessPinSite, canAccessRun } from "@/lib/sites/access";
 import { runEstimate } from "./estimate";
+import { diskRisk } from "@/lib/servers/risk";
 import { getAiStyle, MEN_AI_CATEGORY } from "../prompts/aiStyles";
 
 /** Командные сущности (заметки к стилям, каталог): только свои команды, админ — все. Доступ к сайтам — lib/sites/access. */
@@ -105,6 +106,12 @@ export async function createRun(me: CurrentUser, input: CreateRunInput): Promise
   // Резерв под прогон: оценка по ключам команды сайта с учётом идущих прогонов. Сбой оценки запуск не останавливает.
   const estimate = await runEstimate(me, { pages: input.urls.length, mix: recipe.mix, teamId: site.teamId }).catch(() => null);
   if (estimate) warnings.push(...estimate.risks);
+  // Место на сервере сайта (раздел «Серверы»): предупреждение, запуск не останавливает.
+  if (site.wpConnectionId) {
+    const access = await prisma.siteAccess.findUnique({ where: { id: site.wpConnectionId }, select: { baseUrl: true } }).catch(() => null);
+    const disk = await diskRisk(access?.baseUrl).catch(() => null);
+    if (disk) warnings.unshift(disk.text);
+  }
   const seed = hash32(`${site.id}|${Date.now()}`);
   const settings: RunSettings = { ...recipe, siteName: site.name, siteSlug: site.slug, seed, launchedAt: new Date().toISOString(), ...(estimate ? { estimate: estimate.reservation } : {}) };
   const run = await prisma.$transaction(async (tx) => {

@@ -119,6 +119,7 @@ model Team {
   pinRuns     PinRun[]
   siteShares  SiteAccessTeam[]
   apiKeys     ApiKey[]
+  servers     Server[]
 }
 
 model TeamMember {
@@ -4815,4 +4816,85 @@ model PrjPostDate {
   published String @db.VarChar(10)
 
   @@index([site])
+}
+
+/// Серверы хостинга (раздел «Серверы»): место на диске, сайты на сервере, предупреждения перед запуском работ.
+/// Портал ходит на сервер своим ключом, которому разрешена одна команда — скрипт замеров (только чтение).
+model Server {
+  id          String         @id @default(cuid())
+  teamId      String
+  name        String
+  host        String         @unique
+  port        Int            @default(22)
+  /// Хостер и цена в месяц (вписывает команда; для расчёта расходов на хостинг)
+  provider    String?
+  costMonth   Float?
+  note        String?        @db.Text
+  /// Отпечаток сервера с первого подключения: подмена адреса не пройдёт
+  hostKey     String?        @db.Text
+  connectedAt DateTime?
+  checkedAt   DateTime?
+  /// Полный замер (размеры сайтов); null — сделать при ближайшем проходе воркера
+  fullAt      DateTime?
+  lastError   String?        @db.Text
+  diskTotalGb Float?
+  diskFreeGb  Float?
+  ramGb       Float?
+  cores       Int?
+  load1       Float?
+  /// [{ domain, gb, new3dGb }] — сайты WordPress на сервере
+  sites       Json?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  team        Team           @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  samples     ServerSample[]
+  outages     ServerOutage[]
+  logs        ServerLog[]
+
+  @@index([teamId])
+}
+
+/// Занятое место по дням — для темпа роста и прогноза «на сколько дней хватит».
+model ServerSample {
+  id       Int    @id @default(autoincrement())
+  serverId String
+  day      String @db.VarChar(10)
+  usedGb   Float
+  server   Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@unique([serverId, day])
+}
+
+/// Ключ портала для серверов (одна строка, id = 1). Закрытая часть зашифрована APP_ENCRYPTION_KEY.
+model ServerSshKey {
+  id            Int      @id @default(1)
+  publicKey     String   @db.Text
+  privateKeyEnc String   @db.Text
+  createdAt     DateTime @default(now())
+}
+
+/// Журнал недоступности сервера: когда замер перестал проходить и когда снова прошёл (endedAt = null — не отвечает сейчас).
+model ServerOutage {
+  id        Int       @id @default(autoincrement())
+  serverId  String
+  startedAt DateTime  @default(now())
+  endedAt   DateTime?
+  error     String?   @db.Text
+  server    Server    @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@index([serverId, startedAt])
+}
+
+/// Журнал работ по серверу: что сделано (kind = done, сколько ГБ освобождено) и что ещё не сделано (kind = todo).
+model ServerLog {
+  id        Int      @id @default(autoincrement())
+  serverId  String
+  kind      String   @default("done") @db.VarChar(8)
+  day       String   @db.VarChar(10)
+  text      String   @db.Text
+  freedGb   Float?
+  createdAt DateTime @default(now())
+  server    Server   @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@index([serverId, kind, day])
 }

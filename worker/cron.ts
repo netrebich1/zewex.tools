@@ -33,10 +33,13 @@ import { urlTabTick } from "@/lib/projects/urltab";
 import { topPinsTabTick } from "@/lib/projects/toppins";
 import { teamUrlSheetTick } from "@/lib/projects/urlsheet";
 import { recurringTick } from "@/lib/finance/recurring";
+import { serversTick } from "@/lib/servers/collect";
 
 /** Периодические задачи воркера: сторож зависших задач, уборка (позже). */
 export function startCron(): () => void {
   const timers: NodeJS.Timeout[] = [];
+  // Серверы хостинга (раздел «Серверы»): место на диске раз в 10 мин, размеры сайтов раз в 6 ч; проход каждые 2 мин.
+  timers.push(setInterval(() => serversTick().catch((e) => log.warn("serversTick failed", e)), 2 * 60_000));
   timers.push(setInterval(() => requeueStale().catch((e) => log.warn("requeueStale failed", e)), 5 * 60_000));
   timers.push(setInterval(() => domainsRequeueStale().catch((e) => log.warn("domains requeueStale failed", e)), 5 * 60_000));
   // Уборка прогонов старше 90 дней после последнего пина: раз в сутки и через минуту после старта.

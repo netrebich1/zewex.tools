@@ -6,7 +6,7 @@ export const TOOL_SHORT: Record<string, string> = { pins: "Пины", articles: 
 /** Иконка инструмента: по одной на инструмент, чтобы пункт узнавался без чтения. */
 export const TOOL_ICON: Record<string, IconName> = {
   projects: "folder", articles: "doc", copy: "copy", blog: "book", pins: "pin", uploader: "upload", "pin-analytics": "chart", keywords: "search",
-  domains: "globe", deepl: "lang", news: "news", social: "share", competitors: "target", finance: "wallet", tasks: "checklist", analytics: "trend", stylist: "hanger",
+  domains: "globe", deepl: "lang", news: "news", social: "share", competitors: "target", finance: "wallet", tasks: "checklist", analytics: "trend", stylist: "hanger", servers: "server",
 };
 
 /** Раздел Pinterest идёт по ходу работы: сайт, статьи, пины, заливка. */

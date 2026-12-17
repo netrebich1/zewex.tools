@@ -7,6 +7,7 @@ import { Icon, type IconName } from "./Icons";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { HeaderBalances } from "./HeaderBalances";
 import { HeaderServer } from "./HeaderServer";
+import { HeaderServers } from "./HeaderServers";
 import { ImpersonationBar, TeamMenuItems, TeamSwitch, ViewAsPicker, ViewModeMenuItem, ViewModeSwitch } from "./ViewAs";
 import { stopImpersonation } from "@/actions/viewAs";
 import { TOOL_ICON, TOOL_SHORT, byWorkOrder } from "@/lib/toolNames";
@@ -18,6 +19,7 @@ type NavItem = { href: string; label: string; icon: IconName; show?: (u: Actor) 
 const MENU: NavItem[] = [
   { href: "/keys", label: "Ключи ИИ", icon: "key", show: canViewKeys },
   { href: "/sites", label: "Сайты", icon: "layers" },
+  { href: "/servers", label: "Серверы", icon: "server" },
   { href: "/providers", label: "Провайдеры и модели", icon: "cloud", show: canViewProviders },
   { href: "/teams", label: "Команды", icon: "users", show: canViewTeams },
   { href: "/users", label: "Пользователи", icon: "user", show: canViewUsers },
@@ -114,6 +116,7 @@ export function Shell({ user, nav, children }: { user: ShellUser; nav: NavSectio
           <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
             {user.impersonator && <span className="view-chip hidden lg:inline-flex">Кабинет сотрудника</span>}
             <HeaderServer />
+            <HeaderServers key={`srv-${user.id}-${user.role}`} />
             {showsBalances(user) && <HeaderBalances key={user.activeTeamId ?? "all"} mine={!canSeeBalances(user)} teamName={user.teams.find((t) => t.id === user.activeTeamId)?.name ?? null} />}
             {user.superAdmin && <ViewModeSwitch memberView={user.memberView} />}
             {teamSwitch && <TeamSwitch teams={user.teams} activeTeamId={user.activeTeamId} />}
