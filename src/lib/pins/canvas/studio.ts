@@ -1692,6 +1692,9 @@ const CAPTION_SETS_MEN: Record<string, string[][]> = {
   hair: [["Clean Cut", "Low Upkeep", "Easy To Style", "Trending Now"], ["Sharp Fade", "Modern Cuts", "Barber Approved", "Fresh Look"], ["Classic", "Textured", "Short", "Bold"], ["Must-Try Cuts", "Everyday Sharp", "Barbershop Ready", "Low Effort"], ["Face Shape Fit", "Quick Styling", "Any Occasion", "Fresh Ideas"]],
   auto: [["Fresh Ideas", "Trending Now", "Easy To Try", "Save For Later"], ["Clean & Simple", "Must-Try Picks", "Everyday Style", "Top Picks"], ["Modern", "Timeless", "Bold", "Classic"], ["Top Picks", "Easy Wins", "New Favorites", "Worth Saving"], ["Simple", "Sharp", "Rugged", "Fresh"]],
 };
+/** Тату: подписи про рисунок и линию, без названий мест на теле (подпись не должна описывать конкретное фото). */
+const CAPTION_SETS_TATTOO: string[][] = [["Fine Line", "Bold Ink", "Timeless Designs", "Trending Now"], ["Small & Simple", "Meaningful", "Clean Lines", "Tattoo Inspo"], ["Minimal", "Bold", "Detailed", "Classic"], ["Must-See Designs", "Artist Approved", "Ink Ideas", "Save For Later"], ["First Tattoo Ideas", "Easy To Love", "Any Placement", "Fresh Ink"]];
+const CAPTION_LINES_TATTOO = ["Bold ink. Clean lines.", "Meaningful. Timeless.", "Ink ideas to save.", "Designs worth the ink", "Your next tattoo"];
 const CAPTION_LINES_MEN = ["Bold looks. Modern edge.", "Clean. Sharp. Timeless.", "Fresh ideas to save.", "Sharp & effortless", "Your next go-to look"];
 const CAPTION_LABELS = ["The {Y} Edit", "Fresh For {Y}", "{Y} Favorites", "The {Y} List", "Trending In {Y}"];
 const CAPTION_LINES = ["Bold looks. Modern mood.", "Simple. Chic. Timeless.", "Fresh ideas to save.", "Effortless & chic", "Your next favorite"];
@@ -1699,9 +1702,10 @@ export function studioCaptions(accent: string | undefined, seed: number, languag
   if (!/^en/i.test(language)) return undefined;
   const key = accent === "nails" ? "nails" : accent === "hair" ? "hair" : accent === "outfit" ? "outfit" : "auto";
   const men = audience === "men";
-  const sets = men ? CAPTION_SETS_MEN[key] ?? CAPTION_SETS_MEN.auto : CAPTION_SETS[key], k = (seed >>> 2) % sets.length, rot = (seed >>> 5) % 4;
+  const tattoo = audience === "tattoo";
+  const sets = tattoo ? CAPTION_SETS_TATTOO : men ? CAPTION_SETS_MEN[key] ?? CAPTION_SETS_MEN.auto : CAPTION_SETS[key], k = (seed >>> 2) % sets.length, rot = (seed >>> 5) % 4;
   const tags = sets[k].map((_, i, arr) => arr[(i + rot) % arr.length]);
-  return { tags, label: year ? CAPTION_LABELS[(seed >>> 4) % CAPTION_LABELS.length].replace("{Y}", year) : undefined, line: (men ? CAPTION_LINES_MEN : CAPTION_LINES)[(seed >>> 6) % CAPTION_LINES.length] };
+  return { tags, label: year ? CAPTION_LABELS[(seed >>> 4) % CAPTION_LABELS.length].replace("{Y}", year) : undefined, line: (tattoo ? CAPTION_LINES_TATTOO : men ? CAPTION_LINES_MEN : CAPTION_LINES)[(seed >>> 6) % CAPTION_LINES.length] };
 }
 
 /** Фото (или вырезка) в двух цветах: тени — dark, света — light; прозрачность сохраняется. */

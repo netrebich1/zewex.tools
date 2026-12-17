@@ -15,6 +15,7 @@ import type { StyleCount, StyleSpec } from "./styleSpec";
 import { LIKED_STYLES } from "./studioLiked";
 import { TOP_STYLES } from "./studioTop";
 import { MEN_TOP_STYLES } from "./studioTopMen";
+import { TATTOO_TOP_STYLES } from "./studioTopTattoo";
 
 export const AUDIENCE_TAG_PREFIX = "aud:";
 /** Метка пачки «Новый Canvas» — по ней стили пачки отличаются от старых общих. */
@@ -454,6 +455,8 @@ export const STUDIO_STYLES: Array<{ id: string; category: string; spec: StyleSpe
   // Мужская база по женским пачкам tp-* и lk-* (16.12.2026): свои шрифты, цвета и подписи — см. studioTopMen.ts.
   ...MEN_TOP_STYLES.map((x) => style("men", `zxm:${x.id}`, x.name, x.studio, x.palettes)),
   ...generate("men", "zxm", 24, [...Object.values(MP2), ...Object.values(MP)]),
+  // Тату-база (16.12.2026): раскладки с крупным фото из tp-* и lk-*, свои палитры и шрифты — см. studioTopTattoo.ts.
+  ...TATTOO_TOP_STYLES.map((x) => style("tattoo", `zxt:${x.id}`, x.name, x.studio, x.palettes)),
   ...generate("tattoo", "zxt", 20, [...Object.values(TP2), ...Object.values(TP)]),
   ...generate("wedding", "zxd", 24, [...Object.values(DP2), ...Object.values(DP)]),
   ...generate("interior", "zxi", 36, Object.values(IP)),
