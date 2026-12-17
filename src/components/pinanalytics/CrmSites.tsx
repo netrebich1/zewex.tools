@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
-import type { Cmp, CrmCluster, CrmSignal, CrmSite, CrmTeam, UpDay } from "@/lib/projects/crm";
+import type { CrmDash, Cmp, CrmCluster, CrmSignal, CrmSite, CrmTeam, UpDay } from "@/lib/projects/crm";
 import { SiteDash } from "./SiteDash";
 import { TEAM_NAME, dm, nf, pctOf, pctText, pctTone, usd, wd } from "./crmFormat";
 
@@ -62,7 +62,20 @@ export function TodayCharts({ visits, clicks, revenue, vEnd, cEnd, rEnd }: { vis
   );
 }
 
-export function Chart({ title, end, series, fmt }: { title: string; end: string; series: { name: string; color: string; data: number[] }[]; fmt: (n: number) => string }) {
+/** Доля кликов на сайт (клики на сайт ÷ показы аккаунта) за 30 дней до последнего дня, за который Pinterest отдал оба числа. */
+function RateChart({ d }: { d?: CrmDash }) {
+  const oc = d?.m.oc, im = d?.m.im;
+  if (!d || !oc || !im) return null;
+  let last = d.n - 1; while (last >= 0 && (oc[last] == null || im[last] == null)) last--;
+  if (last < 29) return null;
+  const idx = Array.from({ length: 30 }, (_, k) => last - 29 + k);
+  const data = idx.map((i) => ((im[i] ?? 0) > 0 ? Math.round(((oc[i] ?? 0) / (im[i] as number)) * 100000) / 1000 : 0));
+  const so = idx.reduce((a, i) => a + (oc[i] ?? 0), 0), si = idx.reduce((a, i) => a + (im[i] ?? 0), 0);
+  const pc = (n: number) => `${n.toFixed(n < 1 ? 2 : 1).replace(".", ",")}%`;
+  return <Chart title="Доля кликов на сайт (клики ÷ показы)" end={addD(d.end, last - (d.n - 1))} fmt={pc} total={`за 30 дней ${si > 0 ? pc((so / si) * 100) : "—"} · макс. за день ${pc(Math.max(...data))}`} series={[{ name: "Доля кликов", color: "#c8232c", data }]} />;
+}
+
+export function Chart({ title, end, series, fmt, total }: { title: string; end: string; series: { name: string; color: string; data: number[] }[]; fmt: (n: number) => string; total?: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const live = series.filter((x) => x.data.length > 1);
   if (!live.length || !end) return <div className="text-[13px] text-muted">{title}: нет данных</div>;
@@ -87,7 +100,9 @@ export function Chart({ title, end, series, fmt }: { title: string; end: string;
       </svg>
       <div className="mt-0.5 flex flex-wrap justify-between gap-x-3 text-[12.5px] text-muted tabular-nums">
         <span>{dm(addD(end, -(n - 1)))}</span>
+        {total != null ? <span>{total}</span> : (
         <span>{live.map((sr, k) => <span key={sr.name}>{k > 0 ? " · " : ""}{live.length > 1 ? `${sr.name} ` : "за 30 дней "}<b className="text-ink-2">{fmt(sr.data.reduce((a, b) => a + b, 0))}</b></span>)}{live.length === 1 ? ` · макс. за день ${fmt(Math.max(...live[0].data))}` : ""}</span>
+        )}
         <span>{dm(end)}</span>
       </div>
     </div>
@@ -346,6 +361,12 @@ export function CrmSites({ sites, teams, signals, clusters, today, initialQ, ini
                       <SiteClusters site={s} clusters={clusters} today={today} />
                     </div>
                     <div className="space-y-4">
+                      <Chart title="Визиты людей (Метрика)" end={s.vEnd ?? s.mDay} fmt={nf} series={[{ name: "Метрика", color: "var(--color-info)", data: s.sVisits }]} />
+                      <Chart title="Клики на сайт (Pinterest)" end={s.pDay} fmt={nf} series={[{ name: "Pinterest", color: "#c8232c", data: s.sClicks ?? [] }]} />
+                      <Chart title="Доход по сетям" end={s.rEnd ?? s.rDay} fmt={usd} series={Object.keys(s.sRevBy ?? {}).length > 1
+                        ? [{ name: "Всего", color: "var(--color-ink)", data: s.sRevenue }, ...Object.entries(s.sRevBy).map(([src, data]) => ({ name: NET[src]?.[0] ?? src, color: NET[src]?.[1] ?? "var(--color-muted)", data }))]
+                        : [{ name: NET[Object.keys(s.sRevBy ?? {})[0]]?.[0] ?? "Доход", color: "var(--color-ok)", data: s.sRevenue }]} />
+                      <RateChart d={s.dash} />
                       {Object.keys(s.sRevBy ?? {}).length > 0 && (
                         <div className="text-[13px] text-ink-2">Доход за 30 дней по сетям: {Object.entries(s.sRevBy).map(([src, data], k) => <span key={src}>{k > 0 ? " · " : ""}{NET[src]?.[0] ?? src} <b>{usd(data.reduce((a, b) => a + b, 0))}</b></span>)}</div>
                       )}
@@ -353,13 +374,7 @@ export function CrmSites({ sites, teams, signals, clusters, today, initialQ, ini
                       <a href={`https://${s.site}`} target="_blank" rel="noreferrer" className="inline-block text-[13.5px] text-brand hover:underline" onClick={(e) => e.stopPropagation()}>Открыть сайт ↗</a>
                     </div>
                     <div className="space-y-4 lg:col-span-2">
-                      {s.dash ? <SiteDash d={s.dash} /> : (<>
-                      <Chart title="Визиты людей (Метрика)" end={s.vEnd ?? s.mDay} fmt={nf} series={[{ name: "Метрика", color: "var(--color-info)", data: s.sVisits }]} />
-                      <Chart title="Клики на сайт (Pinterest)" end={s.pDay} fmt={nf} series={[{ name: "Pinterest", color: "#c8232c", data: s.sClicks ?? [] }]} />
-                      <Chart title="Доход по сетям" end={s.rEnd ?? s.rDay} fmt={usd} series={Object.keys(s.sRevBy ?? {}).length > 1
-                        ? [{ name: "Всего", color: "var(--color-ink)", data: s.sRevenue }, ...Object.entries(s.sRevBy).map(([src, data]) => ({ name: NET[src]?.[0] ?? src, color: NET[src]?.[1] ?? "var(--color-muted)", data }))]
-                        : [{ name: NET[Object.keys(s.sRevBy ?? {})[0]]?.[0] ?? "Доход", color: "var(--color-ok)", data: s.sRevenue }]} />
-                      </>)}
+                      {s.dash ? <SiteDash d={s.dash} /> : null}
                     </div>
                   </div>
                 </td></tr>

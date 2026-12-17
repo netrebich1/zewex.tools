@@ -37,10 +37,10 @@ export function SiteDash({ d }: { d: CrmDash }) {
     };
     const out: Row[] = [];
     if (has("v")) out.push({ key: "v", title: "Визиты людей", hint: "Яндекс Метрика, без роботов", fmt: nf, total: sums(["v"]), lines: [{ name: "Все визиты", color: C.blue, data: get("v") }, ...(has("pv") ? [{ name: "из них с Pinterest", color: C.sky, data: get("pv") }] : [])] });
-    if (has("im")) out.push({ key: "im", title: "Показы пинов", hint: "Pinterest: сколько раз пины показали", fmt: nf, total: sums(["im"]), lines: [{ name: "Показы", color: C.red, data: get("im") }] });
+    if (has("im")) out.push({ key: "im", title: "Показы аккаунта Pinterest", hint: "все показы всех пинов аккаунта, как в «Аналитике» Pinterest", fmt: nf, total: sums(["im"]), lines: [{ name: "Показы", color: C.red, data: get("im") }] });
     if (has("oc")) out.push({ key: "oc", title: "Клики на сайт", hint: "Pinterest: переходы с пина на сайт", fmt: nf, total: sums(["oc"]), lines: [{ name: "Клики на сайт", color: C.red, data: get("oc") }] });
     if (has("pc")) out.push({ key: "pc", title: "Клики по пину", hint: "Pinterest: пин открыли (ещё не переход на сайт)", fmt: nf, total: sums(["pc"]), lines: [{ name: "Клики по пину", color: C.rose, data: get("pc") }] });
-    if (has("oc") && has("im")) out.push({ key: "ctr", title: "Доля кликов на сайт", hint: "клики на сайт ÷ показы", fmt: pc, total: share("oc", "im", 100), lines: [{ name: "Клики на сайт / показы", color: C.red, data: ratio(get("oc"), get("im"), 100) }] });
+    if (has("oc") && has("im")) out.push({ key: "ctr", title: "Доля кликов на сайт", hint: "клики на сайт ÷ показы аккаунта", fmt: pc, total: share("oc", "im", 100), lines: [{ name: "Клики на сайт / показы", color: C.red, data: ratio(get("oc"), get("im"), 100) }] });
     if (has("sv")) out.push({ key: "sv", title: "Сохранения", hint: "Pinterest: пин сохранили на доску", fmt: nf, total: sums(["sv"]), lines: [{ name: "Сохранения", color: C.violet, data: get("sv") }] });
     if (has("sv") && has("im")) out.push({ key: "svr", title: "Доля сохранений", hint: "сохранения ÷ показы", fmt: pc, total: share("sv", "im", 100), lines: [{ name: "Сохранения / показы", color: C.violet, data: ratio(get("sv"), get("im"), 100) }] });
     if (has("en")) out.push({ key: "en", title: "Вовлечения", hint: "Pinterest: клики, сохранения и другие действия с пином", fmt: nf, total: sums(["en"]), lines: [{ name: "Вовлечения", color: C.amber, data: get("en") }] });
@@ -117,7 +117,7 @@ export function SiteDash({ d }: { d: CrmDash }) {
           );
         })}
       </div>
-      <div className="border-t border-line px-3 py-1.5 text-[12px] text-muted">У каждой строки своя шкала (от нуля до своего максимума), ось дней общая. Pinterest отдаёт статистику с задержкой 2–3 дня — в конце его линии обрываются. «7 дн.» — последние 7 дней против предыдущих 7.</div>
+      <div className="border-t border-line px-3 py-1.5 text-[12px] text-muted">У каждой строки своя шкала (от нуля до своего максимума), ось дней общая. Цифры Pinterest — по всему аккаунту (все его пины, старые и новые), как на странице «Аналитика» в Pinterest. Pinterest отдаёт статистику с задержкой 2–3 дня — в конце его линии обрываются. «7 дн.» — последние 7 дней против предыдущих 7.</div>
     </div>
   );
 }
