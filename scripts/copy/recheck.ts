@@ -1,5 +1,5 @@
 // Повторная проверка кадров опубликованных мешап-статей (src/lib/copy/recheck.ts): плохие кадры убираются, запись WP обновляется.
-//   npx tsx scripts/copy/recheck.ts --ids <id,id> [--dry]
+//   npx tsx scripts/copy/recheck.ts --ids <id,id> | --ids-file <файл> [--dry]
 //   npx tsx scripts/copy/recheck.ts --batch "Zewex 14.12" [--limit 200] [--parallel 3] [--dry]
 // Порядок: сначала статьи с наибольшей долей кадров из «похожих тем». Проверенные (cursor.copy.recheck) пропускаются.
 import { prisma } from "@/lib/db";
@@ -10,7 +10,9 @@ async function main() {
   const dry = args.includes("--dry");
   const parallel = Math.max(1, Number(get("--parallel") ?? 2));
   const limit = Number(get("--limit") ?? 0);
-  let ids = (get("--ids") ?? "").split(",").filter(Boolean);
+  // --ids-file: длинный список (тысячи статей не помещаются в командную строку), id через запятую или с новой строки.
+  const idsFile = get("--ids-file");
+  let ids = (idsFile ? (await import("node:fs")).readFileSync(idsFile, "utf8") : get("--ids") ?? "").split(/[\s,]+/).filter(Boolean);
   if (args.includes("--refill")) {
     // Добор: статьи с отметкой needRefill (или явный список --ids) набирают кадры заново; по одной, чтобы не спорить за одни и те же кадры.
     if (!ids.length) ids = (await prisma.$queryRaw<Array<{ id: string }>>`SELECT a.id FROM Article a WHERE a.status = 'COMPLETED' AND JSON_UNQUOTE(JSON_EXTRACT(a.cursor, '$.copy.recheck.state')) = 'needRefill'`).map((r) => r.id);

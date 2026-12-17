@@ -31,6 +31,7 @@ export async function recheckCopyArticle(articleId: string, opts: { dry?: boolea
   const photos = await prisma.artPhoto.findMany({ where: { articleId, excluded: false }, orderBy: { position: "asc" } });
   const ctx = { userId: a.createdById, teamId: a.teamId, siteId: a.siteId };
   const why: Record<string, number> = {};
+  let aiErrors = 0;
   const verdicts = await Promise.all(photos.map(async (p) => {
     try {
       const url = p.wpUrl ?? p.publicUrl;
@@ -39,9 +40,13 @@ export async function recheckCopyArticle(articleId: string, opts: { dry?: boolea
       if (!res.ok) return null;
       const v = await copyVisionVerdict(ctx, Buffer.from(await res.arrayBuffer()), ca.core, ca.niche);
       // Сбой запроса к ИИ — кадр остаётся: убираем только то, что модель увидела и забраковала.
-      return v === "error" ? null : v;
+      if (v === "error") { aiErrors++; return null; }
+      return v;
     } catch { return null; }
   }));
+  // 17.12: ключ команды без денег — все запросы падали, и статья помечалась «чистой» без проверки. Если ИИ не ответил
+  // хотя бы на пятую часть кадров, статья не помечается и будет проверена при следующем запуске.
+  if (photos.length && aiErrors > photos.length / 5) return { ...skip(`проверка ИИ не ответила на ${aiErrors} из ${photos.length} кадров (ключ, баланс?)`), checked: photos.length };
   const bad = photos.filter((_, i) => verdicts[i]);
   for (const v of verdicts) if (v) why[v] = (why[v] ?? 0) + 1;
   const left = photos.length - bad.length;
