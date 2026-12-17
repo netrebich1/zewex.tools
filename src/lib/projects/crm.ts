@@ -53,7 +53,16 @@ export type CrmSite = {
   sVisits: number[]; sRevenue: number[];
   /** Для графиков карточки: клики Pinterest за 30 дней до pDay сайта; доход по сетям (ezoic / adsense / mediavine) за 30 дней до дня дохода команды; vEnd / rEnd — последние дни рядов визитов и дохода. */
   sClicks: number[]; sRevBy: Record<string, number[]>; vEnd: string; rEnd: string;
+  /** Все показатели по дням на одной оси — для панели в карточке сайта. */
+  dash?: CrmDash;
 };
+/**
+ * Ряды по дням на общей оси: n дней, последний — end (самый свежий день любого источника у сайта). null — за этот день данных нет.
+ * Ключи: v визиты, pv визиты с Pinterest (Метрика); im показы, oc клики на сайт, pc клики по пину, sv сохранения, en вовлечения (Pinterest);
+ * rev доход всего, rev_<сеть> доход сети.
+ */
+export type CrmDash = { end: string; n: number; m: Record<string, (number | null)[]> };
+const DASH_DAYS = 60;
 export type CrmSignal = { sev: "bad" | "warn" | "good"; group: "traffic" | "revenue" | "upload" | "pins" | "data"; type: string; site: string; team: string; text: string; score: number };
 export type CrmTeam = { slug: string; name: string; sites: number; mDay: string; rDay: string; pDay: string; hasMetrika: boolean; hasRevenue: boolean };
 /** Общий трафик кластера статей на сайте (Метрика, страницы входа): все статьи кластера старше 3 дней, без порога по визитам. */
@@ -84,20 +93,20 @@ async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; 
   const first = new Map((await prisma.prjStatDay.groupBy({ by: ["site"], where: { teamId: team.id, OR: [{ visits: { gt: 0 } }, { impressions: { gt: 0 } }] }, _min: { day: true } })).map((r) => [r.site, r._min.day ?? ""]));
   const [grid, stat, rev, pinSites, access] = await Promise.all([
     collectGrid(slug, today, weeks),
-    prisma.prjStatDay.findMany({ where: { teamId: team.id, day: { gte: from } }, select: { source: true, site: true, day: true, estimate: true, visits: true, pinVisits: true, outboundClicks: true, impressions: true } }),
+    prisma.prjStatDay.findMany({ where: { teamId: team.id, day: { gte: from } }, select: { source: true, site: true, day: true, estimate: true, visits: true, pinVisits: true, outboundClicks: true, impressions: true, pinClicks: true, saves: true, engagements: true } }),
     prisma.prjRevStat.findMany({ where: { teamId: team.id, day: { gte: from } }, select: { source: true, site: true, day: true, revenue: true, visits: true, pageviews: true } }),
     prisma.pinSite.findMany({ where: { teamId: team.id }, select: { id: true, name: true, wpConnectionId: true } }),
     prisma.siteAccess.findMany({ where: { teamId: team.id }, select: { id: true, baseUrl: true, name: true } }),
   ]);
   // Ряды по сайтам.
-  type S = { v: Series; pv: Series; c: Series; im: Series; r: Series; ez: Series; ad: Series; rs: Map<string, Series>; mDay: string; pDay: string; rDay: string };
+  type S = { pcl: Series; sv: Series; en: Series; v: Series; pv: Series; c: Series; im: Series; r: Series; ez: Series; ad: Series; rs: Map<string, Series>; mDay: string; pDay: string; rDay: string };
   const by = new Map<string, S>();
-  const get = (site: string) => by.get(site) ?? by.set(site, { v: new Map(), pv: new Map(), c: new Map(), im: new Map(), r: new Map(), ez: new Map(), ad: new Map(), rs: new Map(), mDay: "", pDay: "", rDay: "" }).get(site)!;
+  const get = (site: string) => by.get(site) ?? by.set(site, { pcl: new Map(), sv: new Map(), en: new Map(), v: new Map(), pv: new Map(), c: new Map(), im: new Map(), r: new Map(), ez: new Map(), ad: new Map(), rs: new Map(), mDay: "", pDay: "", rDay: "" }).get(site)!;
   const add = (s: Series, day: string, n: number) => s.set(day, (s.get(day) ?? 0) + n);
   for (const r of stat) {
     const s = get(dom(r.site));
     if (r.source === "metrika") { if (r.visits != null) s.v.set(r.day, r.visits); if (r.pinVisits != null) s.pv.set(r.day, r.pinVisits); if (r.day > s.mDay) s.mDay = r.day; }
-    else if (!r.estimate) { if (r.outboundClicks != null) s.c.set(r.day, r.outboundClicks); if (r.impressions != null) s.im.set(r.day, r.impressions); if (r.day > s.pDay) s.pDay = r.day; }
+    else if (!r.estimate) { if (r.outboundClicks != null) s.c.set(r.day, r.outboundClicks); if (r.impressions != null) s.im.set(r.day, r.impressions); if (r.pinClicks != null) s.pcl.set(r.day, r.pinClicks); if (r.saves != null) s.sv.set(r.day, r.saves); if (r.engagements != null) s.en.set(r.day, r.engagements); if (r.day > s.pDay) s.pDay = r.day; }
   }
   const lastBySource = new Map<string, string>();
   for (const r of rev) {
@@ -108,6 +117,16 @@ async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; 
     if (r.day > s.rDay) s.rDay = r.day;
     if (r.day > (lastBySource.get(r.source) ?? "")) lastBySource.set(r.source, r.day);
   }
+  const dashOf = (s: S, end: string): CrmDash | undefined => {
+    if (!end) return undefined;
+    const days = Array.from({ length: DASH_DAYS }, (_, i) => addDays(end, i - (DASH_DAYS - 1)));
+    const row = (x: Series, money = false) => days.map((d) => { const v = x.get(d); return v == null ? null : money ? round2(v) : v; });
+    const m: CrmDash["m"] = {};
+    const put = (k: string, x: Series, money = false) => { if (x.size) m[k] = row(x, money); };
+    put("v", s.v); put("pv", s.pv); put("im", s.im); put("oc", s.c); put("pc", s.pcl); put("sv", s.sv); put("en", s.en); put("rev", s.r, true);
+    for (const [src, x] of s.rs) put(`rev_${src}`, x, true);
+    return Object.keys(m).length ? { end, n: DASH_DAYS, m } : undefined;
+  };
   // Общие дни команды: Метрика — самый свежий; доход — день, до которого дошли все сети (Ezoic закрывает день позже AdSense).
   // Метрика собирается по аккаунтам по очереди: пока самый свежий день есть не у всех сайтов, у кого был предыдущий,
   // день считается недособранным и берётся предыдущий — иначе у недособранных сайтов выходит «0 визитов» и ложное «трафик упал».
@@ -188,6 +207,7 @@ async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; 
       sClicks: s?.pDay && s.c.size ? Array.from({ length: 30 }, (_, i) => s.c.get(addDays(s.pDay, i - 29)) ?? 0) : [],
       sRevBy: rDay && s?.rs.size ? Object.fromEntries([...s.rs].map(([src, m]) => [src, Array.from({ length: 30 }, (_, i) => round2(m.get(addDays(rDay, i - 29)) ?? 0))])) : {},
       vEnd: mDay, rEnd: rDay,
+      dash: s ? dashOf(s, [s.mDay, s.pDay, s.rDay].sort().pop() ?? "") : undefined,
     });
   }
   const clusters: CrmCluster[] = [];

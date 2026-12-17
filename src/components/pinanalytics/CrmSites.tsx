@@ -2,6 +2,7 @@
 import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import type { Cmp, CrmCluster, CrmSignal, CrmSite, CrmTeam, UpDay } from "@/lib/projects/crm";
+import { SiteDash } from "./SiteDash";
 import { TEAM_NAME, dm, nf, pctOf, pctText, pctTone, usd, wd } from "./crmFormat";
 
 type View = "traffic" | "revenue" | "upload" | "pins";
@@ -345,11 +346,13 @@ export function CrmSites({ sites, teams, signals, clusters, today, initialQ, ini
                       <SiteClusters site={s} clusters={clusters} today={today} />
                     </div>
                     <div className="space-y-4">
+                      {s.dash ? <SiteDash d={s.dash} /> : (<>
                       <Chart title="Визиты людей (Метрика)" end={s.vEnd ?? s.mDay} fmt={nf} series={[{ name: "Метрика", color: "var(--color-info)", data: s.sVisits }]} />
                       <Chart title="Клики на сайт (Pinterest)" end={s.pDay} fmt={nf} series={[{ name: "Pinterest", color: "#c8232c", data: s.sClicks ?? [] }]} />
                       <Chart title="Доход по сетям" end={s.rEnd ?? s.rDay} fmt={usd} series={Object.keys(s.sRevBy ?? {}).length > 1
                         ? [{ name: "Всего", color: "var(--color-ink)", data: s.sRevenue }, ...Object.entries(s.sRevBy).map(([src, data]) => ({ name: NET[src]?.[0] ?? src, color: NET[src]?.[1] ?? "var(--color-muted)", data }))]
                         : [{ name: NET[Object.keys(s.sRevBy ?? {})[0]]?.[0] ?? "Доход", color: "var(--color-ok)", data: s.sRevenue }]} />
+                      </>)}
                       {Object.keys(s.sRevBy ?? {}).length > 0 && (
                         <div className="text-[13px] text-ink-2">Доход за 30 дней по сетям: {Object.entries(s.sRevBy).map(([src, data], k) => <span key={src}>{k > 0 ? " · " : ""}{NET[src]?.[0] ?? src} <b>{usd(data.reduce((a, b) => a + b, 0))}</b></span>)}</div>
                       )}
