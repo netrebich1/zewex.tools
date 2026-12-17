@@ -81,7 +81,7 @@ export function SiteDash({ d }: { d: CrmDash }) {
           const ch = cur != null && prev != null && prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null;
           const whole = r.total(from, N);
           return (
-            <div key={r.key} className="grid grid-cols-[minmax(150px,210px)_1fr_minmax(96px,120px)] items-center gap-3 border-b border-line/60 px-3 py-1.5 last:border-b-0">
+            <div key={r.key} className="grid grid-cols-[minmax(150px,250px)_1fr_minmax(96px,130px)] items-center gap-3 border-b border-line/60 px-3 py-1.5 last:border-b-0">
               <div className="min-w-0">
                 <div className="truncate text-[13.5px] font-semibold" title={r.hint}>{r.title}</div>
                 <div className="truncate text-[12px] text-muted" title={r.hint}>{r.hint}</div>

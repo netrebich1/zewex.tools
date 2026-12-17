@@ -346,6 +346,13 @@ export function CrmSites({ sites, teams, signals, clusters, today, initialQ, ini
                       <SiteClusters site={s} clusters={clusters} today={today} />
                     </div>
                     <div className="space-y-4">
+                      {Object.keys(s.sRevBy ?? {}).length > 0 && (
+                        <div className="text-[13px] text-ink-2">Доход за 30 дней по сетям: {Object.entries(s.sRevBy).map(([src, data], k) => <span key={src}>{k > 0 ? " · " : ""}{NET[src]?.[0] ?? src} <b>{usd(data.reduce((a, b) => a + b, 0))}</b></span>)}</div>
+                      )}
+                      <Link href={`/pinterest/analytics/urls?site=${encodeURIComponent(s.site)}`} className="mr-4 inline-block text-[13.5px] text-brand hover:underline" onClick={(e) => e.stopPropagation()}>Страницы этого сайта →</Link>
+                      <a href={`https://${s.site}`} target="_blank" rel="noreferrer" className="inline-block text-[13.5px] text-brand hover:underline" onClick={(e) => e.stopPropagation()}>Открыть сайт ↗</a>
+                    </div>
+                    <div className="space-y-4 lg:col-span-2">
                       {s.dash ? <SiteDash d={s.dash} /> : (<>
                       <Chart title="Визиты людей (Метрика)" end={s.vEnd ?? s.mDay} fmt={nf} series={[{ name: "Метрика", color: "var(--color-info)", data: s.sVisits }]} />
                       <Chart title="Клики на сайт (Pinterest)" end={s.pDay} fmt={nf} series={[{ name: "Pinterest", color: "#c8232c", data: s.sClicks ?? [] }]} />
@@ -353,11 +360,6 @@ export function CrmSites({ sites, teams, signals, clusters, today, initialQ, ini
                         ? [{ name: "Всего", color: "var(--color-ink)", data: s.sRevenue }, ...Object.entries(s.sRevBy).map(([src, data]) => ({ name: NET[src]?.[0] ?? src, color: NET[src]?.[1] ?? "var(--color-muted)", data }))]
                         : [{ name: NET[Object.keys(s.sRevBy ?? {})[0]]?.[0] ?? "Доход", color: "var(--color-ok)", data: s.sRevenue }]} />
                       </>)}
-                      {Object.keys(s.sRevBy ?? {}).length > 0 && (
-                        <div className="text-[13px] text-ink-2">Доход за 30 дней по сетям: {Object.entries(s.sRevBy).map(([src, data], k) => <span key={src}>{k > 0 ? " · " : ""}{NET[src]?.[0] ?? src} <b>{usd(data.reduce((a, b) => a + b, 0))}</b></span>)}</div>
-                      )}
-                      <Link href={`/pinterest/analytics/urls?site=${encodeURIComponent(s.site)}`} className="mr-4 inline-block text-[13.5px] text-brand hover:underline" onClick={(e) => e.stopPropagation()}>Страницы этого сайта →</Link>
-                      <a href={`https://${s.site}`} target="_blank" rel="noreferrer" className="inline-block text-[13.5px] text-brand hover:underline" onClick={(e) => e.stopPropagation()}>Открыть сайт ↗</a>
                     </div>
                   </div>
                 </td></tr>
