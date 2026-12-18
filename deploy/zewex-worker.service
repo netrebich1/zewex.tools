@@ -23,6 +23,9 @@ Environment=ARTICLES_WORKER_CONCURRENCY=90
 Environment=PINS_WORKER_CONCURRENCY=9
 Environment=PINS_WORKER_HEAVY=3
 Environment=PINS_TEAM_CAP=7
+# Сколько пинов одно задание Canvas ведёт сразу (было 3). Пин, ждущий вырезку фона (она одна на сервер, ~19 с) или ответ модели,
+# процессор не занимает, но держал место — остальные пины задания стояли за ним.
+Environment=PINS_CANVAS_CONCURRENCY=6
 ExecStart=/var/www/zewex_tools_usr/data/app/node_modules/.bin/tsx worker/index.ts
 Restart=always
 RestartSec=5
