@@ -4,7 +4,8 @@
  *   1. check   — прокси профиля из Dolphin (облачный API по токену команды профиля) ищем по IP в Proxyline команды сайта,
  *                затем команды профиля. Срок вышел (или выйдет в течение часа) → renew. Срок в порядке: проверяем прокси
  *                с сервера (до 3 раз через 10 мин); ожил → «временный глюк», повтор заливки через час; второй глюк за сутки
- *                или мёртв все 3 раза → replace.
+ *                или мёртв все 3 раза → replace. Прокси не из Proxyline (18.12.2026): первый сбой → повтор заливки через час,
+ *                второй за трое суток → replace ключом команды сайта (нет своего ключа → manual).
  *   2. renew   — продление на срок из настроек команды; не вышло — ещё раз через 15 мин, всего 3 попытки → replace.
  *   3. replace — покупка нового прокси в США (тип как у старого; ключом команды сайта) и замена в профиле Dolphin;
  *                не вышло — ещё 2 попытки через 15 мин → manual. Новый прокси куплен, а Dolphin не обновился — второй раз не покупаем.
@@ -34,6 +35,9 @@ const CHECK_TRIES = 3;
 const GLITCH_RETRY_MIN = 60;
 const RETRY_AFTER_FIX_MIN = 5;
 const OPEN = ["check", "renew", "replace", "retry"];
+/** Итоги случаев с прокси не из Proxyline: старый («замените руками») и первый сбой с повтором заливки. */
+const FOREIGN = "прокси не из Proxyline";
+const FOREIGN_FIRST = "чужой прокси: первый сбой";
 
 export const STAGE_LABEL: Record<string, string> = {
   check: "проверка", renew: "продление", replace: "замена", retry: "ждёт повтора заливки", done: "готово", manual: "нужны руки",
@@ -148,7 +152,14 @@ async function stepCheck(c: UplProxyCase, token: string): Promise<void> {
   if (!found) {
     const keys = keyTeams(c);
     const withKey = (await Promise.all(keys.map((t) => teamProxyKey(t)))).filter(Boolean).length;
-    await note(c, withKey ? `прокси ${dp.host} не найден в Proxyline команды — он куплен не там, замените руками` : "у команды не задан ключ Proxyline — прокси не проверить и не продлить", { stage: "manual", ip: dp.host, result: withKey ? "прокси не из Proxyline" : "нет ключа Proxyline" });
+    if (!withKey) { await note(c, "у команды не задан ключ Proxyline — прокси не проверить и не продлить", { stage: "manual", ip: dp.host, result: "нет ключа Proxyline" }); return; }
+    // Прокси куплен не в Proxyline (владелец 18.12.2026): срок и «живость» не проверить, продлить нельзя. Покупаем новый
+    // ключом команды сайта, но только со второго сбоя профиля за трое суток — первый считаем разовым и повторяем заливку.
+    const siteKey = c.siteTeamId ? await teamProxyKey(c.siteTeamId) : null;
+    if (!siteKey) { await note(c, `прокси ${dp.host} куплен не в Proxyline, а у команды сайта нет своего ключа Proxyline — добавьте командный ключ на странице «Ключи», и портал купит новый; пока замените руками`, { stage: "manual", ip: dp.host, result: "прокси не из Proxyline" }); return; }
+    const before = await prisma.uplProxyCase.count({ where: { profileId: c.profileId, id: { not: c.id }, result: { in: [FOREIGN, FOREIGN_FIRST] }, createdAt: { gte: new Date(Date.now() - 3 * 86400_000) } } });
+    if (before >= 1) { await note(c, `прокси ${dp.host} куплен не в Proxyline, и профиль не открывается уже не первый раз за трое суток — покупаю новый`, { ip: dp.host, stage: "replace", tries: 0, nextAt: new Date() }); return; }
+    await note(c, `прокси ${dp.host} куплен не в Proxyline — проверить его нечем; первый сбой считаю разовым, повтор заливки через ${GLITCH_RETRY_MIN} мин (повторится — куплю новый)`, { ip: dp.host, stage: "retry", result: FOREIGN_FIRST, retryAt: inMin(GLITCH_RETRY_MIN), nextAt: inMin(GLITCH_RETRY_MIN) });
     return;
   }
   const { p, teamId } = found;
