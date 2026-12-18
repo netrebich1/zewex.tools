@@ -17,6 +17,8 @@ Environment=PINS_WORKER_ROLE=canvas
 Environment=PINS_WORKER_SLOT=1
 Environment=PINS_WORKER_CONCURRENCY=1
 Environment=PINS_WORKER_HEAVY=1
+# Потолок заданий на команду считается по всем процессам; у помощника он на 1 выше, чем у основного воркера (7), чтобы ему всегда доставалось место.
+Environment=PINS_TEAM_CAP=8
 ExecStart=/var/www/zewex_tools_usr/data/app/node_modules/.bin/tsx worker/index.ts
 Restart=always
 RestartSec=5
