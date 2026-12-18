@@ -1,6 +1,6 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { addDays, dayKey, startOfDay } from "@/lib/pins/schedule/math";
+import { addDays, dayKey, keyParts, zonedParts } from "@/lib/pins/schedule/math";
 import { TZ } from "@/lib/pins/runs/stats";
 import { deleteMedia, mediaInfo, type WpCreds } from "@/lib/pins/wp/client";
 
@@ -38,7 +38,16 @@ export function replaceCutoff(now: Date, from?: string): Date {
   const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", hour12: false }).format(now));
   let key = addDays(today, hour >= 18 ? 2 : 1);
   if (from && /^\d{4}-\d{2}-\d{2}$/.test(from) && from > key) key = from;
-  return startOfDay(key, TZ);
+  return midnight(key);
+}
+
+/** Полночь дня `key` в поясе расписания. Свой расчёт: `startOfDay` из schedule/math уходит на 2–4 часа раньше полуночи. */
+function midnight(key: string): Date {
+  const { year, month, day } = keyParts(key);
+  const naive = Date.UTC(year, month - 1, day);
+  const p = zonedParts(new Date(naive), TZ);
+  const offset = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - naive;
+  return new Date(naive - offset);
 }
 
 type Db = PrismaClient | Prisma.TransactionClient;
