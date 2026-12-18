@@ -37,7 +37,9 @@ export type StudioLayout =
   // Пины на 1-2 фото по нашим топовым (2026-12-16).
   | "top1"
   // Стекло и крупный текст по фото; белые коллажи и белые пины с фигурой (2026-12-16).
-  | "tobi" | "white";
+  | "tobi" | "white"
+  // Пачка «2027»: наклейки, ленты, свечение, узорные рамки, бенто-коллажи, доски (2026-12-18).
+  | "mod";
 
 export interface StudioSpec {
   layout: StudioLayout;
@@ -112,6 +114,8 @@ export interface StudioSpec {
   /** tobi: стекло или крупный текст; место (pos) по умолчанию выбирается по фото, цвет стекла и выделения — из фото. */
   tobi?: { kind: "card" | "frame" | "bar" | "lines" | "shade" | "outline"; pos?: "auto" | "top" | "bottom"; dark?: boolean };
   /** white: белые коллажи (w*) и белые пины с вырезанной фигурой (c*). */
+  /** mod: вид пина пачки «2027»; pat — узор фона, n — число фото (bento, board). */
+  mod?: { kind: "sticker" | "tape" | "aura" | "frame" | "ticker" | "corner" | "bento" | "duo" | "board" | "cutboard" | "cutsticker"; pos?: "auto" | "top" | "bottom" | "mid"; pat?: "solid" | "grid" | "dots" | "checker" | "plaid" | "stripes" | "aura" | "paper"; n?: 2 | 3 | 4 | 6; flip?: boolean; inv?: boolean; align?: "left" | "center" };
   white?: { kind: "wtop" | "wmid" | "whero3" | "wstair" | "cstripe" | "cframe"; flip?: boolean };
   /** top1: вид пина по нашим топовым. */
   top?: { kind: "swash" | "yearsplit" | "sandwich" | "sidecol" | "checklist" | "kraft" | "tornstrip" | "swatches" | "didone" | "cornernum" | "archline" | "ribbon" | "tiles"; flip?: boolean };
@@ -2648,6 +2652,313 @@ const drawWhite: Draw = (ctx, a0, f) => {
   if (hasCta) smallCta(ctx, a, f, 110, W - 220, H - 76, ink, acc, "center", p.onAccent);
 };
 LAYOUTS.white = drawWhite;
+/* ---------- mod: пачка «2027» — наклейки, ленты, градиент, узорные рамки, бенто-коллажи, доски (2026-12-18) ---------- */
+
+type ModPat = "solid" | "grid" | "dots" | "checker" | "plaid" | "stripes" | "aura" | "paper";
+
+/** Фон-узор: клетка-миллиметровка, горох, шахматка, шотландка (Plaidstruck 2027), полосы, цветные пятна, бумага. */
+function modPattern(ctx: Ctx2D, pat: ModPat, b: Box, c1: string, c2: string, c3: string, seed: number) {
+  const r = rnd(seed + 5);
+  ctx.save(); ctx.beginPath(); ctx.rect(b.x, b.y, b.w, b.h); ctx.clip();
+  ctx.fillStyle = c1; ctx.fillRect(b.x, b.y, b.w, b.h);
+  if (pat === "grid") {
+    ctx.strokeStyle = rgba(c2, 0.3); ctx.lineWidth = 2;
+    for (let x = b.x + 25; x < b.x + b.w; x += 50) { ctx.beginPath(); ctx.moveTo(x, b.y); ctx.lineTo(x, b.y + b.h); ctx.stroke(); }
+    for (let y = b.y + 25; y < b.y + b.h; y += 50) { ctx.beginPath(); ctx.moveTo(b.x, y); ctx.lineTo(b.x + b.w, y); ctx.stroke(); }
+  } else if (pat === "dots") {
+    ctx.fillStyle = rgba(c2, 0.55);
+    for (let j = 0, y = b.y + 30; y < b.y + b.h; y += 58, j++) for (let x = b.x + 30 + (j % 2) * 29; x < b.x + b.w; x += 58) { ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.fill(); }
+  } else if (pat === "checker") {
+    const q = 125; ctx.fillStyle = c2;
+    for (let j = 0; j * q < b.h; j++) for (let i = 0; i * q < b.w; i++) if ((i + j) % 2) ctx.fillRect(b.x + i * q, b.y + j * q, q, q);
+  } else if (pat === "plaid") {
+    const step = 250;
+    for (let x = b.x - 60; x < b.x + b.w; x += step) { ctx.fillStyle = rgba(c2, 0.45); ctx.fillRect(x, b.y, 100, b.h); ctx.fillStyle = rgba(c3, 0.9); ctx.fillRect(x + 150, b.y, 10, b.h); ctx.fillStyle = "rgba(255,255,255,.5)"; ctx.fillRect(x + 198, b.y, 5, b.h); }
+    for (let y = b.y - 60; y < b.y + b.h; y += step) { ctx.fillStyle = rgba(c2, 0.45); ctx.fillRect(b.x, y, b.w, 100); ctx.fillStyle = rgba(c3, 0.9); ctx.fillRect(b.x, y + 150, b.w, 10); ctx.fillStyle = "rgba(255,255,255,.5)"; ctx.fillRect(b.x, y + 198, b.w, 5); }
+  } else if (pat === "stripes") {
+    ctx.fillStyle = c2; for (let x = b.x; x < b.x + b.w; x += 100) ctx.fillRect(x, b.y, 50, b.h);
+  } else if (pat === "aura") {
+    const blob = (cx: number, cy: number, rad: number, col: string) => { const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad); g.addColorStop(0, rgba(col, 0.95)); g.addColorStop(1, rgba(col, 0)); ctx.fillStyle = g; ctx.fillRect(b.x, b.y, b.w, b.h); };
+    blob(b.x + b.w * (0.1 + r() * 0.2), b.y + b.h * (0.1 + r() * 0.15), b.w * 0.75, c2);
+    blob(b.x + b.w * (0.75 + r() * 0.2), b.y + b.h * (0.45 + r() * 0.15), b.w * 0.8, c3);
+    blob(b.x + b.w * (0.15 + r() * 0.2), b.y + b.h * (0.85 + r() * 0.1), b.w * 0.7, mix(c2, c3, 0.5));
+  } else if (pat === "paper") {
+    for (let i = 0; i < 900; i++) { ctx.fillStyle = `rgba(0,0,0,${0.03 + r() * 0.05})`; ctx.fillRect(b.x + r() * b.w, b.y + r() * b.h, 2 + r() * 2, 2 + r() * 2); }
+  }
+  ctx.restore();
+}
+
+/** Фото-карточка с белым полем, тенью и кусочком скотча; центр (cx, cy), поворот rot. */
+function modCard(ctx: Ctx2D, a: StudioArgs, i: number, cx: number, cy: number, w: number, h: number, rot: number, o: { border?: number; radius?: number; tape?: string; paper?: string } = {}) {
+  const bd = o.border ?? 14, rad = o.radius ?? 0;
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot);
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,.28)"; ctx.shadowBlur = 26; ctx.shadowOffsetY = 10; ctx.fillStyle = o.paper ?? "#FFFFFF"; roundRect(ctx, -w / 2, -h / 2, w, h, rad); ctx.fill(); ctx.restore();
+  photo(ctx, a, i, { x: -w / 2 + bd, y: -h / 2 + bd, w: w - 2 * bd, h: h - 2 * bd }, "rect", Math.max(0, rad - bd / 2));
+  if (o.tape) { ctx.save(); ctx.translate(0, -h / 2 + 4); ctx.rotate(-0.05); ctx.fillStyle = rgba(o.tape, 0.8); ctx.fillRect(-72, -22, 144, 44); ctx.fillStyle = "rgba(255,255,255,.18)"; ctx.fillRect(-72, -22, 144, 10); ctx.restore(); }
+  ctx.restore();
+}
+
+/** Вырезанная фигура как наклейка: белая кайма по контуру и мягкая тень. */
+function drawCutSticker(ctx: Ctx2D, g: NonNullable<ReturnType<typeof cutRect>>, color = "#FFFFFF", t = 12) {
+  const put = () => ctx.drawImage(g.c as unknown as CanvasImageSource, g.sx, g.sy, g.sw, g.sh, g.dx, g.dy, g.dw, g.dh);
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,.34)"; ctx.shadowBlur = 36; ctx.shadowOffsetX = -8; ctx.shadowOffsetY = 16; put(); ctx.restore();
+  ctx.save(); ctx.shadowColor = color; ctx.shadowBlur = 0;
+  for (let k = 0; k < 24; k++) { ctx.shadowOffsetX = Math.cos((k * Math.PI) / 12) * t; ctx.shadowOffsetY = Math.sin((k * Math.PI) / 12) * t; put(); }
+  ctx.restore();
+  put();
+}
+
+/** Наклейка-звезда с числом идей. */
+function modBurst(ctx: Ctx2D, f: Required<StudioSpec["fonts"]>, weight: number, cx: number, cy: number, rad: number, fill: string, num: string, rot = -0.14) {
+  const ink = inkOn(fill), n = 14;
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot);
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 22; ctx.shadowOffsetY = 8; ctx.fillStyle = fill; ctx.beginPath();
+  for (let i = 0; i < n * 2; i++) { const rr = i % 2 ? rad * 0.86 : rad, an = (i * Math.PI) / n; if (i) ctx.lineTo(Math.cos(an) * rr, Math.sin(an) * rr); else ctx.moveTo(rr, 0); }
+  ctx.closePath(); ctx.fill(); ctx.restore();
+  let size = rad * 0.92; setFont(ctx, f.title, weight, size);
+  while (size > 30 && ctx.measureText(num).width > rad * 1.25) { size -= 4; setFont(ctx, f.title, weight, size); }
+  const m = ctx.measureText(num), asc = m.actualBoundingBoxAscent || size * 0.72;
+  ctx.fillStyle = ink; ctx.fillText(num, -m.width / 2, -rad * 0.2 + asc / 2 + rad * 0.04);
+  setFont(ctx, f.sans, 800, rad * 0.2); const tr = rad * 0.03, tw = trackedWidth(ctx, "IDEAS", tr); drawTracked(ctx, "IDEAS", -tw / 2 + tr / 2, rad * 0.52, tr);
+  ctx.restore();
+}
+
+const drawMod: Draw = (ctx, a0, f) => {
+  const a: StudioArgs = a0.studio.big ? a0 : { ...a0, studio: { ...a0.studio, big: { mode: "full" } } };
+  const s = a.studio, p = a.palette, m = s.mod ?? { kind: "sticker" as const }, seed = a.seed || 0, R = rnd(seed + 91);
+  const acc = p.accent, acc2 = p.accent2 ?? mix(p.accent, p.fg, 0.4), upper = s.title.case === "upper", full: Box = { x: 0, y: 0, w: W, h: H };
+  const hasCta = !!(a.text.cta || "").trim() && !edgeMode(a);
+  const noNum = (x: StudioArgs): StudioArgs => ({ ...x, studio: { ...x.studio, big: { ...x.studio.big!, numberHero: false, inlineNumber: false } } });
+  const cap = a.captions?.tags ?? [];
+  const lines = (max = 3) => bigLines({ ...a, studio: { ...s, big: { ...s.big!, numberHero: false, inlineNumber: true } } }, upper, max);
+  const fit = (ls: BigLine[], maxW: number, maxH: number, lead: number) => {
+    let size = s.title.max; const wOf = (z: number) => { setFont(ctx, f.title, s.title.weight, z); return Math.max(...ls.map((l) => ctx.measureText(l.text).width)); };
+    while (size > 44 && (wOf(size) > maxW || ls.length * size * lead > maxH)) size -= 4;
+    return size;
+  };
+  /** Фото на весь пин; место под текст — по свободному полю и точке внимания фото. */
+  const bleed = () => {
+    const img = a.photos[0], subj = a.subjects?.[0] ?? null;
+    const crop = coverBy(img, full, subj, 0.5, 0.8); drawCrop(ctx, img, crop, full);
+    const on = crop.on, fyN = subj ? ((subj as unknown as { fy?: number }).fy ?? subj.y0 + (subj.y1 - subj.y0) * 0.2) : 0.3;
+    const focusY = clamp(((fyN * img.height - crop.sy) / crop.sh) * H, 0, H);
+    const topFree = on ? Math.max(0, on.y) : H * 0.15, botFree = on ? Math.max(0, H - on.y - on.h) : H * 0.15;
+    const pos: "top" | "bottom" = m.pos === "top" || m.pos === "bottom" ? m.pos : topFree >= 300 && topFree >= botFree ? "top" : botFree >= 300 ? "bottom" : focusY < H * 0.5 ? "bottom" : "top";
+    return { pos, pc: photoColor(img, subj) ?? acc };
+  };
+  const shadeAt = (pos: "top" | "bottom", h: number, alpha: number, col = "#000000") => {
+    const y0 = pos === "top" ? h : H - h, y1 = pos === "top" ? 0 : H, gr = ctx.createLinearGradient(0, y0, 0, y1);
+    gr.addColorStop(0, rgba(col, 0)); gr.addColorStop(1, rgba(col, alpha)); ctx.fillStyle = gr; ctx.fillRect(0, Math.min(y0, y1), W, h);
+  };
+  const ctaOnPhoto = (baseline = H - 54) => { if (!hasCta) return; shadeAt("bottom", 210, 0.45); smallCta(ctx, a, f, 60, W - 120, baseline, "#FFFFFF", acc, "center", p.onAccent); };
+  const plate = (b: Box, fill: string, rot = 0, rad = 22) => {
+    ctx.save(); ctx.translate(b.x + b.w / 2, b.y + b.h / 2); ctx.rotate(rot); ctx.shadowColor = "rgba(0,0,0,.22)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8; ctx.fillStyle = fill; roundRect(ctx, -b.w / 2, -b.h / 2, b.w, b.h, rad); ctx.fill(); ctx.restore();
+  };
+  const isHot = (l: BigLine) => l.kind === "year" || l.kind === "num";
+
+  if (m.kind === "sticker") {
+    // Крупные буквы-наклейки с толстой каймой у свободного края фото.
+    const { pos } = bleed();
+    const ls = lines(3), lead = s.title.leading ?? 1.04, size = fit(ls, W - 170, 560, lead), lh = size * lead, total = ls.length * lh;
+    const top = pos === "top" ? 80 : H - total - (hasCta ? 176 : 96);
+    shadeAt(pos, total + 360, 0.34);
+    if (pos === "top") ctaOnPhoto(); else if (hasCta) { smallCta(ctx, a, f, 60, W - 120, H - 54, "#FFFFFF", acc, "center", p.onAccent); }
+    ctx.save(); ctx.translate(W / 2, top + total / 2); ctx.rotate(m.flip ? 0.04 : -0.04);
+    const base = (i: number) => -total / 2 + i * lh + size * 0.86, xOf = (l: BigLine) => { setFont(ctx, f.title, s.title.weight, size); return -ctx.measureText(l.text).width / 2; };
+    ctx.lineJoin = "round";
+    const edge = m.inv ? p.fg : "#FFFFFF", ink = m.inv ? "#FFFFFF" : p.fg, hot = m.inv ? fitContrast(mix(acc, "#FFFFFF", 0.25), p.fg, 3) : acc;
+    ls.forEach((l, i) => { const x = xOf(l); ctx.save(); ctx.shadowColor = "rgba(0,0,0,.32)"; ctx.shadowBlur = 20; ctx.shadowOffsetY = 10; ctx.strokeStyle = edge; ctx.lineWidth = size * 0.3; ctx.strokeText(l.text, x, base(i)); ctx.restore(); });
+    ls.forEach((l, i) => { const x = xOf(l); ctx.strokeStyle = edge; ctx.lineWidth = size * 0.3; ctx.strokeText(l.text, x, base(i)); });
+    ls.forEach((l, i) => { ctx.fillStyle = isHot(l) ? hot : ink; ctx.fillText(l.text, xOf(l), base(i)); });
+    ctx.restore();
+    return;
+  }
+
+  if (m.kind === "tape") {
+    // Строки заголовка на бумажных лентах с зубчатым краем, чуть вразнобой.
+    const { pos } = bleed(), left = m.align === "left";
+    const ls = lines(3), size = fit(ls, W - 230, 470, 1.42), bh = size * 1.42, gap = -6, total = ls.length * bh + (ls.length - 1) * gap;
+    let y = pos === "top" ? 74 : H - total - (hasCta ? 170 : 90);
+    ctaOnPhoto();
+    ls.forEach((l, i) => {
+      setFont(ctx, f.title, s.title.weight, size);
+      const tw = ctx.measureText(l.text).width, bw = tw + size * 0.95, hot = isHot(l) || (m.inv ? i % 2 === 0 : false);
+      const fill = hot ? acc : p.bg, ink = hot ? p.onAccent : p.fg, x = left ? 46 + (i % 2) * 30 : (W - bw) / 2 + (i % 2 ? 16 : -16), rot = (i % 2 ? 1 : -1) * (0.016 + R() * 0.014);
+      ctx.save(); ctx.translate(x + bw / 2, y + bh / 2); ctx.rotate(rot);
+      ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 18; ctx.shadowOffsetY = 8; ctx.fillStyle = fill; ctx.beginPath();
+      const n = Math.max(4, Math.round(bh / 16)), st = bh / n; ctx.moveTo(-bw / 2, -bh / 2); ctx.lineTo(bw / 2, -bh / 2);
+      for (let k = 1; k <= n; k++) { ctx.lineTo(bw / 2 - (k % 2 ? 11 : 0), -bh / 2 + (k - 0.5) * st); ctx.lineTo(bw / 2, -bh / 2 + k * st); }
+      ctx.lineTo(-bw / 2, bh / 2);
+      for (let k = 1; k <= n; k++) { ctx.lineTo(-bw / 2 + (k % 2 ? 11 : 0), bh / 2 - (k - 0.5) * st); ctx.lineTo(-bw / 2, bh / 2 - k * st); }
+      ctx.closePath(); ctx.fill(); ctx.shadowColor = "rgba(0,0,0,0)";
+      setFont(ctx, f.title, s.title.weight, size); ctx.fillStyle = ink; ctx.fillText(l.text, -tw / 2, size * 0.35);
+      ctx.restore();
+      y += bh + gap;
+    });
+    return;
+  }
+
+  if (m.kind === "aura") {
+    // Яркое цветное свечение у края фото, заголовок по нему.
+    const { pos } = bleed(), ink = inkOn(p.bg), hi = fitContrast(mix(acc2, "#FFFFFF", 0.5), p.bg, 3);
+    const st = wideStack(ctx, a, f, { maxW: W - 120, maxH: 430, ink, accent: hi, maxLines: 3, inlineNum: true });
+    const zone = st.h + (hasCta ? 230 : 150), bottom = pos === "bottom";
+    const edge = bottom ? H - zone : zone, far = bottom ? edge - 300 : edge + 300, gr = ctx.createLinearGradient(0, far, 0, edge);
+    gr.addColorStop(0, rgba(p.bg, 0)); gr.addColorStop(0.3, rgba(p.bg, 0.1)); gr.addColorStop(0.65, rgba(p.bg, 0.55)); gr.addColorStop(1, rgba(p.bg, 0.97)); ctx.fillStyle = gr; ctx.fillRect(0, Math.min(far, edge), W, 300);
+    ctx.fillStyle = rgba(p.bg, 0.97); ctx.fillRect(0, bottom ? edge : 0, W, zone);
+    const blob = (cx: number, cy: number, rad: number, col: string) => { const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad); g.addColorStop(0, rgba(col, 0.92)); g.addColorStop(1, rgba(col, 0)); ctx.fillStyle = g; ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2); };
+    const yb = (t: number) => (bottom ? H - zone * t : zone * t);
+    blob(W * (m.flip ? 0.88 : 0.12), yb(0.1), zone * 0.95, acc); blob(W * (m.flip ? 0.1 : 0.92), yb(0.62), zone * 0.8, acc2);
+    st.draw(60, W - 120, bottom ? H - (hasCta ? 150 : 76) - st.h : 70, "center");
+    if (hasCta) { if (bottom) smallCta(ctx, a, f, 60, W - 120, H - 54, ink, p.fg, "center", inkOn(p.fg)); else ctaOnPhoto(); }
+    return;
+  }
+
+  if (m.kind === "frame") {
+    // Узорная рамка (шотландка, шахматка, клетка, горох, полосы), фото в окне и карточка с заголовком.
+    modPattern(ctx, m.pat ?? "plaid", full, p.bg, acc2, acc, seed);
+    const ins = 46; photo(ctx, a, 0, { x: ins, y: ins, w: W - 2 * ins, h: H - 2 * ins }, "rect", s.radius ?? 26);
+    const st = wideStack(ctx, a, f, { maxW: W - 250, maxH: 330, ink: p.fg, accent: fitContrast(acc, p.soft, 3), maxLines: 3, inlineNum: true });
+    const lh = st.h + 74 + (hasCta ? 66 : 0), top = m.pos === "top", b: Box = { x: 80, y: top ? 80 : H - 80 - lh, w: W - 160, h: lh };
+    plate(b, p.soft, 0, s.radius ?? 26);
+    ctx.strokeStyle = p.fg; ctx.lineWidth = 3; roundRect(ctx, b.x + 10, b.y + 10, b.w - 20, b.h - 20, Math.max(0, (s.radius ?? 26) - 8)); ctx.stroke();
+    st.draw(b.x + 45, b.w - 90, b.y + 38, "center");
+    if (hasCta) smallCta(ctx, a, f, b.x + 40, b.w - 80, b.y + lh - 34, p.fg, acc, "center", p.onAccent);
+    return;
+  }
+
+  if (m.kind === "ticker") {
+    // Цветной блок с заголовком и косая «бегущая строка» по его кромке.
+    bleed();
+    const top = m.pos === "top", st = wideStack(ctx, a, f, { maxW: W - 110, maxH: 360, ink: p.fg, accent: fitContrast(acc, p.bg, 3), maxLines: 3, inlineNum: true });
+    const bh = st.h + 96 + (hasCta && !top ? 76 : 0), by = top ? 0 : H - bh;
+    ctx.fillStyle = p.bg; ctx.fillRect(0, by, W, bh);
+    st.draw(55, W - 110, top ? 44 : by + 70, "center");
+    if (hasCta) { if (top) ctaOnPhoto(); else smallCta(ctx, a, f, 60, W - 120, H - 48, p.fg, acc, "center", p.onAccent); }
+    const year = (a.text.kicker || a.text.title).match(/\b20\d\d\b/)?.[0] ?? "", words = (cap.length ? cap : ["New Ideas", "Inspo", "Top Picks"]).map((x) => x.toLocaleUpperCase());
+    const parts: string[] = []; words.forEach((w) => { parts.push(w); if (year) parts.push(year); });
+    const sh = 66, cy = top ? bh : by;
+    ctx.save(); ctx.translate(W / 2, cy); ctx.rotate(m.flip ? 0.03 : -0.03); ctx.shadowColor = "rgba(0,0,0,.25)"; ctx.shadowBlur = 16; ctx.shadowOffsetY = 6; ctx.fillStyle = acc; ctx.fillRect(-W, -sh / 2, W * 2, sh); ctx.shadowColor = "rgba(0,0,0,0)";
+    setFont(ctx, f.sans, 800, 30); ctx.fillStyle = p.onAccent;
+    let x = -W / 2 - 60 - (seed % 7) * 20, k = 0;
+    while (x < W / 2 + 60) { const t = parts[k % parts.length], tw = trackedWidth(ctx, t, 4); drawTracked(ctx, t, x, 11, 4); x += tw + 26; ctx.beginPath(); ctx.arc(x, 0, 6, 0, Math.PI * 2); ctx.fill(); x += 30; k++; }
+    ctx.restore();
+    return;
+  }
+
+  if (m.kind === "corner") {
+    // Цветная карточка от нижнего угла и наклейка-звезда с числом идей.
+    bleed();
+    const flip = !!m.flip, cw = 760, num = a.ideaCount ? String(a.ideaCount) : "";
+    const st = wideStack(ctx, num ? noNum(a) : a, f, { maxW: cw - 110, maxH: 400, ink: p.fg, accent: fitContrast(acc, p.bg, 3), maxLines: 4, inlineNum: true });
+    const ch = st.h + 104 + (hasCta ? 70 : 0), x0 = flip ? W - cw : 0, y0 = H - ch, rr = 70;
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = -4; ctx.fillStyle = p.bg; ctx.beginPath();
+    if (flip) { ctx.moveTo(x0 + rr, y0); ctx.lineTo(W, y0); ctx.lineTo(W, H); ctx.lineTo(x0, H); ctx.lineTo(x0, y0 + rr); ctx.quadraticCurveTo(x0, y0, x0 + rr, y0); }
+    else { ctx.moveTo(0, y0); ctx.lineTo(cw - rr, y0); ctx.quadraticCurveTo(cw, y0, cw, y0 + rr); ctx.lineTo(cw, H); ctx.lineTo(0, H); }
+    ctx.closePath(); ctx.fill(); ctx.restore();
+    ctx.fillStyle = acc; ctx.fillRect(flip ? W - 16 : 0, y0, 16, ch);
+    st.draw(x0 + (flip ? 50 : 60), cw - 110, y0 + 50, flip ? "right" : "left");
+    if (hasCta) smallCta(ctx, a, f, x0 + (flip ? 50 : 60), cw - 110, H - 50, p.fg, acc, flip ? "right" : "left", p.onAccent);
+    if (num) modBurst(ctx, f, s.title.weight, flip ? x0 + 10 : cw - 10, y0 - 6, 118, acc, num, flip ? 0.14 : -0.14);
+    return;
+  }
+
+  if (m.kind === "bento") {
+    // Бенто-сетка: скруглённые плитки с фото и цветная плитка с заголовком.
+    const n = m.n ?? 4, mg = 34, g = s.gutter ?? 16, r = s.radius ?? 34, pos = m.pos === "mid" || m.pos === "bottom" ? m.pos : "top";
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    const hi = ratio(acc2, acc) >= 2.6 ? acc2 : p.onAccent;
+    const st = wideStack(ctx, a, f, { maxW: W - 2 * mg - 90, maxH: n === 6 ? 250 : 300, ink: p.onAccent, accent: hi, maxLines: 3, inlineNum: true });
+    const th = st.h + 76 + (hasCta ? 62 : 0), iw = W - 2 * mg, rem = H - 2 * mg - th - g;
+    const ty = pos === "top" ? mg : pos === "bottom" ? H - mg - th : mg + (rem - g) / 2 + g;
+    const tile = (i: number, x: number, y: number, w: number, h: number) => photo(ctx, a, i, { x, y, w, h }, "rect", r);
+    if (pos === "mid") {
+      const cols = n === 6 ? 3 : n === 3 ? 2 : n / 2, rh = (rem - g) / 2, cw = (iw - (cols - 1) * g) / cols;
+      if (n === 3) { tile(0, mg, mg, iw, rh); tile(1, mg, ty + th + g, cw, rh); tile(2, mg + cw + g, ty + th + g, cw, rh); }
+      else for (let i = 0; i < n; i++) tile(i, mg + (i % cols) * (cw + g), i < cols ? mg : ty + th + g, cw, rh);
+    } else {
+      const y0 = pos === "top" ? mg + th + g : mg;
+      if (n === 2) { const cw = (iw - g) / 2; tile(0, mg, y0, cw, rem); tile(1, mg + cw + g, y0, cw, rem); }
+      else if (n === 3) { const lw = Math.round(iw * 0.57), rw = iw - lw - g, hh = (rem - g) / 2; tile(0, m.flip ? mg + rw + g : mg, y0, lw, rem); tile(1, m.flip ? mg : mg + lw + g, y0, rw, hh); tile(2, m.flip ? mg : mg + lw + g, y0 + hh + g, rw, hh); }
+      else if (n === 6) { const cw = (iw - 2 * g) / 3, h1 = Math.round((rem - g) * 0.56), h2 = rem - g - h1; for (let i = 0; i < 3; i++) { const up = i % 2 === 0 ? h1 : h2; tile(i, mg + i * (cw + g), y0, cw, up); tile(i + 3, mg + i * (cw + g), y0 + up + g, cw, rem - g - up); } }
+      else { const cw = (iw - g) / 2, h1 = Math.round((rem - g) * 0.58), h2 = rem - g - h1; tile(0, mg, y0, cw, h1); tile(2, mg, y0 + h1 + g, cw, h2); tile(1, mg + cw + g, y0, cw, h2); tile(3, mg + cw + g, y0 + h2 + g, cw, h1); }
+    }
+    ctx.fillStyle = acc; roundRect(ctx, mg, ty, iw, th, r); ctx.fill();
+    st.draw(mg + 45, iw - 90, ty + 40, "center");
+    if (hasCta) smallCta(ctx, a, f, mg + 40, iw - 80, ty + th - 32, p.onAccent, p.fg, "center", inkOn(p.fg));
+    return;
+  }
+
+  if (m.kind === "duo") {
+    // Два высоких фото «лесенкой» и заголовок во всю ширину; между фото — наклейка с числом.
+    const pat = m.pat ?? "solid"; modPattern(ctx, pat, full, p.bg, acc2, acc, seed);
+    const num = a.ideaCount ? String(a.ideaCount) : "";
+    const st = wideStack(ctx, num ? noNum(a) : a, f, { maxW: W - 150, maxH: 330, ink: p.fg, accent: fitContrast(acc, pat === "solid" ? p.bg : p.soft, 3), maxLines: 3, inlineNum: true });
+    const th = st.h + 70 + (hasCta ? 66 : 0), top = m.pos === "top", ty = top ? 40 : H - 40 - th;
+    const zy = top ? ty + th + 26 : 40, zh = H - th - 106, off = 80, pw = (W - 80 - 24) / 2, phh = zh - off, r = s.radius ?? 30;
+    photo(ctx, a, 0, { x: 40, y: m.flip ? zy + off : zy, w: pw, h: phh }, "rect", r); photo(ctx, a, 1, { x: 40 + pw + 24, y: m.flip ? zy : zy + off, w: pw, h: phh }, "rect", r);
+    if (pat !== "solid") plate({ x: 40, y: ty, w: W - 80, h: th }, p.soft, 0, r);
+    st.draw(75, W - 150, ty + 36, "center");
+    if (hasCta) smallCta(ctx, a, f, 80, W - 160, ty + th - 32, p.fg, acc, "center", p.onAccent);
+    if (num) modBurst(ctx, f, s.title.weight, W / 2, zy + zh * (m.flip ? 0.2 : 0.8) + (m.flip ? 60 : -60), 104, acc, num);
+    return;
+  }
+
+  if (m.kind === "board") {
+    // Доска: фото-карточки вразнобой на узорном фоне, скотч, заголовок на бумажной бирке.
+    modPattern(ctx, m.pat ?? "grid", full, p.bg, acc2, acc, seed);
+    const n = m.n ?? 4, pos = m.pos === "top" || m.pos === "bottom" ? m.pos : "mid";
+    const st = wideStack(ctx, a, f, { maxW: W - 250, maxH: n === 6 ? 240 : 290, ink: p.fg, accent: fitContrast(acc, p.soft, 3), maxLines: 3, inlineNum: true });
+    const lh = st.h + 70 + (hasCta ? 62 : 0), lw = W - 130, rem = H - lh - 110;
+    const ly = pos === "top" ? 50 : pos === "bottom" ? H - 50 - lh : 55 + rem / 2;
+    const rot = (i: number) => (i % 2 ? 1 : -1) * (0.03 + R() * 0.05), jit = () => (R() - 0.5) * 22, tapeCol = (i: number) => (i % 2 ? acc : acc2);
+    const zones: Box[] = pos === "mid" ? [{ x: 30, y: 40, w: W - 60, h: rem / 2 }, { x: 30, y: ly + lh + 16, w: W - 60, h: rem / 2 }] : [{ x: 30, y: pos === "top" ? ly + lh + 20 : 40, w: W - 60, h: rem + 10 }];
+    if (n === 3) {
+      const z = zones.length === 2 ? { x: 30, y: 40, w: W - 60, h: rem / 2 } : zones[0];
+      if (zones.length === 2) { modCard(ctx, a, 0, W / 2, z.y + z.h / 2, z.w * 0.8, z.h * 0.98, rot(0), { tape: tapeCol(0) }); const z2 = zones[1]; modCard(ctx, a, 1, z2.x + z2.w * 0.27, z2.y + z2.h / 2, z2.w * 0.47, z2.h * 0.96, rot(1), { tape: tapeCol(1) }); modCard(ctx, a, 2, z2.x + z2.w * 0.74, z2.y + z2.h / 2, z2.w * 0.47, z2.h * 0.96, rot(2), { tape: tapeCol(2) }); }
+      else { modCard(ctx, a, 1, z.x + z.w * 0.76, z.y + z.h * 0.27, z.w * 0.44, z.h * 0.5, rot(1), { tape: tapeCol(1) }); modCard(ctx, a, 2, z.x + z.w * 0.76, z.y + z.h * 0.75, z.w * 0.44, z.h * 0.47, rot(2), { tape: tapeCol(2) }); modCard(ctx, a, 0, z.x + z.w * 0.3, z.y + z.h / 2, z.w * 0.56, z.h * 0.9, rot(0), { tape: tapeCol(0) }); }
+    } else {
+      const cols = n === 6 ? 3 : 2, perZone = n / zones.length; let i = 0;
+      zones.forEach((z) => { const rows = Math.ceil(perZone / cols), cw = z.w / cols, chh = z.h / rows; for (let k = 0; k < perZone; k++, i++) modCard(ctx, a, i, z.x + cw * ((k % cols) + 0.5) + jit(), z.y + chh * (Math.floor(k / cols) + 0.5) + jit() * 0.6, cw * 1.02, chh * 1.0, rot(i), { tape: tapeCol(i), border: n === 6 ? 10 : 14 }); });
+    }
+    const b: Box = { x: (W - lw) / 2, y: ly, w: lw, h: lh };
+    plate(b, p.soft, m.flip ? 0.012 : -0.012, 10);
+    ctx.fillStyle = rgba(acc, 0.82); ctx.save(); ctx.translate(b.x + 60, b.y + 2); ctx.rotate(-0.5); ctx.fillRect(-60, -20, 120, 40); ctx.restore(); ctx.save(); ctx.translate(b.x + b.w - 60, b.y + 2); ctx.rotate(0.5); ctx.fillRect(-60, -20, 120, 40); ctx.restore();
+    st.draw(b.x + 60, b.w - 120, b.y + 38, "center");
+    if (hasCta) smallCta(ctx, a, f, b.x + 40, b.w - 80, b.y + lh - 30, p.fg, acc, "center", p.onAccent);
+    return;
+  }
+
+  if (m.kind === "cutboard") {
+    // Доска с вырезанной фигурой-наклейкой и двумя фото-карточками. Без вырезки — большая карточка.
+    modPattern(ctx, m.pat ?? "dots", full, p.bg, acc2, acc, seed);
+    const flip = !!m.flip, st = wideStack(ctx, a, f, { maxW: W - 220, maxH: 300, ink: p.fg, accent: fitContrast(acc, p.soft, 3), maxLines: 3, inlineNum: true });
+    const lh = st.h + 68, ly = 48, zy = ly + lh + 24, zh = H - zy - 30, colW = W * 0.4, cx = flip ? W - 30 - colW / 2 : 30 + colW / 2;
+    modCard(ctx, a, 1, cx + 8, zy + zh * 0.26, colW, zh * 0.47, flip ? 0.05 : -0.05, { tape: acc });
+    modCard(ctx, a, 2, cx - 6, zy + zh * 0.74 - (hasCta ? 30 : 0), colW, zh * 0.45, flip ? -0.04 : 0.04, { tape: acc2 });
+    const fb: Box = { x: flip ? 10 : W * 0.4, y: zy + 10, w: W * 0.6 - 10, h: H - zy + 20 }, gcut = cutRect(a, fb, 0.5, false, W * 0.46);
+    if (gcut) drawCutSticker(ctx, gcut); else modCard(ctx, a, 0, fb.x + fb.w / 2 + (flip ? 14 : -4), zy + zh / 2, fb.w - 60, zh - 40, flip ? 0.025 : -0.025, { tape: acc, border: 16 });
+    const b: Box = { x: 60, y: ly, w: W - 120, h: lh }; plate(b, p.soft, flip ? 0.01 : -0.01, 10);
+    st.draw(b.x + 50, b.w - 100, b.y + 36, "center");
+    if (cap.length) tag(ctx, f.sans, cap[seed % cap.length], flip ? 70 : W - 340, zy + zh * 0.5, 26, acc, { rot: flip ? -0.07 : 0.07, radius: 8 });
+    if (hasCta) smallCta(ctx, a, f, cx - colW / 2, colW, H - 48, p.fg, acc, "center", p.onAccent);
+    return;
+  }
+
+  // cutsticker: фигура-наклейка на узорном фоне под крупным заголовком. Без вырезки — карточка с фото.
+  const pat = m.pat ?? "checker"; modPattern(ctx, pat, full, p.bg, acc2, acc, seed);
+  const num = a.ideaCount ? String(a.ideaCount) : "", flip = !!m.flip, quiet = pat === "solid" || pat === "paper" || pat === "aura";
+  const st = wideStack(ctx, num ? noNum(a) : a, f, { maxW: W - (quiet ? 110 : 200), maxH: 380, ink: p.fg, accent: fitContrast(acc, quiet ? p.bg : p.soft, 3), maxLines: 3, inlineNum: true });
+  const top = quiet ? 64 : 84, fy = top + st.h + (quiet ? 34 : 70), fb: Box = { x: 80, y: fy, w: W - 160, h: H - fy + 24 }, gcut = cutRect(a, fb, flip ? 0.38 : 0.62, false, W * 0.5);
+  if (gcut) drawCutSticker(ctx, gcut, "#FFFFFF", 14); else modCard(ctx, a, 0, W / 2, fy + (H - fy - 40) / 2, W - 190, H - fy - 110, flip ? 0.022 : -0.022, { tape: acc, border: 18 });
+  if (!quiet) plate({ x: 50, y: top - 36, w: W - 100, h: st.h + 72 }, p.soft, flip ? 0.01 : -0.01, 12);
+  st.draw(quiet ? 55 : 100, W - (quiet ? 110 : 200), top, "center");
+  if (num) modBurst(ctx, f, s.title.weight, flip ? W - 170 : 170, fy + 210, 112, acc, num, flip ? 0.14 : -0.14);
+  if (cap.length >= 2 && gcut) { tag(ctx, f.sans, cap[seed % cap.length], flip ? W - 350 : 60, H - 330, 26, p.fg, { rot: flip ? 0.06 : -0.06, radius: 8 }); }
+  if (hasCta) smallCta(ctx, a, f, 110, W - 220, H - 60, p.fg, acc, "center", p.onAccent);
+};
+LAYOUTS.mod = drawMod;
+
 LAYOUTS.deco = drawDeco; LAYOUTS["deco-multi"] = drawDeco;
 LAYOUTS.bigtype = drawBigtype; LAYOUTS.glass = drawGlass; LAYOUTS["badge-quad"] = drawBadgeQuad; LAYOUTS.collage = drawCollage;
 
@@ -2682,6 +2993,7 @@ export function studioPhotoCount(layout: StudioLayout, spec?: StudioSpec): numbe
   if (["panel", "overlay", "card", "window", "label", "band", "matte", "highlight", "bigtype", "glass", "deco"].includes(layout)) return 1;
   if (layout === "collage" && spec?.collage) return COLLAGE_N[spec.collage.grid] ?? 4;
   if (layout === "quad4") return 4;
+  if (layout === "mod") { const k = spec?.mod?.kind; return k === "bento" || k === "board" ? spec?.mod?.n ?? 4 : k === "duo" ? 2 : k === "cutboard" ? 3 : 1; }
   if (layout === "white") return spec?.white?.kind?.startsWith("w") ? 4 : 1;
   if (layout === "top1") return spec?.top?.kind === "sidecol" ? 2 : 1;
   if (layout === "poster") { const k = spec?.poster?.kind; return k === "diamond" ? 6 : k === "diagonal" || k === "numbered" || k === "herocaps" || k === "stickers" ? 4 : 1; }

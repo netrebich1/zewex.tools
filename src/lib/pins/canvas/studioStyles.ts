@@ -14,6 +14,7 @@ import { studioPhotoCount } from "./studio";
 import type { StyleCount, StyleSpec } from "./styleSpec";
 import { LIKED_STYLES } from "./studioLiked";
 import { TOP_STYLES } from "./studioTop";
+import { MOD27_STYLES } from "./studioMod27";
 import { MEN_TOP_STYLES } from "./studioTopMen";
 import { TATTOO_TOP_STYLES } from "./studioTopTattoo";
 import { DECOR_TOP_STYLES, decorGroup, type DecorGroup } from "./studioTopDecor";
@@ -451,6 +452,8 @@ export const STUDIO_STYLES: Array<{ id: string; category: string; spec: StyleSpe
   ...LIKED_STYLES.map((x) => style("women", `zxw:${x.id}`, x.name, x.studio, x.palettes)),
   // Пачка по нашим топ-пинам и ночной выдаче (16.12.2026): постеры, коллажи на 4 фото, стекло, белые — см. studioTop.ts.
   ...TOP_STYLES.map((x) => style("women", `zxw:${x.id}`, x.name, x.studio, x.palettes)),
+  // Пачка «2027» (18.12.2026): наклейки, ленты, свечение, узорные рамки, бенто, доски — см. studioMod27.ts.
+  ...MOD27_STYLES.map((x) => style("women", `zxw:${x.id}`, x.name, x.studio, x.palettes)),
   ...generate("women", "zxw", 36, [...Object.values(WP2), ...Object.values(WP)], Object.values(WP3)),
   ...generate("kids", "zxk", 32, [...Object.values(KP2), ...Object.values(KP)]),
   // Мужская база по женским пачкам tp-* и lk-* (16.12.2026): свои шрифты, цвета и подписи — см. studioTopMen.ts.

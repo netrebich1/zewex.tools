@@ -221,9 +221,11 @@ export const canvasStage: StageHandler = async (ctx) => {
       let cutout: Buffer | null = null;
       const st0 = style.spec.studio, big = st0?.layout === "bigtype" ? st0.big : undefined;
       // Фигура без фона нужна и постерам (сцена, список, буквы за фигурой), и белым пинам с фигурой (16.12.2026).
-      const figureTpl = (big?.mode === "side" && !!big.solid) || (st0?.layout === "poster" && (st0.poster?.kind === "stage" || st0.poster?.kind === "sidelist" || (st0.poster?.kind === "behind" && !st0.poster.masthead))) || (st0?.layout === "white" && (st0.white?.kind === "cstripe" || st0.white?.kind === "cframe"));
+      // Пачка «2027»: фигура-наклейка (1 фото) и доска с фигурой (3 фото, фигура — первое).
+      const modFigure = st0?.layout === "mod" && (st0.mod?.kind === "cutsticker" || st0.mod?.kind === "cutboard");
+      const figureTpl = (big?.mode === "side" && !!big.solid) || (st0?.layout === "poster" && (st0.poster?.kind === "stage" || st0.poster?.kind === "sidelist" || (st0.poster?.kind === "behind" && !st0.poster.masthead))) || (st0?.layout === "white" && (st0.white?.kind === "cstripe" || st0.white?.kind === "cframe")) || modFigure;
       const framing = choice.ranks.get(photoUrls[0])?.framing;
-      if (cutOn && photos.length === 1 && figureTpl && (!framing || framing === "full")) {
+      if (cutOn && (photos.length === 1 || st0?.mod?.kind === "cutboard") && figureTpl && (!framing || framing === "full")) {
         let c = cutOnce.get(photoUrls[0]);
         if (!c) { c = cutoutFor(photoUrls[0], (m) => ctx.log(m), ctx.signal); cutOnce.set(photoUrls[0], c); cutTried++; }
         const cut = await c;

@@ -596,7 +596,7 @@ export function validateStyle(spec: StyleSpec): string[] {
     else if (spec.counts.length !== 1 || spec.counts[0] !== studioPhotoCount(st.layout, st)) out.push(`Studio: раскладке ${st.layout} нужно ровно ${studioPhotoCount(st.layout, st)} фото`);
     for (const fam of [st.fonts.title, st.fonts.sans, st.fonts.script]) if (fam && !fontSupports(fam, "latin")) out.push(`Studio: шрифт ${fam} не поддерживает латиницу`);
     if (st.title.scriptLast && !st.fonts.script) out.push("Studio: рукописное слово без script-шрифта");
-    if (st.title.min > st.title.max || st.title.max > (["bigtype", "collage", "deco", "deco-multi", "badge-quad", "glass", "poster", "quad4", "top1", "tobi", "white"].includes(st.layout) ? 440 : 200) || st.title.min < 34) out.push(`Studio: кегль ${st.title.min}–${st.title.max} вне 34–200`);
+    if (st.title.min > st.title.max || st.title.max > (["bigtype", "collage", "deco", "deco-multi", "badge-quad", "glass", "poster", "quad4", "top1", "tobi", "white", "mod"].includes(st.layout) ? 440 : 200) || st.title.min < 34) out.push(`Studio: кегль ${st.title.min}–${st.title.max} вне 34–200`);
     if (st.number && !spec.number) out.push("Studio: цифра задана в studio, но нет number у стиля");
   }
 
@@ -609,7 +609,13 @@ export function validateStyle(spec: StyleSpec): string[] {
     const fgOnBg = contrast(p.fg, p.bg);
     // Заголовок с обводкой по фото: fg палитры — цвет обводки, сам текст белый; контраст fg/bg тут не про читаемость.
     const outlined = spec.studio?.poster?.kind === "outline" || spec.studio?.quad?.kind === "quadout";
-    if (fgOnBg < CONTRAST_TEXT && !outlined) out.push(`Палитра ${label}: текст на фоне ${round2(fgOnBg)} < ${CONTRAST_TEXT}`);
+    // Пачка «2027» (mod): заголовок всегда крупный (порог 3:1) и стоит на своей подложке — карточке soft, плитке акцента или фоне.
+    const md = spec.studio?.layout === "mod" ? spec.studio.mod : undefined;
+    if (md) {
+      const k = md.kind, quietCut = k === "cutsticker" && ["solid", "paper", "aura"].includes(md.pat ?? "checker");
+      const under = k === "bento" ? null : k === "frame" || k === "board" || k === "cutboard" || (k === "duo" && (md.pat ?? "solid") !== "solid") || (k === "cutsticker" && !quietCut) ? p.soft : p.bg;
+      if (under && contrast(p.fg, under) < CONTRAST_ACCENT) out.push(`Палитра ${label}: заголовок на подложке ${round2(contrast(p.fg, under))} < ${CONTRAST_ACCENT}`);
+    } else if (fgOnBg < CONTRAST_TEXT && !outlined) out.push(`Палитра ${label}: текст на фоне ${round2(fgOnBg)} < ${CONTRAST_TEXT}`);
     const onAcc = contrast(p.onAccent, p.accent);
     if (onAcc < CONTRAST_ACCENT) out.push(`Палитра ${label}: текст на акценте ${round2(onAcc)} < ${CONTRAST_ACCENT}`);
     if (spec.title.accentWord && contrast(p.accent, p.bg) < CONTRAST_TEXT) {
