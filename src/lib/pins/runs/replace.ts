@@ -167,7 +167,8 @@ export async function cleanupReplacedMedia(siteId: string, creds: WpCreds, opts:
       }
     }
   };
-  await Promise.all([one(), one()]);
+  // 4 запроса сразу: при 2 выходило ~52 картинки в минуту (замер 18.12 на ideas-4-inspiration.com), прогон на 9 тыс. пинов чистился бы 3 часа.
+  await Promise.all([one(), one(), one(), one()]);
   out.left = rows.length - out.deleted - out.missing - out.skipped;
   return out;
 }
