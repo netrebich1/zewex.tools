@@ -15,8 +15,9 @@ import { readFileSync, statfsSync, writeFileSync } from "fs";
 import { join } from "path";
 import { prisma } from "@/lib/db";
 
-type Item = { domain: string; args: string[]; state: "queued" | "started" | "failed"; runId?: string; note?: string; anyServer?: boolean; at?: string };
-type Queue = { paused?: boolean; maxActive: number; minPortalGb: number; minWpGb: number; items: Item[] };
+type Item = { domain: string; args: string[]; state: "queued" | "started" | "failed"; runId?: string; note?: string; anyServer?: boolean; at?: string; clean?: "pending" | "done"; cleanNote?: string };
+/** noCleanup: прогоны создаются без удаления картинок (пока идёт сверка пробного сайта); после снятия флага подаватель добирает удаление сам. */
+type Queue = { paused?: boolean; noCleanup?: boolean; maxActive: number; minPortalGb: number; minWpGb: number; items: Item[] };
 
 const STORAGE = process.env.PINS_STORAGE_DIR || join(process.cwd(), "storage");
 const FILE = join(STORAGE, "pins", "replace-queue.json");
@@ -27,6 +28,24 @@ const stamp = () => new Date().toISOString().slice(0, 16);
 async function main() {
   const q = JSON.parse(readFileSync(FILE, "utf8")) as Queue;
   if (q.paused) return console.log(`${stamp()} очередь на паузе`);
+  // Удаление картинок, отложенное на время сверки: по одному сайту за проход, когда его прогон закончен.
+  if (!q.noCleanup && !dry) {
+    for (const it of q.items.filter((i) => i.clean === "pending" && i.runId)) {
+      const run = await prisma.pinRun.findUnique({ where: { id: it.runId! }, select: { status: true } });
+      if (run?.status !== "DONE") continue;
+      try {
+        const out = execFileSync("npx", ["tsx", "scripts/pins/replace-run.ts", it.domain, "--clean", "--apply"], { encoding: "utf8", timeout: 3_000_000 });
+        it.cleanNote = `${stamp()} ${out.trim().split("\n").slice(-1)[0].slice(0, 300)}`;
+        // Готово, когда на сайте ничего не осталось или остались только те, что защита удалять не даёт (имя не совпало, прикреплены к записи).
+        if (/"left":0[,}]/.test(out) || /на сайте 0\s*$/.test(out.trim()) || (/"deleted":0,"missing":0/.test(out) && /"failed":0/.test(out))) it.clean = "done";
+      } catch (e) {
+        it.cleanNote = `${stamp()} сбой: ${String((e as { stderr?: string; message?: string }).stderr || (e as Error).message).slice(0, 300)}`;
+      }
+      console.log(`${stamp()} ${it.domain}: удаление картинок — ${it.cleanNote}`);
+      writeFileSync(FILE, JSON.stringify(q, null, 1));
+      break;
+    }
+  }
   const left = q.items.filter((i) => i.state === "queued");
   if (!left.length) return console.log(`${stamp()} очередь пуста`);
   const fs = statfsSync(STORAGE);
@@ -55,7 +74,8 @@ async function main() {
     }
     if (dry) { console.log(`${stamp()} запустил бы ${it.domain} ${it.args.join(" ")}`); active++; if (srv) busyOn.set(srv.host, (busyOn.get(srv.host) ?? 0) + 1); continue; }
     try {
-      const out = execFileSync("npx", ["tsx", "scripts/pins/replace-run.ts", it.domain, ...it.args, "--apply"], { encoding: "utf8", timeout: 600_000 });
+      const out = execFileSync("npx", ["tsx", "scripts/pins/replace-run.ts", it.domain, ...it.args, ...(q.noCleanup ? ["--no-cleanup"] : []), "--apply"], { encoding: "utf8", timeout: 600_000 });
+      if (q.noCleanup) it.clean = "pending";
       it.runId = /создан прогон (\S+)/.exec(out)?.[1];
       it.state = it.runId ? "started" : "failed";
       it.note = out.trim().split("\n").slice(-2).join(" | ").slice(0, 700);

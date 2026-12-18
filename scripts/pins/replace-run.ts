@@ -12,6 +12,7 @@
  * --extra=N       сверх замены добавить N Canvas на каждую статью (встают в расписание как обычный прогон)
  * --from          не трогать пины раньше этого дня (по умолчанию — через 3 дня от сегодня)
  * --per-day       сколько добавочных пинов в день; с --insert-total — «вклинить» с общим лимитом дня
+ * --no-cleanup    картинки снятых пинов с сайта не удалять (потом отдельно: --clean --apply)
  * Без --apply только печатает план.
  */
 import { setDefaultResultOrder } from "dns";
@@ -64,7 +65,7 @@ async function main() {
   const extra = Math.max(0, Number(flag("extra") ?? 0) || 0);
   // Граница по умолчанию — через 3 дня: прогон успевает дорисоваться, и число новых пинов сходится с числом снимаемых.
   const from = flag("from") ?? addDays(dayKey(new Date()), 3);
-  const cfg: ReplaceCfg = { sourceRunIds: runIds, keepPhotos: Math.max(0, Number(flag("keep") ?? 2)), from };
+  const cfg: ReplaceCfg = { sourceRunIds: runIds, keepPhotos: Math.max(0, Number(flag("keep") ?? 2)), from, ...(has("no-cleanup") ? { noCleanup: true } : {}) };
   const plan = await replacePlan(prisma, site.id, cfg);
 
   // Статьи: по адресу берём самую свежую страницу источников (ключ, доски, тема уже определены — повторно не платим).
