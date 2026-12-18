@@ -92,7 +92,9 @@ async function main() {
   for (const a of ahead) if (a.scheduledAt) perDay.set(dayKey(a.scheduledAt), (perDay.get(dayKey(a.scheduledAt)) ?? 0) + 1);
   const days = [...perDay.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   const typical = Math.min(100, Math.max(0, ...days.slice(0, 14).map((d) => d[1])));
-  const dayN = Math.max(1, Number(flag("per-day") ?? 0) || typical || 100);
+  // Добавочные пины по умолчанию растягиваются на оставшееся расписание сайта (не меньше 14 дней), чтобы дневной шаг сайта не прыгал.
+  const spread = Math.min(100, Math.max(5, Math.ceil((total - slots) / Math.max(14, days.length))));
+  const dayN = Math.max(1, Number(flag("per-day") ?? 0) || spread);
   const insertTotal = Math.max(0, Number(flag("insert-total") ?? 0) || 0);
 
   const set = await prisma.pinSet.findFirst({ where: { siteId: site.id, setKind: "canvas", name: SET_NAME }, select: { id: true, styleIds: true } });
