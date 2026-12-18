@@ -18,6 +18,7 @@ import { MOD27_STYLES } from "./studioMod27";
 import { MEN_TOP_STYLES } from "./studioTopMen";
 import { TATTOO_TOP_STYLES } from "./studioTopTattoo";
 import { DECOR_TOP_STYLES, decorGroup, type DecorGroup } from "./studioTopDecor";
+import { DECOR_MOD27_STYLES, decorMod27Group } from "./studioMod27Decor";
 
 export const AUDIENCE_TAG_PREFIX = "aud:";
 /** Метка пачки «Новый Canvas» — по ней стили пачки отличаются от старых общих. */
@@ -465,6 +466,8 @@ export const STUDIO_STYLES: Array<{ id: string; category: string; spec: StyleSpe
   ...generate("wedding", "zxd", 24, [...Object.values(DP2), ...Object.values(DP)]),
   // Декор-база (17.12.2026): раскладки по разбору топ-пинов декор-сайтов, свои палитры, шрифты и подписи — см. studioTopDecor.ts.
   ...DECOR_TOP_STYLES.map((x) => style("interior", `zxi:${x.id}`, x.name, x.studio, x.palettes)),
+  // Декор-пачка «2027» (18.12.2026): галерея в рамах, выкраски, мудборд, узорные рамки, доски, бенто — см. studioMod27Decor.ts.
+  ...DECOR_MOD27_STYLES.map((x) => style("interior", `zxi:${x.id}`, x.name, x.studio, x.palettes)),
   ...generate("interior", "zxi", 36, Object.values(IP)),
 ];
 
@@ -525,5 +528,6 @@ export const DECOR_THEME_SET_NAMES: Record<DecorGroup, string> = { glass: "Де�
 export function decorThemeSets(): Array<{ name: string; styleIds: string[] }> {
   const by: Record<DecorGroup, string[]> = { glass: [], type: [], collage: [] };
   for (const x of DECOR_TOP_STYLES) by[decorGroup(x.id, x.studio, studioPhotoCount(x.studio.layout, x.studio))].push(`zxi:${x.id}`);
+  for (const x of DECOR_MOD27_STYLES) by[decorMod27Group(x.studio, studioPhotoCount(x.studio.layout, x.studio))].push(`zxi:${x.id}`);
   return (Object.keys(by) as DecorGroup[]).map((g) => ({ name: DECOR_THEME_SET_NAMES[g], styleIds: by[g] }));
 }

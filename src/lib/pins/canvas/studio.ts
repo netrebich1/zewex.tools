@@ -114,8 +114,8 @@ export interface StudioSpec {
   /** tobi: стекло или крупный текст; место (pos) по умолчанию выбирается по фото, цвет стекла и выделения — из фото. */
   tobi?: { kind: "card" | "frame" | "bar" | "lines" | "shade" | "outline"; pos?: "auto" | "top" | "bottom"; dark?: boolean };
   /** white: белые коллажи (w*) и белые пины с вырезанной фигурой (c*). */
-  /** mod: вид пина пачки «2027»; pat — узор фона, n — число фото (bento, board). */
-  mod?: { kind: "sticker" | "tape" | "aura" | "frame" | "ticker" | "corner" | "bento" | "duo" | "board" | "cutboard" | "cutsticker"; pos?: "auto" | "top" | "bottom" | "mid"; pat?: "solid" | "grid" | "dots" | "checker" | "plaid" | "stripes" | "aura" | "paper"; n?: 2 | 3 | 4 | 6; flip?: boolean; inv?: boolean; align?: "left" | "center" };
+  /** mod: вид пина пачки «2027»; pat — узор фона, n — число фото (bento, board, gallery). Декор: gallery — фото в рамах, chip — карточка-выкраска, mood — мудборд. */
+  mod?: { kind: "sticker" | "tape" | "aura" | "frame" | "ticker" | "corner" | "bento" | "duo" | "board" | "cutboard" | "cutsticker" | "gallery" | "chip" | "mood"; pos?: "auto" | "top" | "bottom" | "mid"; pat?: "solid" | "grid" | "dots" | "checker" | "plaid" | "stripes" | "aura" | "paper" | "terrazzo" | "scallop" | "linen"; n?: 2 | 3 | 4 | 6; flip?: boolean; inv?: boolean; align?: "left" | "center" };
   white?: { kind: "wtop" | "wmid" | "whero3" | "wstair" | "cstripe" | "cframe"; flip?: boolean };
   /** top1: вид пина по нашим топовым. */
   top?: { kind: "swash" | "yearsplit" | "sandwich" | "sidecol" | "checklist" | "kraft" | "tornstrip" | "swatches" | "didone" | "cornernum" | "archline" | "ribbon" | "tiles"; flip?: boolean };
@@ -2654,7 +2654,7 @@ const drawWhite: Draw = (ctx, a0, f) => {
 LAYOUTS.white = drawWhite;
 /* ---------- mod: пачка «2027» — наклейки, ленты, градиент, узорные рамки, бенто-коллажи, доски (2026-12-18) ---------- */
 
-type ModPat = "solid" | "grid" | "dots" | "checker" | "plaid" | "stripes" | "aura" | "paper";
+type ModPat = "solid" | "grid" | "dots" | "checker" | "plaid" | "stripes" | "aura" | "paper" | "terrazzo" | "scallop" | "linen";
 
 /** Фон-узор: клетка-миллиметровка, горох, шахматка, шотландка (Plaidstruck 2027), полосы, цветные пятна, бумага. */
 function modPattern(ctx: Ctx2D, pat: ModPat, b: Box, c1: string, c2: string, c3: string, seed: number) {
@@ -2682,6 +2682,25 @@ function modPattern(ctx: Ctx2D, pat: ModPat, b: Box, c1: string, c2: string, c3:
     blob(b.x + b.w * (0.1 + r() * 0.2), b.y + b.h * (0.1 + r() * 0.15), b.w * 0.75, c2);
     blob(b.x + b.w * (0.75 + r() * 0.2), b.y + b.h * (0.45 + r() * 0.15), b.w * 0.8, c3);
     blob(b.x + b.w * (0.15 + r() * 0.2), b.y + b.h * (0.85 + r() * 0.1), b.w * 0.7, mix(c2, c3, 0.5));
+  } else if (pat === "terrazzo") {
+    // Терраццо: россыпь неровных камешков трёх тонов.
+    const cols = [c2, c3, mix(c2, c3, 0.5), mix(c1, "#000000", 0.16)];
+    for (let i = 0; i < 230; i++) {
+      const cx = b.x + r() * b.w, cy = b.y + r() * b.h, rad = 9 + r() * 20, k = 4 + Math.floor(r() * 3), a0 = r() * Math.PI;
+      ctx.fillStyle = rgba(cols[i % cols.length], 0.78); ctx.beginPath();
+      for (let j = 0; j < k; j++) { const an = a0 + (j / k) * Math.PI * 2, rr = rad * (0.55 + r() * 0.45); if (j) ctx.lineTo(cx + Math.cos(an) * rr, cy + Math.sin(an) * rr * 0.8); else ctx.moveTo(cx + Math.cos(an) * rr, cy + Math.sin(an) * rr * 0.8); }
+      ctx.closePath(); ctx.fill();
+    }
+  } else if (pat === "scallop") {
+    // Плитка «рыбья чешуя»: ряды полукругов со сдвигом.
+    const q = 100; ctx.lineWidth = 5; ctx.strokeStyle = rgba(c2, 0.85);
+    for (let j = 0, y = b.y - q / 2; y < b.y + b.h + q; y += q / 2, j++) for (let x = b.x - q + (j % 2) * (q / 2); x < b.x + b.w + q; x += q) {
+      ctx.beginPath(); ctx.arc(x + q / 2, y, q / 2, 0, Math.PI); ctx.fillStyle = j % 4 === 1 ? rgba(c2, 0.18) : rgba(c1, 0); ctx.fill(); ctx.stroke();
+    }
+  } else if (pat === "linen") {
+    // Льняное полотно: тонкие нити вдоль и поперёк.
+    for (let y = b.y; y < b.y + b.h; y += 5) { ctx.fillStyle = `rgba(0,0,0,${0.015 + r() * 0.05})`; ctx.fillRect(b.x, y, b.w, 2); }
+    for (let x = b.x; x < b.x + b.w; x += 5) { ctx.fillStyle = `rgba(255,255,255,${0.04 + r() * 0.1})`; ctx.fillRect(x, b.y, 2, b.h); }
   } else if (pat === "paper") {
     for (let i = 0; i < 900; i++) { ctx.fillStyle = `rgba(0,0,0,${0.03 + r() * 0.05})`; ctx.fillRect(b.x + r() * b.w, b.y + r() * b.h, 2 + r() * 2, 2 + r() * 2); }
   }
@@ -2859,7 +2878,7 @@ const drawMod: Draw = (ctx, a0, f) => {
     ctx.fillStyle = acc; ctx.fillRect(flip ? W - 16 : 0, y0, 16, ch);
     st.draw(x0 + (flip ? 50 : 60), cw - 110, y0 + 50, flip ? "right" : "left");
     if (hasCta) smallCta(ctx, a, f, x0 + (flip ? 50 : 60), cw - 110, H - 50, p.fg, acc, flip ? "right" : "left", p.onAccent);
-    if (num) modBurst(ctx, f, s.title.weight, flip ? x0 + 10 : cw - 10, y0 - 6, 118, acc, num, flip ? 0.14 : -0.14);
+    if (num) modBurst(ctx, f, s.title.weight, flip ? x0 + 10 : cw - 10, y0 - 88, 118, acc, num, flip ? 0.14 : -0.14);
     return;
   }
 
@@ -2886,6 +2905,75 @@ const drawMod: Draw = (ctx, a0, f) => {
     ctx.fillStyle = acc; roundRect(ctx, mg, ty, iw, th, r); ctx.fill();
     st.draw(mg + 45, iw - 90, ty + 40, "center");
     if (hasCta) smallCta(ctx, a, f, mg + 40, iw - 80, ty + th - 32, p.onAccent, p.fg, "center", inkOn(p.fg));
+    return;
+  }
+
+  if (m.kind === "gallery") {
+    // Галерейная стена: фото в тонких рамах с паспарту на цвете стены, заголовок — «постер» в такой же раме.
+    modPattern(ctx, m.pat ?? "solid", full, p.bg, acc2, acc, seed);
+    const n = m.n === 3 ? 3 : 4, mg = 50, g = 28, iw = W - 2 * mg, frameCol = m.inv ? "#FFFFFF" : p.fg;
+    const st = wideStack(ctx, a, f, { maxW: iw - 150, maxH: 300, ink: p.fg, accent: fitContrast(acc, p.soft, 3), maxLines: 3, inlineNum: true });
+    const th = st.h + 96 + (hasCta ? 62 : 0);
+    const hang = (b: Box, fill: string) => {
+      ctx.save(); ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 22; ctx.shadowOffsetY = 10; ctx.fillStyle = frameCol; ctx.fillRect(b.x, b.y, b.w, b.h); ctx.restore();
+      ctx.fillStyle = fill; ctx.fillRect(b.x + 10, b.y + 10, b.w - 20, b.h - 20);
+    };
+    const frame = (i: number, b: Box) => { hang(b, "#FFFFFF"); photo(ctx, a, i, { x: b.x + 34, y: b.y + 34, w: b.w - 68, h: b.h - 68 }, "rect", 0); };
+    let ty = mg;
+    if (n === 3) {
+      const top = m.pos !== "bottom"; ty = top ? mg : H - mg - th;
+      const zy = top ? mg + th + g : mg, zh = H - 2 * mg - th - g, lw = Math.round(iw * 0.58), rw = iw - lw - g, hh = (zh - g) / 2, lx = m.flip ? mg + rw + g : mg, rx = m.flip ? mg : mg + lw + g;
+      frame(0, { x: lx, y: zy, w: lw, h: zh }); frame(1, { x: rx, y: zy, w: rw, h: hh }); frame(2, { x: rx, y: zy + hh + g, w: rw, h: hh });
+    } else {
+      const rem = H - 2 * mg - th - 2 * g, h1 = Math.round(rem * 0.5), h2 = rem - h1, wa = Math.round((iw - g) * 0.56), wb = iw - g - wa, inset = 64; ty = mg + h1 + g;
+      const xa = m.flip ? mg + wb + g : mg, xb = m.flip ? mg : mg + wa + g;
+      frame(0, { x: xa, y: mg, w: wa, h: h1 }); frame(1, { x: xb, y: mg + inset, w: wb, h: h1 - inset });
+      frame(2, { x: xb === mg ? mg + wa + g : mg, y: ty + th + g, w: wb, h: h2 - inset }); frame(3, { x: xb === mg ? mg : mg + wb + g, y: ty + th + g, w: wa, h: h2 });
+    }
+    hang({ x: mg, y: ty, w: iw, h: th }, p.soft);
+    st.draw(mg + 75, iw - 150, ty + 48, "center");
+    if (hasCta) smallCta(ctx, a, f, mg + 60, iw - 120, ty + th - 38, p.fg, acc, "center", p.onAccent);
+    return;
+  }
+
+  if (m.kind === "chip" || m.kind === "mood") {
+    // Образцы краски: цвета берём с первого фото; если фото почти без цвета — добираем цветами палитры.
+    const got = swatchColors(a.photos[0], a.subjects?.[0], 5), cols = [...got, ...[acc, acc2, mix(acc, p.bg, 0.5), mix(acc2, p.fg, 0.3), p.bg].filter((c) => !got.includes(c))];
+    if (m.kind === "chip") {
+      // Карточка-выкраска по фото: сверху полоса цветов комнаты, ниже заголовок.
+      const { pos } = bleed(), cw = W - 130, sh = 124, k = 5;
+      const st = wideStack(ctx, a, f, { maxW: cw - 110, maxH: 330, ink: p.fg, accent: fitContrast(acc, p.soft, 3), maxLines: 3, inlineNum: true });
+      const chh = sh + st.h + 88 + (hasCta ? 64 : 0), x0 = (W - cw) / 2, y0 = pos === "top" ? 64 : H - 64 - chh;
+      ctx.save(); ctx.translate(W / 2, y0 + chh / 2); ctx.rotate(m.flip ? 0.014 : -0.014); ctx.translate(-W / 2, -(y0 + chh / 2));
+      ctx.save(); ctx.shadowColor = "rgba(0,0,0,.32)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = 12; ctx.fillStyle = p.soft; roundRect(ctx, x0, y0, cw, chh, 18); ctx.fill(); ctx.restore();
+      ctx.save(); roundRect(ctx, x0, y0, cw, chh, 18); ctx.clip();
+      for (let i = 0; i < k; i++) { ctx.fillStyle = cols[i % cols.length]; ctx.fillRect(x0 + (cw / k) * i, y0, cw / k + 1, sh); }
+      ctx.restore();
+      st.draw(x0 + 55, cw - 110, y0 + sh + 42, "center");
+      if (hasCta) smallCta(ctx, a, f, x0 + 50, cw - 100, y0 + chh - 34, p.fg, acc, "center", p.onAccent);
+      ctx.restore();
+      return;
+    }
+    // Мудборд: большая карточка, две поменьше, ряд выкрасок и заголовок на бумажной бирке.
+    modPattern(ctx, m.pat ?? "linen", full, p.bg, acc2, acc, seed);
+    const st = wideStack(ctx, a, f, { maxW: W - 250, maxH: 290, ink: p.fg, accent: fitContrast(acc, p.soft, 3), maxLines: 3, inlineNum: true });
+    const lh = st.h + 70 + (hasCta ? 62 : 0), lw = W - 130, top = m.pos !== "bottom", ly = top ? 50 : H - 50 - lh, zy = top ? ly + lh + 34 : 50, zh = H - lh - 134, flip = !!m.flip;
+    const bx = flip ? W * 0.64 : W * 0.36, sx = flip ? W * 0.22 : W * 0.78;
+    modCard(ctx, a, 1, sx, zy + zh * 0.25, W * 0.4, zh * 0.47, flip ? -0.04 : 0.04, { tape: acc2 });
+    modCard(ctx, a, 2, sx, zy + zh * 0.75, W * 0.4, zh * 0.45, flip ? 0.03 : -0.03, { tape: acc });
+    modCard(ctx, a, 0, bx, zy + zh * 0.45, W * 0.6, zh * 0.84, flip ? 0.022 : -0.022, { tape: acc, border: 16 });
+    const cwid = 132, chh = 150, cx0 = flip ? W * 0.36 : 54, cy = zy + zh - chh * 0.5 + 6;
+    for (let i = 0; i < 4; i++) {
+      ctx.save(); ctx.translate(cx0 + cwid / 2 + i * (cwid + 8), cy + (i % 2 ? 8 : 0)); ctx.rotate((i % 2 ? 1 : -1) * (0.03 + R() * 0.04));
+      ctx.save(); ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 16; ctx.shadowOffsetY = 6; ctx.fillStyle = "#FFFFFF"; ctx.fillRect(-cwid / 2, -chh / 2, cwid, chh); ctx.restore();
+      ctx.fillStyle = cols[i % cols.length]; ctx.fillRect(-cwid / 2 + 8, -chh / 2 + 8, cwid - 16, chh - 50);
+      ctx.restore();
+    }
+    const b: Box = { x: (W - lw) / 2, y: ly, w: lw, h: lh };
+    plate(b, p.soft, flip ? 0.012 : -0.012, 10);
+    ctx.fillStyle = rgba(acc, 0.82); ctx.save(); ctx.translate(b.x + 60, b.y + 2); ctx.rotate(-0.5); ctx.fillRect(-60, -20, 120, 40); ctx.restore(); ctx.save(); ctx.translate(b.x + b.w - 60, b.y + 2); ctx.rotate(0.5); ctx.fillRect(-60, -20, 120, 40); ctx.restore();
+    st.draw(b.x + 60, b.w - 120, b.y + 38, "center");
+    if (hasCta) smallCta(ctx, a, f, b.x + 40, b.w - 80, b.y + lh - 30, p.fg, acc, "center", p.onAccent);
     return;
   }
 
@@ -2993,7 +3081,7 @@ export function studioPhotoCount(layout: StudioLayout, spec?: StudioSpec): numbe
   if (["panel", "overlay", "card", "window", "label", "band", "matte", "highlight", "bigtype", "glass", "deco"].includes(layout)) return 1;
   if (layout === "collage" && spec?.collage) return COLLAGE_N[spec.collage.grid] ?? 4;
   if (layout === "quad4") return 4;
-  if (layout === "mod") { const k = spec?.mod?.kind; return k === "bento" || k === "board" ? spec?.mod?.n ?? 4 : k === "duo" ? 2 : k === "cutboard" ? 3 : 1; }
+  if (layout === "mod") { const k = spec?.mod?.kind; return k === "bento" || k === "board" ? spec?.mod?.n ?? 4 : k === "gallery" ? (spec?.mod?.n === 3 ? 3 : 4) : k === "duo" ? 2 : k === "cutboard" || k === "mood" ? 3 : 1; }
   if (layout === "white") return spec?.white?.kind?.startsWith("w") ? 4 : 1;
   if (layout === "top1") return spec?.top?.kind === "sidecol" ? 2 : 1;
   if (layout === "poster") { const k = spec?.poster?.kind; return k === "diamond" ? 6 : k === "diagonal" || k === "numbered" || k === "herocaps" || k === "stickers" ? 4 : 1; }
