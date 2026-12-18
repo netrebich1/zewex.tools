@@ -10,7 +10,7 @@
  *
  * --runs          прогоны-источники (их статьи и их будущие пины); только этого сайта
  * --extra=N       сверх замены добавить N Canvas на каждую статью (встают в расписание как обычный прогон)
- * --from          не трогать пины раньше этого дня
+ * --from          не трогать пины раньше этого дня (по умолчанию — через 3 дня от сегодня)
  * --per-day       сколько добавочных пинов в день; с --insert-total — «вклинить» с общим лимитом дня
  * Без --apply только печатает план.
  */
@@ -21,6 +21,7 @@ import { decryptSecret } from "@/lib/crypto";
 import { mergeRecipe, type RunSettings } from "@/lib/pins/types";
 import { enqueueJob } from "@/lib/pins/jobs";
 import { hash32 } from "@/lib/pins/plan/seed";
+import { addDays } from "@/lib/pins/schedule/math";
 import { dayKey, TZ } from "@/lib/pins/runs/stats";
 import { cleanupReplacedMedia, replacePlan, type ReplaceCfg } from "@/lib/pins/runs/replace";
 import type { WpCreds } from "@/lib/pins/wp/client";
@@ -61,7 +62,9 @@ async function main() {
   if (busy.length) throw new Error(`У сайта уже идёт прогон-замена «${busy[0].name}»`);
 
   const extra = Math.max(0, Number(flag("extra") ?? 0) || 0);
-  const cfg: ReplaceCfg = { sourceRunIds: runIds, keepPhotos: Math.max(0, Number(flag("keep") ?? 2)), ...(flag("from") ? { from: flag("from") } : {}) };
+  // Граница по умолчанию — через 3 дня: прогон успевает дорисоваться, и число новых пинов сходится с числом снимаемых.
+  const from = flag("from") ?? addDays(dayKey(new Date()), 3);
+  const cfg: ReplaceCfg = { sourceRunIds: runIds, keepPhotos: Math.max(0, Number(flag("keep") ?? 2)), from };
   const plan = await replacePlan(prisma, site.id, cfg);
 
   // Статьи: по адресу берём самую свежую страницу источников (ключ, доски, тема уже определены — повторно не платим).
