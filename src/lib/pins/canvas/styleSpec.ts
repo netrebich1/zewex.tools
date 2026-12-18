@@ -613,7 +613,7 @@ export function validateStyle(spec: StyleSpec): string[] {
     const md = spec.studio?.layout === "mod" ? spec.studio.mod : undefined;
     if (md) {
       const k = md.kind, quietCut = k === "cutsticker" && ["solid", "paper", "aura"].includes(md.pat ?? "checker");
-      const under = k === "bento" ? null : k === "frame" || k === "board" || k === "cutboard" || k === "gallery" || k === "chip" || k === "mood" || (k === "duo" && (md.pat ?? "solid") !== "solid") || (k === "cutsticker" && !quietCut) ? p.soft : p.bg;
+      const under = k === "bento" ? null : k === "frame" || k === "board" || k === "cutboard" || k === "gallery" || k === "chip" || k === "mood" || k === "film" || (k === "duo" && (md.pat ?? "solid") !== "solid") || (k === "cutsticker" && !quietCut) ? p.soft : p.bg;
       if (under && contrast(p.fg, under) < CONTRAST_ACCENT) out.push(`Палитра ${label}: заголовок на подложке ${round2(contrast(p.fg, under))} < ${CONTRAST_ACCENT}`);
     } else if (fgOnBg < CONTRAST_TEXT && !outlined) out.push(`Палитра ${label}: текст на фоне ${round2(fgOnBg)} < ${CONTRAST_TEXT}`);
     const onAcc = contrast(p.onAccent, p.accent);

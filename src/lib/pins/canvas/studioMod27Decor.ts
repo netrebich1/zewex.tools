@@ -3,6 +3,8 @@
  * chip — карточка-выкраска с цветами фото, mood — мудборд из трёх карточек с образцами краски; свои узоры: рыбья чешуя, терраццо, лён.
  * Остальные виды общие с женской пачкой (studioMod27.ts), без вырезанных фигур. Цвета: краски года 2027 (Celery, Soulful Sage, Webster Green,
  * Cottage Door, Rose Earth, шоколад), Pantone Aqua Splash, баклажан, терракота, яркие Palazzo Pop. У каждого шаблона 3 палитры и 3 шрифта.
+ * Круг 19б: triptych — ширма из трёх створок, pane — окно с переплётом, tag — бирка на шнурке, stamp — почтовая марка,
+ * film — плёнка из трёх кадров, numfill — огромная цифра с фото внутри.
  * Владелец утвердил 18.12.2026 («Добавить все»).
  */
 import type { CanvasPalette } from "./recipe";
@@ -147,11 +149,56 @@ const VARIANTS: Record<string, V[]> = {
     mkV("terrazzo", { ...M("mood", { pat: "terrazzo", flip: true }), big: BIGF, fonts: { title: "Bodoni Moda", sans: SANS }, title: tc(116, 60, 1.04, 800), cta: "pill" }, AQUA, [[PF, 112, 700], ["DM Serif Display", 116, 400]], "title"),
     mkV("deep", { ...M("mood", { pat: "solid" }), big: BIG, fonts: { title: LG, sans: SANS }, title: up(200, 96, 1), cta: "pill" }, DEEP, [["Anton", 150], ["Oswald", 150, 700]], "title"),
   ],
+  // Круг 19б (18.12.2026): приёмы, которых в декоре не было. Владелец утвердил 18.12.2026 («Добавить все»).
+  // 13. Ширма: одно фото за тремя створками.
+  tr: [
+    mkV("cream", { ...M("triptych"), big: BIGF, fonts: { title: "DM Serif Display", sans: SANS }, title: tc(130, 64, 1.04), cta: "pill" }, LIGHTB, [[PF, 124, 700], ["Abril Fatface", 116, 400]], "title"),
+    mkV("deep", { ...M("triptych", { pos: "top" }), big: BIG, fonts: { title: LG, sans: SANS }, title: up(230, 104, 1), cta: "pill" }, BLOCK, [["Anton", 170], ["Oswald", 160, 700]], "title"),
+    mkV("linen", { ...M("triptych", { pat: "linen" }), big: BIGF, fonts: { title: "Poppins", sans: SANS }, title: tc(120, 62, 1.04, 800), cta: "pill" }, CALM, [["Bricolage Grotesque", 120, 800], ["Manrope", 114, 800]], "title"),
+    mkV("clay", { ...M("triptych", { pos: "top" }), big: BIGF, fonts: { title: "Bodoni Moda", sans: SANS }, title: tc(126, 64, 1.04, 800), cta: "pill" }, BLOCK2, [[PF, 122, 800], ["DM Serif Display", 126, 400]], "title"),
+  ],
+  // 14. Окно с переплётом: фото за рамой, заголовок под подоконником.
+  pn: [
+    mkV("white", { ...M("pane", { inv: true }), big: BIGF, fonts: { title: "DM Serif Display", sans: SANS }, title: tc(126, 64, 1.04), cta: "pill" }, [["#DDE5D0", "#1F2A1F", "#3F6B45"], ["#E8CFC6", "#3A1F1B", "#A4473A"], ["#D5E3EC", "#16263A", "#2F5D8A"]], [[PF, 122, 700], ["Abril Fatface", 114, 400]], "title"),
+    mkV("black", { ...M("pane"), big: BIG, fonts: { title: LG, sans: SANS }, title: up(220, 100, 1), cta: "pill" }, [["#FAF4E8", "#1B1B1B", "#C8452B"], ["#FAF4E8", "#1B1B1B", "#1F4E3D"], ["#FAF4E8", "#1B1B1B", "#1F3FD6"]], [["Anton", 160], ["Oswald", 160, 700]], "title"),
+    mkV("deep", { ...M("pane", { inv: true, pos: "top" }), big: BIGF, fonts: { title: "Poppins", sans: SANS }, title: tc(118, 60, 1.04, 800), cta: "pill" }, BLOCK, [["Bricolage Grotesque", 118, 800], ["Manrope", 112, 800]], "title"),
+    mkV("clay", { ...M("pane", { inv: true }), big: BIGF, fonts: { title: "Bodoni Moda", sans: SANS }, title: tc(124, 62, 1.04, 800), cta: "pill" }, BLOCK2, [[PF, 120, 800], ["Prata", 104, 400]], "title"),
+  ],
+  // 15. Бирка на шнурке поверх фото.
+  tg: [
+    mkV("kraft", { ...M("tag"), big: BIGF, fonts: { title: "DM Serif Display", sans: SANS }, title: tc(124, 62, 1.04), cta: "pill" }, [["#E2C79E", "#2A1B10", "#A4472A"], ["#D9CBB3", "#16301F", "#1F4E3D"], ["#EAD8C6", "#2A1428", "#7A2E6E"]], [[PF, 120, 700], ["Abril Fatface", 112, 400]], "title"),
+    mkV("cream", { ...M("tag", { flip: true }), big: BIG, fonts: { title: LG, sans: SANS }, title: up(210, 100, 1), cta: "pill" }, [["#FBF7EC", "#1B1B1B", "#C8452B"], ["#FBF7EC", "#1B1B1B", "#0E7C66"], ["#FBF7EC", "#1B1B1B", "#1F3FD6"]], [["Anton", 156], ["Oswald", 156, 700]], "title"),
+    mkV("green", { ...M("tag"), big: BIGF, fonts: { title: "Bodoni Moda", sans: SANS }, title: tc(120, 62, 1.04, 800), cta: "pill" }, BLOCK, [[PF, 116, 800], ["DM Serif Display", 122, 400]], "title"),
+    mkV("mono", { ...M("tag", { flip: true }), big: BIG, fonts: { title: "IBM Plex Mono", sans: SANS }, title: up(84, 46, 1.1, 700), cta: "pill" }, [["#FBF7EC", "#1B1B1B", "#A4473A"], ["#F1E3B8", "#2A2108", "#8A4B2D"], ["#DDE5D0", "#1F2A1F", "#3F6B45"]], [["JetBrains Mono", 84, 800], ["Jost", 112, 800]], "title"),
+    mkV("clay", { ...M("tag"), big: BIGF, fonts: { title: "Poppins", sans: SANS }, title: tc(112, 58, 1.04, 800), cta: "pill" }, BLOCK2, [["Bricolage Grotesque", 112, 800], ["Manrope", 106, 800]], "title"),
+  ],
+  // 16. Почтовая марка на конверте авиапочты.
+  sp: [
+    mkV("airmail", { ...M("stamp"), big: BIGF, fonts: { title: "DM Serif Display", sans: SANS }, title: tc(124, 62, 1.04), cta: "pill" }, [["#FBF7EC", "#16263A", "#C8321F", { accent2: "#23406B" }], ["#FBF7EC", "#1F2A1F", "#A4472A", { accent2: "#1F4E3D" }], ["#FBF7EC", "#2A1428", "#C8452B", { accent2: "#7A2E6E" }]], [[PF, 120, 700], ["Abril Fatface", 112, 400]], "title"),
+    mkV("caps", { ...M("stamp", { pos: "top", flip: true }), big: BIG, fonts: { title: LG, sans: SANS }, title: up(210, 100, 1), cta: "pill" }, [["#FFFFFF", "#1B1B1B", "#C8321F", { accent2: "#1F3FD6" }], ["#FFFFFF", "#1B1B1B", "#0E7C66", { accent2: "#E0A419" }], ["#FFFFFF", "#1B1B1B", "#A4472A", { accent2: "#3B2A20" }]], [["Anton", 156], ["Oswald", 156, 700]], "title"),
+    mkV("mono", { ...M("stamp"), big: BIG, fonts: { title: "IBM Plex Mono", sans: SANS }, title: up(84, 46, 1.1, 700), cta: "pill" }, [["#F1E3B8", "#2A2108", "#A4472A", { accent2: "#3B2A20" }], ["#E9DFCF", "#2A211B", "#23406B", { accent2: "#A4473A" }], ["#DDE5D0", "#1F2A1F", "#1F4E3D", { accent2: "#A4552D" }]], [["JetBrains Mono", 84, 800], ["Jost", 112, 800]], "title"),
+    mkV("soft", { ...M("stamp", { pos: "top" }), big: BIGF, fonts: { title: "Poppins", sans: SANS }, title: tc(114, 60, 1.04, 800), cta: "pill" }, [["#F6D9CF", "#3A1F1B", "#C8452B", { accent2: "#FFFFFF" }], ["#BFE9E6", "#0B2A33", "#0B6B73", { accent2: "#FFFFFF" }], ["#E1D9F2", "#2B2440", "#5B3FA6", { accent2: "#FFFFFF" }]], [["Bricolage Grotesque", 114, 800], ["Manrope", 108, 800]], "title"),
+  ],
+  // 17. Плёнка: три кадра на ленте с перфорацией.
+  fm: [
+    mkV("kraft", { ...M("film", { pat: "paper" }), big: BIGF, fonts: { title: "DM Serif Display", sans: SANS }, title: tc(116, 60, 1.04), cta: "pill" }, [["#D9B88A", "#2A1B10", "#A4472A", { accent2: "#FFFFFF", soft: "#FFFDF8" }], ["#CBB79A", "#16301F", "#1F4E3D", { accent2: "#FFFFFF", soft: "#FFFDF8" }], ["#E8D5C0", "#2A1428", "#7A2E6E", { accent2: "#FFFFFF", soft: "#FFFDF8" }]], [[PF, 112, 700], ["Abril Fatface", 106, 400]], "title"),
+    mkV("cream", { ...M("film", { pat: "solid", pos: "top", flip: true }), big: BIG, fonts: { title: LG, sans: SANS }, title: up(200, 96, 1), cta: "pill" }, CREAM, [["Anton", 150], ["Oswald", 150, 700]], "title"),
+    mkV("linen", { ...M("film", { pat: "linen", flip: true }), big: BIGF, fonts: { title: "Poppins", sans: SANS }, title: tc(108, 56, 1.04, 800), cta: "pill" }, CALM, [["Bricolage Grotesque", 108, 800], ["Manrope", 104, 800]], "title"),
+    mkV("mono", { ...M("film", { pat: "grid", pos: "top" }), big: BIG, fonts: { title: "IBM Plex Mono", sans: SANS }, title: up(78, 44, 1.1, 700), cta: "pill" }, CREAM, [["JetBrains Mono", 78, 800], ["Jost", 106, 800]], "title"),
+  ],
+  // 18. Огромная цифра с фото внутри.
+  nf: [
+    mkV("cream", { ...M("numfill"), big: BIGF, fonts: { title: "Abril Fatface", sans: SANS }, title: tc(116, 60, 1.04), cta: "pill" }, LIGHTB, [["Anton", 150], ["Archivo Black", 100, 400]], "title"),
+    mkV("deep", { ...M("numfill"), big: BIG, fonts: { title: "Anton", sans: SANS }, title: up(150, 76, 1.02), cta: "pill" }, BLOCK, [[LG, 200], ["Archivo Black", 96, 400]], "title"),
+    mkV("linen", { ...M("numfill", { pat: "linen" }), big: BIGF, fonts: { title: "Poppins", sans: SANS }, title: tc(110, 58, 1.04, 900), cta: "pill" }, [["#DDE5D0", "#1F2A1F", "#3F6B45", { accent2: "#B9C9A8" }], ["#E9DFCF", "#2A211B", "#8A4B2D", { accent2: "#CDBFA5" }], ["#D5E3EC", "#16263A", "#2F5D8A", { accent2: "#A9C6DE" }]], [["Bricolage Grotesque", 110, 800], ["Archivo Black", 98, 400]], "title"),
+    mkV("pop", { ...M("numfill"), big: BIG, fonts: { title: "Archivo Black", sans: SANS }, title: up(100, 54, 1.04), cta: "pill" }, [["#F2C230", "#1B1B1B", "#C8321F"], ["#BFE9E6", "#0B2A33", "#0B6B73"], ["#F6D9CF", "#3A1F1B", "#C8452B"]], [["Unbounded", 84, 800], ["Anton", 150]], "title"),
+  ],
 };
 
 const GROUP_NAME: Record<string, string> = {
   st: "Буквы-наклейки", tp: "Строки на лентах", au: "Свечение у края", fr: "Узорная рамка", tk: "Блок и бегущая строка", co: "Карточка от угла",
   be: "Бенто-коллаж", du: "Два фото лесенкой", bo: "Доска из карточек", ga: "Галерея в рамах", ch: "Карточка-выкраска", mo: "Мудборд",
+  tr: "Ширма из трёх створок", pn: "Окно с переплётом", tg: "Бирка на шнурке", sp: "Почтовая марка", fm: "Плёнка", nf: "Цифра с фото",
 };
 /** Приставка id стилей этой пачки (после `zxi:`). */
 export const DECOR_MOD27_PREFIX = "m27-";

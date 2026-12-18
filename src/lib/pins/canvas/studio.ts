@@ -115,7 +115,7 @@ export interface StudioSpec {
   tobi?: { kind: "card" | "frame" | "bar" | "lines" | "shade" | "outline"; pos?: "auto" | "top" | "bottom"; dark?: boolean };
   /** white: белые коллажи (w*) и белые пины с вырезанной фигурой (c*). */
   /** mod: вид пина пачки «2027»; pat — узор фона, n — число фото (bento, board, gallery). Декор: gallery — фото в рамах, chip — карточка-выкраска, mood — мудборд. */
-  mod?: { kind: "sticker" | "tape" | "aura" | "frame" | "ticker" | "corner" | "bento" | "duo" | "board" | "cutboard" | "cutsticker" | "gallery" | "chip" | "mood"; pos?: "auto" | "top" | "bottom" | "mid"; pat?: "solid" | "grid" | "dots" | "checker" | "plaid" | "stripes" | "aura" | "paper" | "terrazzo" | "scallop" | "linen"; n?: 2 | 3 | 4 | 6; flip?: boolean; inv?: boolean; align?: "left" | "center" };
+  mod?: { kind: "sticker" | "tape" | "aura" | "frame" | "ticker" | "corner" | "bento" | "duo" | "board" | "cutboard" | "cutsticker" | "gallery" | "chip" | "mood" | "triptych" | "pane" | "tag" | "stamp" | "film" | "numfill"; pos?: "auto" | "top" | "bottom" | "mid"; pat?: "solid" | "grid" | "dots" | "checker" | "plaid" | "stripes" | "aura" | "paper" | "terrazzo" | "scallop" | "linen"; n?: 2 | 3 | 4 | 6; flip?: boolean; inv?: boolean; align?: "left" | "center" };
   white?: { kind: "wtop" | "wmid" | "whero3" | "wstair" | "cstripe" | "cframe"; flip?: boolean };
   /** top1: вид пина по нашим топовым. */
   top?: { kind: "swash" | "yearsplit" | "sandwich" | "sidecol" | "checklist" | "kraft" | "tornstrip" | "swatches" | "didone" | "cornernum" | "archline" | "ribbon" | "tiles"; flip?: boolean };
@@ -2977,6 +2977,121 @@ const drawMod: Draw = (ctx, a0, f) => {
     return;
   }
 
+  if (m.kind === "triptych" || m.kind === "pane") {
+    // Одно фото за «ширмой» из трёх створок (triptych) или за оконным переплётом (pane); заголовок на поле пина.
+    modPattern(ctx, m.pat ?? "solid", full, p.bg, acc2, acc, seed);
+    const st = wideStack(ctx, a, f, { maxW: W - 190, maxH: 320, ink: p.fg, accent: fitContrast(acc, p.bg, 3), maxLines: 3, inlineNum: true });
+    const th = st.h + 56 + (hasCta ? 66 : 0), top = m.pos === "top", mg = 50, ty = top ? 54 : H - 50 - th, zy = top ? ty + th + 34 : 50, zh = H - th - 140;
+    const box: Box = { x: mg, y: zy, w: W - 2 * mg, h: zh };
+    if (m.kind === "triptych") {
+      const g = 22, pw = (box.w - 2 * g) / 3, drop = 46;
+      for (let i = 0; i < 3; i++) {
+        const b: Box = { x: box.x + i * (pw + g), y: box.y + (i === 1 ? 0 : drop), w: pw, h: box.h - (i === 1 ? 0 : drop) - (i === 1 ? drop : 0) };
+        ctx.save(); ctx.shadowColor = "rgba(0,0,0,.25)"; ctx.shadowBlur = 22; ctx.shadowOffsetY = 10; ctx.fillStyle = p.fg; roundRect(ctx, b.x, b.y, b.w, b.h, 36); ctx.fill(); ctx.restore();
+        ctx.save(); roundRect(ctx, b.x, b.y, b.w, b.h, 36); ctx.clip(); photo(ctx, a, 0, box, "rect", 0); ctx.restore();
+      }
+    } else {
+      const frameCol = m.inv ? "#FFFFFF" : p.fg, fr = 20, bar = 14, sill = 28;
+      ctx.save(); ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 26; ctx.shadowOffsetY = 10; ctx.fillStyle = frameCol; ctx.fillRect(box.x, box.y, box.w, box.h - sill); ctx.restore();
+      const inner: Box = { x: box.x + fr, y: box.y + fr, w: box.w - 2 * fr, h: box.h - sill - 2 * fr };
+      photo(ctx, a, 0, inner, "rect", 0);
+      ctx.fillStyle = frameCol; ctx.fillRect(inner.x + inner.w / 2 - bar / 2, inner.y, bar, inner.h);
+      for (let k = 1; k < 3; k++) ctx.fillRect(inner.x, inner.y + (inner.h / 3) * k - bar / 2, inner.w, bar);
+      ctx.save(); ctx.shadowColor = "rgba(0,0,0,.25)"; ctx.shadowBlur = 14; ctx.shadowOffsetY = 6; ctx.fillRect(box.x - 22, box.y + box.h - sill, box.w + 44, sill); ctx.restore();
+    }
+    st.draw(95, W - 190, ty + 26, "center");
+    if (hasCta) smallCta(ctx, a, f, 90, W - 180, ty + th - 22, p.fg, acc, "center", p.onAccent);
+    return;
+  }
+
+  if (m.kind === "tag") {
+    // Бирка на шнурке поверх фото (Room Service 2027): заголовок на бумажном ярлыке со срезанными углами.
+    const { pos } = bleed(), tw = 660, label = (a.captions?.label ?? "").trim();
+    const st = wideStack(ctx, a, f, { maxW: tw - 130, maxH: 360, ink: p.fg, accent: fitContrast(acc, p.bg, 3), maxLines: 4, inlineNum: true });
+    const hgt = 150 + (label ? 44 : 0) + st.h + 60 + (hasCta ? 66 : 0), y0 = pos === "top" ? 120 : H - 80 - hgt, x0 = (W - tw) / 2, cut = 74;
+    shadeAt(pos, hgt + 260, 0.22);
+    ctx.save(); ctx.translate(W / 2, y0 + hgt / 2); ctx.rotate(m.flip ? 0.03 : -0.03); ctx.translate(-W / 2, -(y0 + hgt / 2));
+    const shape = () => { ctx.beginPath(); ctx.moveTo(x0 + cut, y0); ctx.lineTo(x0 + tw - cut, y0); ctx.lineTo(x0 + tw, y0 + cut); ctx.lineTo(x0 + tw, y0 + hgt); ctx.lineTo(x0, y0 + hgt); ctx.lineTo(x0, y0 + cut); ctx.closePath(); };
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.36)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = 14; ctx.fillStyle = p.bg; shape(); ctx.fill(); ctx.restore();
+    ctx.strokeStyle = rgba(p.fg, 0.55); ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x0 + cut + 6, y0 + 18); ctx.lineTo(x0 + tw - cut - 6, y0 + 18); ctx.lineTo(x0 + tw - 18, y0 + cut + 6); ctx.lineTo(x0 + tw - 18, y0 + hgt - 18); ctx.lineTo(x0 + 18, y0 + hgt - 18); ctx.lineTo(x0 + 18, y0 + cut + 6); ctx.closePath(); ctx.stroke();
+    // люверс и шнурок
+    const hx = W / 2, hy = y0 + 74;
+    ctx.strokeStyle = acc; ctx.lineWidth = 7; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(hx - 6, hy); ctx.quadraticCurveTo(hx - 70, y0 - 60, hx - 20, y0 - 150); ctx.stroke(); ctx.beginPath(); ctx.moveTo(hx + 6, hy); ctx.quadraticCurveTo(hx + 80, y0 - 40, hx + 30, y0 - 150); ctx.stroke();
+    ctx.fillStyle = acc; ctx.beginPath(); ctx.arc(hx, hy, 30, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = mix(p.fg, "#000000", 0.4); ctx.beginPath(); ctx.arc(hx, hy, 14, 0, Math.PI * 2); ctx.fill();
+    let ty = y0 + 138;
+    if (label) { const t = label.toLocaleUpperCase(); setFont(ctx, f.sans, 700, 25); const tr = 5, w = trackedWidth(ctx, t, tr); ctx.fillStyle = rgba(p.fg, 0.8); drawTracked(ctx, t, W / 2 - w / 2, ty + 20, tr); ty += 44; }
+    st.draw(x0 + 65, tw - 130, ty + 10, "center");
+    if (hasCta) smallCta(ctx, a, f, x0 + 60, tw - 120, y0 + hgt - 42, p.fg, acc, "center", p.onAccent);
+    ctx.restore();
+    return;
+  }
+
+  if (m.kind === "stamp") {
+    // Конверт авиапочты: косая полосатая кайма, фото — почтовая марка с зубцами, заголовок под ней (Hard Copy 2027).
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.rect(30, 30, W - 60, H - 60); ctx.clip("evenodd");
+    ctx.translate(W / 2, H / 2); ctx.rotate(-Math.PI / 4);
+    for (let x = -1400, i = 0; x < 1400; x += 44, i++) { ctx.fillStyle = i % 3 === 0 ? acc : i % 3 === 1 ? p.bg : acc2; ctx.fillRect(x, -1400, 44, 2800); }
+    ctx.restore();
+    const num = a.ideaCount ? String(a.ideaCount) : "";
+    const st = wideStack(ctx, num ? noNum(a) : a, f, { maxW: W - 220, maxH: 320, ink: p.fg, accent: fitContrast(acc, p.bg, 3), maxLines: 3, inlineNum: true });
+    const th = st.h + 50 + (hasCta ? 66 : 0), top = m.pos === "top", ty = top ? 84 : H - 80 - th, sy = top ? ty + th + 40 : 84, shh = H - th - 210, sx = 96, sw = W - 2 * sx, paper = "#FFFFFF";
+    ctx.save(); ctx.translate(W / 2, sy + shh / 2); ctx.rotate(m.flip ? 0.018 : -0.018); ctx.translate(-W / 2, -(sy + shh / 2));
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.28)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 10; ctx.fillStyle = paper; ctx.fillRect(sx, sy, sw, shh); ctx.restore();
+    ctx.fillStyle = p.bg; const pr = 11, step = 36;
+    for (let x = sx + step / 2; x < sx + sw; x += step) { ctx.beginPath(); ctx.arc(x, sy, pr, 0, Math.PI * 2); ctx.arc(x, sy + shh, pr, 0, Math.PI * 2); ctx.fill(); }
+    for (let y = sy + step / 2; y < sy + shh; y += step) { ctx.beginPath(); ctx.arc(sx, y, pr, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(sx + sw, y, pr, 0, Math.PI * 2); ctx.fill(); }
+    photo(ctx, a, 0, { x: sx + 34, y: sy + 34, w: sw - 68, h: shh - 68 }, "rect", 0);
+    ctx.restore();
+    if (num) modBurst(ctx, f, s.title.weight, m.flip ? sx + 40 : sx + sw - 40, top ? sy + shh - 30 : sy + 30, 104, acc, num, m.flip ? 0.12 : -0.12);
+    st.draw(110, W - 220, ty + 20, "center");
+    if (hasCta) smallCta(ctx, a, f, 100, W - 200, ty + th - 20, p.fg, acc, "center", p.onAccent);
+    return;
+  }
+
+  if (m.kind === "film") {
+    // Плёнка: три кадра на тёмной ленте с перфорацией, заголовок на бумажной бирке (Hard Copy 2027).
+    modPattern(ctx, m.pat ?? "paper", full, p.bg, acc2, acc, seed);
+    const st = wideStack(ctx, a, f, { maxW: W - 250, maxH: 290, ink: p.fg, accent: fitContrast(acc, p.soft, 3), maxLines: 3, inlineNum: true });
+    const lh = st.h + 70 + (hasCta ? 62 : 0), lw = W - 130, top = m.pos === "top", ly = top ? 50 : H - 50 - lh;
+    const sw = 690, sx = (W - sw) / 2, side = 70, zy = top ? ly + lh + 10 : 30, zh = H - lh - 90, g = 22, fh = (zh - 2 * g) / 3, film = "#17171A";
+    ctx.save(); ctx.translate(W / 2, H / 2); ctx.rotate(m.flip ? 0.03 : -0.03); ctx.translate(-W / 2, -H / 2);
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = 12; ctx.fillStyle = film; ctx.fillRect(sx, -80, sw, H + 160); ctx.restore();
+    ctx.fillStyle = p.bg; for (let y = -60; y < H + 80; y += 58) { roundRect(ctx, sx + 20, y, 30, 36, 7); ctx.fill(); roundRect(ctx, sx + sw - 50, y, 30, 36, 7); ctx.fill(); }
+    for (let i = 0; i < 3; i++) photo(ctx, a, i, { x: sx + side, y: zy + i * (fh + g), w: sw - 2 * side, h: fh }, "rect", 10);
+    ctx.restore();
+    const b: Box = { x: (W - lw) / 2, y: ly, w: lw, h: lh };
+    plate(b, p.soft, m.flip ? -0.012 : 0.012, 10);
+    ctx.fillStyle = rgba(acc, 0.82); ctx.save(); ctx.translate(b.x + 60, b.y + 2); ctx.rotate(-0.5); ctx.fillRect(-60, -20, 120, 40); ctx.restore(); ctx.save(); ctx.translate(b.x + b.w - 60, b.y + 2); ctx.rotate(0.5); ctx.fillRect(-60, -20, 120, 40); ctx.restore();
+    st.draw(b.x + 60, b.w - 120, b.y + 38, "center");
+    if (hasCta) smallCta(ctx, a, f, b.x + 40, b.w - 80, b.y + lh - 30, p.fg, acc, "center", p.onAccent);
+    return;
+  }
+
+  if (m.kind === "numfill") {
+    // Огромная цифра, залитая фото, заголовок и второе фото широкой карточкой.
+    modPattern(ctx, m.pat ?? "solid", full, p.bg, acc2, acc, seed);
+    const num = a.ideaCount ? String(a.ideaCount) : "", nh = num ? 480 : 0, mg = 50;
+    const st = wideStack(ctx, num ? noNum(a) : a, f, { maxW: W - 170, maxH: 300, ink: p.fg, accent: fitContrast(acc, p.bg, 3), maxLines: 3, inlineNum: true });
+    if (num) {
+      const host = getHost(), c = host.createCanvas(W, nh), x = c.getContext("2d") as unknown as Ctx2D, img = a.photos[0], nb: Box = { x: 0, y: 0, w: W, h: nh };
+      let size = 640; setFont(ctx, f.title, 900, size);
+      while (size > 200 && (ctx.measureText(num).width > W - 150 || (ctx.measureText(num).actualBoundingBoxAscent || size * 0.72) > nh - 60)) { size -= 10; setFont(ctx, f.title, 900, size); }
+      const mt = ctx.measureText(num), asc = mt.actualBoundingBoxAscent || size * 0.72, tx = (W - mt.width) / 2, base = (nh + asc) / 2;
+      ctx.fillStyle = acc; ctx.fillText(num, tx + 12, 40 + base + 12); ctx.strokeStyle = acc; ctx.lineWidth = 12; ctx.lineJoin = "round"; ctx.strokeText(num, tx, 40 + base);
+      drawCrop(x, img, coverBy(img, nb, a.subjects?.[0] ?? null, 0.5, 0.5), nb);
+      x.globalCompositeOperation = "destination-in"; setFont(x, f.title, 900, size); x.fillStyle = "#000000"; x.fillText(num, tx, base);
+      ctx.drawImage((host.snapshot ? host.snapshot(c) : c) as unknown as CanvasImageSource, 0, 40);
+    }
+    const ty = 40 + nh + (num ? 6 : 30), th = st.h + (hasCta ? 100 : 10), py = ty + th + 24;
+    st.draw(85, W - 170, ty, "center");
+    if (hasCta) smallCta(ctx, a, f, 90, W - 180, ty + st.h + 74, p.fg, acc, "center", p.onAccent);
+    const pb: Box = { x: mg, y: py, w: W - 2 * mg, h: H - py - mg };
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.25)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 10; ctx.fillStyle = p.fg; roundRect(ctx, pb.x, pb.y, pb.w, pb.h, 34); ctx.fill(); ctx.restore();
+    photo(ctx, a, num ? 1 : 0, pb, "rect", 34);
+    return;
+  }
+
   if (m.kind === "duo") {
     // Два высоких фото «лесенкой» и заголовок во всю ширину; между фото — наклейка с числом.
     const pat = m.pat ?? "solid"; modPattern(ctx, pat, full, p.bg, acc2, acc, seed);
@@ -3081,7 +3196,7 @@ export function studioPhotoCount(layout: StudioLayout, spec?: StudioSpec): numbe
   if (["panel", "overlay", "card", "window", "label", "band", "matte", "highlight", "bigtype", "glass", "deco"].includes(layout)) return 1;
   if (layout === "collage" && spec?.collage) return COLLAGE_N[spec.collage.grid] ?? 4;
   if (layout === "quad4") return 4;
-  if (layout === "mod") { const k = spec?.mod?.kind; return k === "bento" || k === "board" ? spec?.mod?.n ?? 4 : k === "gallery" ? (spec?.mod?.n === 3 ? 3 : 4) : k === "duo" ? 2 : k === "cutboard" || k === "mood" ? 3 : 1; }
+  if (layout === "mod") { const k = spec?.mod?.kind; return k === "bento" || k === "board" ? spec?.mod?.n ?? 4 : k === "gallery" ? (spec?.mod?.n === 3 ? 3 : 4) : k === "duo" || k === "numfill" ? 2 : k === "cutboard" || k === "mood" || k === "film" ? 3 : 1; }
   if (layout === "white") return spec?.white?.kind?.startsWith("w") ? 4 : 1;
   if (layout === "top1") return spec?.top?.kind === "sidecol" ? 2 : 1;
   if (layout === "poster") { const k = spec?.poster?.kind; return k === "diamond" ? 6 : k === "diagonal" || k === "numbered" || k === "herocaps" || k === "stickers" ? 4 : 1; }
