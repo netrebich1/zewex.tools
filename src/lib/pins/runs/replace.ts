@@ -19,6 +19,8 @@ export type ReplaceCfg = {
   keepPhotos: number;
   /** Не трогать пины раньше этого дня (YYYY-MM-DD, часовой пояс расписания). */
   from?: string;
+  /** Не удалять картинки снятых пинов с сайта на этапе schedule (пробный прогон: сначала сверка, потом `replace-run.ts --clean`). */
+  noCleanup?: boolean;
 };
 
 export type ReplaceSlot = { id: string; engine: "CANVAS" | "PHOTO"; scheduledAt: Date; boardName: string; wpMediaId: string | null };

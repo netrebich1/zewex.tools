@@ -26,7 +26,7 @@ export const schedule: StageHandler = async (ctx) => {
     try {
       const connId = rc.recipe.publishing.wpConnectionId || rc.site.wpConnectionId;
       const conn = connId ? await prisma.siteAccess.findUnique({ where: { id: connId } }) : null;
-      if (conn) {
+      if (conn && !rep.noCleanup) {
         const creds: WpCreds = { baseUrl: conn.mediaBaseUrl || conn.baseUrl, username: conn.mediaUsername || conn.username, appPassword: decryptSecret(conn.mediaAppPasswordEnc || conn.appPasswordEnc) };
         const c = await cleanupReplacedMedia(rc.site.id, creds, { signal: ctx.signal });
         repNote += `; с сайта удалено картинок ${c.deleted + c.missing}, пропущено ${c.skipped}, осталось ${c.left}`;
