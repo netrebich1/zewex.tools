@@ -9,10 +9,33 @@ import { applyReschedule } from "@/lib/pins/runs/reschedule";
 import { MAX_DAY_PINS } from "@/lib/pins/types";
 import type { StageHandler } from "./index";
 import { loadRunCtx } from "./_shared";
+import { decryptSecret } from "@/lib/crypto";
+import type { WpCreds } from "@/lib/pins/wp/client";
+import { applyReplace, cleanupReplacedMedia, type ReplaceCfg } from "@/lib/pins/runs/replace";
 
 /** Этап schedule: даты публикации для загруженных и одобренных пинов с учётом других прогонов сайта. */
 export const schedule: StageHandler = async (ctx) => {
   const rc = await loadRunCtx(ctx);
+  // Прогон-замена (settings.replace): готовые новые Canvas сначала встают на даты старых пинов своих статей,
+  // старые снимаются, их картинки удаляются с сайта; что осталось без даты — раскладывается ниже как обычно.
+  const rep = (rc.run.settings as { replace?: ReplaceCfg }).replace;
+  let repNote = "";
+  if (rep?.sourceRunIds?.length) {
+    const r = await applyReplace(rc.run.id, rc.site.id, rep);
+    repNote = `замена с ${r.cutoff}: ${r.swapped} (старый Canvas ${r.removedCanvas}, фото ${r.removedPhotos}), сверх замены ${r.extras}`;
+    try {
+      const connId = rc.recipe.publishing.wpConnectionId || rc.site.wpConnectionId;
+      const conn = connId ? await prisma.siteAccess.findUnique({ where: { id: connId } }) : null;
+      if (conn) {
+        const creds: WpCreds = { baseUrl: conn.mediaBaseUrl || conn.baseUrl, username: conn.mediaUsername || conn.username, appPassword: decryptSecret(conn.mediaAppPasswordEnc || conn.appPasswordEnc) };
+        const c = await cleanupReplacedMedia(rc.site.id, creds, { signal: ctx.signal });
+        repNote += `; с сайта удалено картинок ${c.deleted + c.missing}, пропущено ${c.skipped}, осталось ${c.left}`;
+      }
+    } catch (e) {
+      ctx.log("replace: чистка медиатеки не прошла", e);
+    }
+    ctx.log(`schedule: ${repNote}`);
+  }
   const rows = await prisma.pinRunItem.findMany({
     where: { runId: rc.run.id, status: "READY", moderation: "APPROVED", wpMediaUrl: { not: "" }, title: { not: "" } },
     select: { id: true, pageId: true, scheduledAt: true, scheduleFixed: true },
@@ -20,7 +43,7 @@ export const schedule: StageHandler = async (ctx) => {
   });
   const need = rows.filter((r) => !r.scheduledAt).length;
   await ctx.tick({ done: 0, total: need, label: "Расписание" });
-  if (!need) return { summary: "все пины уже с датами" };
+  if (!need) return { summary: repNote || "все пины уже с датами" };
 
   const byPage = new Map<string, ScheduleItem[]>();
   for (const r of rows) byPage.set(r.pageId, [...(byPage.get(r.pageId) ?? []), { id: r.id, scheduledAt: r.scheduledAt, scheduleFixed: r.scheduleFixed }]);
@@ -103,5 +126,5 @@ export const schedule: StageHandler = async (ctx) => {
   await ctx.tick({ done, total: need, label: `Расписание ${done}/${need}` });
   const note = (out.limitReport ? `; лимит ${out.limitReport.limit}/день: перенесено ${out.limitReport.moved}` : "") + (out.unscheduled.length ? `; без даты: ${out.unscheduled.length}` : "")
     + (out.shifted ? `; сдвинуто пинов других прогонов: ${out.shifted}` : "") + (immediate ? `; сверх 100 в день (сразу): ${immediate} в ${out.over.length} дн.` : "");
-  return { summary: `даты: ${done} (${out.firstDay} … ${out.lastDay})${note}` };
+  return { summary: `${repNote ? repNote + "; " : ""}даты: ${done} (${out.firstDay} … ${out.lastDay})${note}` };
 };

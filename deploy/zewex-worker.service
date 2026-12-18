@@ -16,6 +16,10 @@ Environment=PINS_STORAGE_DIR=/var/www/zewex_tools_usr/data/storage
 # Было 3, потом 10, 30 — лимиты сайтов упирались в него (2026-10-16, 2026-10-19: 30, 2026-10-23: 45 на 4 ядрах). Статьи ждут ИИ/поиск, CPU почти не нужен.
 # 2026-11-03: 90 — у команд свои ключи ИИ и свои потолки (экран «Автозапуск», ArtTeamSettings): Zewex 45 (потолок её ключа OpenRouter), остальные внутри.
 Environment=ARTICLES_WORKER_CONCURRENCY=90
+# Пины (2026-12-18, замена старых пинов на новый Canvas, ~100 тыс. пинов): 3 потока Canvas вместо 2 и 6 мест всего
+# (3 лёгких остаются под тексты, загрузку в WordPress и расписание). На сервере 4 ядра: одно остаётся порталу и заливке.
+Environment=PINS_WORKER_CONCURRENCY=6
+Environment=PINS_WORKER_HEAVY=3
 ExecStart=/var/www/zewex_tools_usr/data/app/node_modules/.bin/tsx worker/index.ts
 Restart=always
 RestartSec=5

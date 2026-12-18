@@ -386,6 +386,15 @@ export async function deleteMedia(creds: WpCreds, id: string | number, opts: WpR
   return "deleted";
 }
 
+/** Вложение медиатеки: адрес файла и запись, к которой оно прикреплено (0 — ни к какой); null — вложения нет. */
+export async function mediaInfo(creds: WpCreds, id: string | number, opts: WpRequestOptions = {}): Promise<{ sourceUrl: string; post: number } | null> {
+  const res = await wpRequest(creds, `/media/${encodeURIComponent(String(id))}?context=edit&_fields=id,source_url,post`, { method: "GET" }, opts);
+  if (res.status === 404 || res.status === 410) return null;
+  if (res.status < 200 || res.status >= 300) throw new Error(`WordPress не отдал медиа ${id}: HTTP ${res.status} ${parseWpError(res.text).message}`);
+  const m = JSON.parse(res.text) as { source_url?: string; post?: number | null };
+  return { sourceUrl: m.source_url ?? "", post: m.post ?? 0 };
+}
+
 export async function mapLimited<T, R>(items: readonly T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array<R>(items.length);
   let next = 0;
