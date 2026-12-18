@@ -33,7 +33,15 @@ sharp.cache(false);
 // Забытый .catch у фонового промиса не должен ронять весь воркер (пины, домены, статьи): пишем в журнал и работаем дальше.
 process.on("unhandledRejection", (e) => log.error("unhandled rejection", e));
 
-const WORKER_ID = `${hostname()}-${process.pid}`;
+/**
+ * Помощник-рисовальщик (2026-12-18): PINS_WORKER_ROLE=canvas — отдельный процесс, который берёт только этап canvas.
+ * Рисование идёт в главном потоке Node (~1 с процессора на пин), поэтому один процесс даёт не больше ~55–60 пинов в минуту,
+ * сколько бы потоков ему ни дали; второй процесс занимает второе ядро. Остальные очереди (статьи, домены, новости, cron)
+ * помощник не трогает. Имя помощника не подпадает под `<хост>-%`, поэтому перезапуск основного воркера его задачи не возвращает в очередь.
+ */
+const ROLE = process.env.PINS_WORKER_ROLE === "canvas" ? "canvas" : "";
+const ROLE_PREFIX = `${hostname()}:${ROLE}${process.env.PINS_WORKER_SLOT || "1"}`;
+const WORKER_ID = ROLE ? `${ROLE_PREFIX}-${process.pid}` : `${hostname()}-${process.pid}`;
 /**
  * Места воркера пинов (2026-10-22): всего `CONCURRENCY` задач разом, из них тяжёлых этапов (картинки ИИ и Canvas —
  * длинные, держат место по часу) не больше `HEAVY_CAP`. Остальные места всегда свободны для лёгких этапов
@@ -59,7 +67,7 @@ async function loop() {
     }
     let job = null;
     try {
-      job = await claimNextJob(WORKER_ID, { skipStages: heavyInflight() >= HEAVY_CAP ? HEAVY_STAGES : [] });
+      job = await claimNextJob(WORKER_ID, ROLE ? { onlyStages: [ROLE] } : { skipStages: heavyInflight() >= HEAVY_CAP ? HEAVY_STAGES : [] });
     } catch (e) {
       log.warn("claim failed", e);
       await sleep(5_000);
@@ -80,13 +88,31 @@ async function loop() {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
-  log.info(`worker ${WORKER_ID} starting (concurrency ${CONCURRENCY}, heavy ${HEAVY_CAP}: ${HEAVY_STAGES.join("/")})`);
+  log.info(`worker ${WORKER_ID} starting (concurrency ${CONCURRENCY}, heavy ${HEAVY_CAP}: ${HEAVY_STAGES.join("/")}${ROLE ? `, role ${ROLE}` : ""})`);
   await prisma.$queryRaw`SELECT 1`;
   try {
     const f = installNodeCanvasHost(join(storageRoot(), "pins/fonts"));
     log.info(`canvas host ready: ${f.families} font families, ${f.files} files`);
   } catch (e) {
     log.warn("canvas host init failed (canvas stage will fail until fixed)", e);
+  }
+  if (ROLE) {
+    // Помощник: только очередь пинов и только свой этап; свои брошенные задачи возвращает сам.
+    await requeueOrphans(ROLE_PREFIX);
+    const stop = async (sig: string) => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      log.info(`${sig}: finishing ${inflight.size} job(s), up to 60s`);
+      const t = setTimeout(() => { log.warn("forced exit"); process.exit(1); }, 60_000);
+      await Promise.allSettled([...inflight]);
+      clearTimeout(t);
+      await prisma.$disconnect();
+      process.exit(0);
+    };
+    process.on("SIGTERM", () => void stop("SIGTERM"));
+    process.on("SIGINT", () => void stop("SIGINT"));
+    await loop();
+    return;
   }
   await requeueOrphans(hostname());
   await requeueStale();

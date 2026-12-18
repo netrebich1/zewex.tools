@@ -16,16 +16,18 @@ export const MAX_ATTEMPTS = 5;
  * `skipStages` — этапы, которые сейчас брать нельзя (у воркера заняты все места для тяжёлых этапов):
  * такие задачи пропускаются, и место достаётся следующей лёгкой задаче очереди.
  */
-export async function claimNextJob(workerId: string, opts: { skipStages?: readonly string[] } = {}): Promise<PinJob | null> {
+export async function claimNextJob(workerId: string, opts: { skipStages?: readonly string[]; onlyStages?: readonly string[] } = {}): Promise<PinJob | null> {
   const skip = new Set(opts.skipStages ?? []);
+  // Процесс-помощник (worker/index.ts, PINS_WORKER_ROLE) берёт только свои этапы — фильтр в самой выборке, чтобы чужие задачи его не заслоняли.
+  const only = opts.onlyStages?.length ? Prisma.sql`AND stage IN (${Prisma.join([...opts.onlyStages])})` : Prisma.empty;
   // Дешёвая проверка без транзакции: то же условие, что у выборки кандидатов ниже — пустая очередь не открывает транзакцию.
-  const any = await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM PinJob WHERE status = 'PENDING' AND (nextRunAt IS NULL OR nextRunAt <= NOW(3)) LIMIT 1`;
+  const any = await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM PinJob WHERE status = 'PENDING' AND (nextRunAt IS NULL OR nextRunAt <= NOW(3)) ${only} LIMIT 1`;
   if (!any.length) return null;
   return prisma.$transaction(
     async (tx) => {
       const cand = await tx.$queryRaw<Array<{ id: string; teamId: string; stage: string }>>`
         SELECT id, teamId, stage FROM PinJob
-        WHERE status = 'PENDING' AND (nextRunAt IS NULL OR nextRunAt <= NOW(3))
+        WHERE status = 'PENDING' AND (nextRunAt IS NULL OR nextRunAt <= NOW(3)) ${only}
         ORDER BY priority DESC, createdAt ASC
         LIMIT 50 FOR UPDATE SKIP LOCKED`;
       // Бегущие задачи команд — одним запросом: цикл выходит на первом удачном захвате, поэтому счётчики внутри него не меняются.

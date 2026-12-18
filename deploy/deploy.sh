@@ -85,12 +85,15 @@ cp -r public/. $WEBROOT/
 chown -R zewex_tools_usr:zewex_tools_usr $WEBROOT .next
 install -m 644 deploy/zewex-tools.service /etc/systemd/system/zewex-tools.service
 install -m 644 deploy/zewex-worker.service /etc/systemd/system/zewex-worker.service
+install -m 644 deploy/zewex-worker-canvas.service /etc/systemd/system/zewex-worker-canvas.service
 install -m 644 deploy/nginx.includes /etc/nginx/fastpanel2-sites/zewex_tools_usr/zewex.tools.includes
 systemctl daemon-reload
 systemctl enable --now zewex-tools >/dev/null
 systemctl enable --now zewex-worker >/dev/null
+systemctl enable --now zewex-worker-canvas >/dev/null
 # воркер останавливается мягко (SIGTERM, до 90 с): дорабатывает текущие задачи или возвращает их в очередь
 systemctl restart zewex-worker
+systemctl restart zewex-worker-canvas
 systemctl restart zewex-tools
 nginx -t && systemctl reload nginx
 sleep 2
