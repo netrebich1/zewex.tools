@@ -28,24 +28,12 @@ const stamp = () => new Date().toISOString().slice(0, 16);
 async function main() {
   const q = JSON.parse(readFileSync(FILE, "utf8")) as Queue;
   if (q.paused) return console.log(`${stamp()} очередь на паузе`);
-  // Удаление картинок, отложенное на время сверки: по одному сайту за проход, когда его прогон закончен.
-  if (!q.noCleanup && !dry) {
-    for (const it of q.items.filter((i) => i.clean === "pending" && i.runId)) {
-      const run = await prisma.pinRun.findUnique({ where: { id: it.runId! }, select: { status: true } });
-      if (run?.status !== "DONE") continue;
-      try {
-        const out = execFileSync("npx", ["tsx", "scripts/pins/replace-run.ts", it.domain, "--clean", "--apply"], { encoding: "utf8", timeout: 3_000_000 });
-        it.cleanNote = `${stamp()} ${out.trim().split("\n").slice(-1)[0].slice(0, 300)}`;
-        // Готово, когда на сайте ничего не осталось или остались только те, что защита удалять не даёт (имя не совпало, прикреплены к записи).
-        if (/"left":0[,}]/.test(out) || /на сайте 0\s*$/.test(out.trim()) || (/"deleted":0,"missing":0/.test(out) && /"failed":0/.test(out))) it.clean = "done";
-      } catch (e) {
-        it.cleanNote = `${stamp()} сбой: ${String((e as { stderr?: string; message?: string }).stderr || (e as Error).message).slice(0, 300)}`;
-      }
-      console.log(`${stamp()} ${it.domain}: удаление картинок — ${it.cleanNote}`);
-      writeFileSync(FILE, JSON.stringify(q, null, 1));
-      break;
-    }
-  }
+  await launch(q);
+  await cleanup(q);
+}
+
+/** Новые сайты из очереди. */
+async function launch(q: Queue) {
   const left = q.items.filter((i) => i.state === "queued");
   if (!left.length) return console.log(`${stamp()} очередь пуста`);
   const fs = statfsSync(STORAGE);
@@ -91,6 +79,27 @@ async function main() {
   }
   if (!dry) writeFileSync(FILE, JSON.stringify(q, null, 1));
   console.log(`${stamp()} портал ${portalGb.toFixed(1)} ГБ, в работе ${active}, запущено ${started}, в очереди ${q.items.filter((i) => i.state === "queued").length}`);
+}
+
+/** Удаление картинок, отложенное на время сверки: по одному сайту за проход, когда его прогон закончен (после запуска новых сайтов — оно долгое). */
+async function cleanup(q: Queue) {
+  if (!q.noCleanup && !dry) {
+    for (const it of q.items.filter((i) => i.clean === "pending" && i.runId)) {
+      const run = await prisma.pinRun.findUnique({ where: { id: it.runId! }, select: { status: true } });
+      if (run?.status !== "DONE") continue;
+      try {
+        const out = execFileSync("npx", ["tsx", "scripts/pins/replace-run.ts", it.domain, "--clean", "--apply"], { encoding: "utf8", timeout: 3_000_000 });
+        it.cleanNote = `${stamp()} ${out.trim().split("\n").slice(-1)[0].slice(0, 300)}`;
+        // Готово, когда на сайте ничего не осталось или остались только те, что защита удалять не даёт (имя не совпало, прикреплены к записи).
+        if (/"left":0[,}]/.test(out) || /на сайте 0\s*$/.test(out.trim()) || (/"deleted":0,"missing":0/.test(out) && /"failed":0/.test(out))) it.clean = "done";
+      } catch (e) {
+        it.cleanNote = `${stamp()} сбой: ${String((e as { stderr?: string; message?: string }).stderr || (e as Error).message).slice(0, 300)}`;
+      }
+      console.log(`${stamp()} ${it.domain}: удаление картинок — ${it.cleanNote}`);
+      writeFileSync(FILE, JSON.stringify(q, null, 1));
+      break;
+    }
+  }
 }
 
 main().then(() => prisma.$disconnect()).then(() => process.exit(0)).catch(async (e) => { console.error(String(e instanceof Error ? e.message : e).slice(0, 900)); await prisma.$disconnect(); process.exit(1); });
