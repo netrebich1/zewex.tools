@@ -1802,10 +1802,15 @@ model GaAccount {
   status             String       @default("OK") @db.VarChar(16)
   lastError          String?      @db.Text
   propertiesSyncedAt DateTime?
+  /// Когда последний раз перечитан список ресурсов Search Console
+  scSitesSyncedAt    DateTime?
+  /// Ошибка Search Console (нет доступа, не выдано разрешение и т.п.) — отдельно от ошибки GA
+  scError            String?      @db.Text
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
   user               User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   properties         GaProperty[]
+  scSites            ScSite[]
 
   @@index([userId])
 }
@@ -1933,6 +1938,229 @@ model GaDimDaily {
 
   @@id([propertyId, date, kind, value])
   @@index([kind, date])
+}
+
+/**
+ * ---------- Трафик сайтов: Google Search Console (тот же проект `analytics`, страницы /analytics/search) ----------
+ * Перенос сервиса SERP Console (Lovable). Аккаунты Google — общие с GA (GaAccount, один вход даёт оба доступа).
+ */
+
+/// Ресурс Search Console («https://site.com/» или «sc-domain:site.com»). Данные тянутся только для enabled.
+model ScSite {
+  id               String        @id @default(uuid()) @db.Char(36)
+  accountId        String        @db.Char(36)
+  siteUrl          String        @db.VarChar(255)
+  /// Домен без www — для поиска и склейки с GA
+  host             String        @default("") @db.VarChar(255)
+  /// siteOwner | siteFullUser | siteRestrictedUser | siteUnverifiedUser
+  permission       String        @default("") @db.VarChar(32)
+  displayName      String        @default("")
+  enabled          Boolean       @default(false)
+  /// Ресурс пропал из списка Search Console при обновлении
+  removed          Boolean       @default(false)
+  /// Метки сайта: string[]
+  tags             Json?
+  /// Целевые страны сайта (ISO-2, заглавные): string[]
+  countries        Json?
+  /// { from: самая ранняя загруженная дата, done: история загружена }
+  syncState        Json?
+  nextSyncAt       DateTime?
+  syncLockedAt     DateTime?
+  syncLockedBy     String?
+  lastSyncAt       DateTime?
+  lastSyncError    String?       @db.Text
+  /// Топы запросов/страниц за 28 дней (ScTop) обновлены
+  topsAt           DateTime?
+  /// Снимок sitemaps.list из Search Console (ошибки, предупреждения, отправлено/проиндексировано)
+  sitemapsGsc      Json?
+  sitemapsGscAt    DateTime?
+  /// Проверка индексации: когда следующий плановый проход, ручной запуск, аренда воркера
+  indexNextAt      DateTime?
+  indexRequestedAt DateTime?
+  indexLockedAt    DateTime?
+  /// Что сейчас с проверкой (простыми словами) и когда закончилась последняя
+  indexNote        String?       @db.Text
+  indexCheckedAt   DateTime?
+  /// Перечитать карту сайта с нуля (удалить все URL) перед проверкой
+  indexReload      Boolean       @default(false)
+  /// Квота URL Inspection (~2000 в сутки на ресурс): день по Тихоокеанскому времени и сколько потрачено
+  inspectDay       String?       @db.VarChar(10)
+  inspectUsed      Int           @default(0)
+  /// Проверка HTTP-ответов: ручной запуск, аренда, итог
+  httpRequestedAt  DateTime?
+  httpLockedAt     DateTime?
+  httpNote         String?       @db.Text
+  httpCheckedAt    DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  account          GaAccount     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  daily            ScDaily[]
+  tops             ScTop[]
+  sitemaps         ScSitemap[]
+  urls             ScUrl[]
+  snaps            ScIndexSnap[]
+  recrawls         ScRecrawl[]
+  access           ScAccess[]
+
+  @@unique([accountId, siteUrl])
+  @@index([enabled, nextSyncAt])
+}
+
+/// Итоги ресурса за день по типу поиска: web | image | video | news | discover | googleNews. posSum = средняя позиция × показы (чтобы складывать).
+model ScDaily {
+  siteId      String   @db.Char(36)
+  type        String   @db.VarChar(12)
+  date        DateTime @db.Date
+  clicks      Int      @default(0)
+  impressions Int      @default(0)
+  posSum      Float    @default(0)
+  site        ScSite   @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@id([siteId, type, date])
+  @@index([date])
+}
+
+/// Топ запросов (kind=query) и страниц (kind=page) за последние 28 дней (win=cur) и 28 дней до них (win=prev), веб-поиск. Обновляется раз в сутки.
+model ScTop {
+  siteId      String @db.Char(36)
+  kind        String @db.VarChar(8)
+  win         String @db.VarChar(8)
+  keyHash     String @db.Char(40)
+  key         String @db.VarChar(1000)
+  clicks      Int    @default(0)
+  impressions Int    @default(0)
+  posSum      Float  @default(0)
+  site        ScSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@id([siteId, kind, win, keyHash])
+  @@index([kind, win, clicks])
+}
+
+/// Ответы Search Console на произвольный период (запросы, страницы, страны, устройства…) — кэш для страницы сайта.
+model ScCache {
+  key       String   @id @db.Char(40)
+  siteId    String   @db.Char(36)
+  data      Json
+  fetchedAt DateTime @default(now())
+
+  @@index([siteId])
+  @@index([fetchedAt])
+}
+
+/// Карты сайта для проверки индексации (sitemap index разворачивается).
+model ScSitemap {
+  id        String   @id @default(uuid()) @db.Char(36)
+  siteId    String   @db.Char(36)
+  url       String   @db.VarChar(500)
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  site      ScSite   @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@unique([siteId, url])
+}
+
+/// URL из карты сайта: индексация (URL Inspection), её история и HTTP-ответ.
+model ScUrl {
+  id              String    @id @default(uuid()) @db.Char(36)
+  siteId          String    @db.Char(36)
+  urlHash         String    @db.Char(40)
+  url             String    @db.VarChar(1000)
+  /// Дата публикации/изменения из карты сайта
+  lastmod         DateTime?
+  firstSeenAt     DateTime  @default(now())
+  lastSeenAt      DateTime  @default(now())
+  /// PASS (в индексе) | NEUTRAL | PARTIAL | FAIL | null (не проверен)
+  verdict         String?   @db.VarChar(16)
+  /// Текст Google: «Submitted and indexed», «Crawled - currently not indexed»…
+  coverage        String?   @db.VarChar(190)
+  lastCrawlAt     DateTime?
+  checkedAt       DateTime?
+  checkError      String?   @db.VarChar(500)
+  firstIndexedAt  DateTime?
+  lastIndexedAt   DateTime?
+  lastDeindexedAt DateTime?
+  /// Первый ответ сервера (например 301), финальный код и адрес после редиректов
+  httpStatus      Int?
+  httpFinalStatus Int?
+  httpFinalUrl    String?   @db.VarChar(1000)
+  httpCheckedAt   DateTime?
+  httpError       String?   @db.VarChar(300)
+  site            ScSite    @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@unique([siteId, urlHash])
+  @@index([siteId, checkedAt])
+  @@index([siteId, verdict])
+  @@index([lastDeindexedAt])
+}
+
+/// Снимок после каждого прохода проверки индексации — график динамики.
+model ScIndexSnap {
+  id         Int      @id @default(autoincrement())
+  siteId     String   @db.Char(36)
+  takenAt    DateTime @default(now())
+  total      Int      @default(0)
+  indexed    Int      @default(0)
+  notIndexed Int      @default(0)
+  errors     Int      @default(0)
+  site       ScSite   @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId, takenAt])
+}
+
+/// Сервисный аккаунт для Indexing API (переобход). Квота 200 URL в сутки на аккаунт, аккаунты по очереди.
+model ScIndexKey {
+  id         String      @id @default(uuid()) @db.Char(36)
+  userId     String
+  email      String
+  projectId  String      @default("")
+  keyEnc     String      @db.Text
+  dailyQuota Int         @default(200)
+  usedToday  Int         @default(0)
+  /// День квоты (по Тихоокеанскому времени, как у Google)
+  quotaDay   String?     @db.VarChar(10)
+  enabled    Boolean     @default(true)
+  lastError  String?     @db.Text
+  createdAt  DateTime    @default(now())
+  recrawls   ScRecrawl[]
+
+  @@index([userId])
+}
+
+/// Отправка URL на переобход и замер результата через 48 часов.
+model ScRecrawl {
+  id            String      @id @default(uuid()) @db.Char(36)
+  siteId        String      @db.Char(36)
+  urlId         String?     @db.Char(36)
+  url           String      @db.VarChar(1000)
+  requestedBy   String
+  keyId         String?     @db.Char(36)
+  createdAt     DateTime    @default(now())
+  submittedAt   DateTime?
+  /// queued | ok | error
+  status        String      @default("queued") @db.VarChar(12)
+  response      String?     @db.Text
+  verdictBefore String?     @db.VarChar(16)
+  verdictAfter  String?     @db.VarChar(16)
+  checkAt       DateTime?
+  checkedAt     DateTime?
+  site          ScSite      @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  key           ScIndexKey? @relation(fields: [keyId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([checkAt, checkedAt])
+  @@index([siteId, createdAt])
+}
+
+/// Доступ сотрудника к сайтам Search Console: к одному сайту (siteId) или ко всем сайтам с меткой (tag).
+model ScAccess {
+  id        String   @id @default(uuid()) @db.Char(36)
+  userId    String
+  siteId    String?  @db.Char(36)
+  tag       String?  @db.VarChar(100)
+  createdAt DateTime @default(now())
+  site      ScSite?  @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 // ───────────────────────────── Подбор ключей Pinterest (проект `keywords`) ─────────────────────────────

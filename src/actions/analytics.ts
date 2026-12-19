@@ -6,6 +6,7 @@ import type { FormState } from "@/components/ActionForm";
 import { accountWhere, groupWhere, propertyWhere, requireAnalytics } from "@/lib/analytics/access";
 import { parseServiceKey } from "@/lib/analytics/google";
 import { refreshAccountProperties } from "@/lib/analytics/sync";
+import { refreshAccountScSites } from "@/lib/gsc/sync";
 import { GROUP_COLORS } from "@/lib/analytics/types";
 
 /** Действия кабинета «Трафик сайтов»: аккаунты Google, какие сайты тянем, группы. OAuth-подключение — /api/analytics/oauth/start. */
@@ -27,7 +28,10 @@ export async function addServiceAccount(_: FormState, form: FormData): Promise<F
     const data = { saKeyEnc: encryptSecret(JSON.stringify(key)), status: "OK", lastError: null, label };
     const acc = existing ? await prisma.gaAccount.update({ where: { id: existing.id }, data }) : await prisma.gaAccount.create({ data: { userId: me.id, kind: "service", email: key.client_email, ...data } });
     const r = await refreshAccountProperties(acc.id);
+    // Тот же ключ читает и Search Console (если почту добавили в ресурсы).
+    await refreshAccountScSites(acc.id).catch(() => {});
     touch();
+    revalidatePath("/analytics/search", "layout");
     return { ok: r.total ? `Подключено. Найдено сайтов: ${r.total}. Отметьте ниже, какие показывать.` : `Ключ принят, но этому аккаунту (${key.client_email}) пока не открыт ни один ресурс GA. Добавьте его в Google Analytics: Администратор → Управление доступом к аккаунту → + → роль «Читатель».` };
   } catch (e) {
     return { error: msg(e) };

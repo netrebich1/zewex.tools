@@ -365,8 +365,8 @@ const analyticsSection = await prisma.section.findUnique({ where: { slug: "analy
 if (analyticsSection) {
   await prisma.project.upsert({
     where: { slug: "analytics" },
-    update: {},
-    create: { sectionId: analyticsSection.id, slug: "analytics", name: "Трафик сайтов", description: "Все аккаунты Google Analytics в одном кабинете: визиты, страницы, источники, рост и падение, сравнение периодов, группы сайтов", url: "/analytics", status: "ACTIVE", order: 1 },
+    update: { description: "Все аккаунты Google Analytics и Search Console в одном кабинете: визиты, клики, показы, позиции, запросы, страницы, индексация, метки сайтов, сравнение периодов" },
+    create: { sectionId: analyticsSection.id, slug: "analytics", name: "Трафик сайтов", description: "Все аккаунты Google Analytics и Search Console в одном кабинете: визиты, клики, показы, позиции, запросы, страницы, индексация, метки сайтов, сравнение периодов", url: "/analytics", status: "ACTIVE", order: 1 },
   });
 }
 // Серверы хостинга: место на дисках, сайты по серверам, журнал работ. Страница /servers, доступ — по командам серверов.

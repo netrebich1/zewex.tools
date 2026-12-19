@@ -7,7 +7,11 @@ import { decryptSecret, encryptSecret } from "@/lib/crypto";
  * Секреты лежат зашифрованными в GaAccount; токен доступа кэшируется там же до истечения.
  */
 
-const OAUTH_SCOPES = ["https://www.googleapis.com/auth/analytics.readonly", "openid", "https://www.googleapis.com/auth/userinfo.email"];
+/** Один вход Google даёт и Analytics, и Search Console (вкладка «Search Console» того же инструмента). */
+export const WEBMASTERS_SCOPE = "https://www.googleapis.com/auth/webmasters.readonly";
+const OAUTH_SCOPES = ["https://www.googleapis.com/auth/analytics.readonly", WEBMASTERS_SCOPE, "openid", "https://www.googleapis.com/auth/userinfo.email"];
+/** Токен сервисного аккаунта — сразу на оба чтения. */
+const SERVICE_SCOPE = `${OAUTH_SCOPES[0]} ${WEBMASTERS_SCOPE}`;
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const ADMIN = "https://analyticsadmin.googleapis.com/v1beta";
 const DATA = "https://analyticsdata.googleapis.com/v1beta";
@@ -95,7 +99,7 @@ export function parseServiceKey(raw: string): ServiceKey {
 async function serviceToken(key: ServiceKey): Promise<TokenResponse> {
   const now = Math.floor(Date.now() / 1000);
   const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
-  const unsigned = `${b64({ alg: "RS256", typ: "JWT" })}.${b64({ iss: key.client_email, scope: OAUTH_SCOPES[0], aud: TOKEN_URL, iat: now, exp: now + 3600 })}`;
+  const unsigned = `${b64({ alg: "RS256", typ: "JWT" })}.${b64({ iss: key.client_email, scope: SERVICE_SCOPE, aud: TOKEN_URL, iat: now, exp: now + 3600 })}`;
   const sig = createSign("RSA-SHA256").update(unsigned).sign(key.private_key, "base64url");
   return tokenRequest({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${unsigned}.${sig}` });
 }
@@ -121,6 +125,9 @@ export async function accessToken(acc: GaAccountRow): Promise<string> {
   acc.accessExpires = expires;
   return t.access_token;
 }
+
+/** Запрос к любому API Google от имени аккаунта (Search Console пользуется тем же). */
+export const googleFetch = <T>(acc: GaAccountRow, url: string, init?: RequestInit) => gaFetch<T>(acc, url, init);
 
 async function gaFetch<T>(acc: GaAccountRow, url: string, init?: RequestInit, attempt = 0): Promise<T> {
   const token = await accessToken(acc);

@@ -13,6 +13,7 @@ import { resyncSheets } from "@/lib/articles/sheets";
 import { failedKeywordsTick } from "@/lib/articles/failedKeywords";
 import { deeplCheckKeys, deeplPurgeCache, deeplRequeueStale } from "./deepl";
 import { analyticsPurge, analyticsRequeueStale } from "./analytics";
+import { gscPurge, gscRecrawlCheckTick, gscRecrawlTick, gscRequeueStale } from "./gsc";
 import { keywordsArticleDatesTick, keywordsDaily, keywordsRequeueStale, keywordsStyleTick } from "./keywords";
 import { uploaderTick } from "@/lib/uploader/runs";
 import { proxyTick } from "@/lib/uploader/proxy";
@@ -80,6 +81,11 @@ export function startCron(): () => void {
   // Трафик сайтов (GA4): зависшие аренды — каждые 5 мин; часы/страницы/разрезы старше 400 дней — раз в сутки.
   timers.push(setInterval(() => analyticsRequeueStale().catch((e) => log.warn("analytics requeueStale failed", e)), 5 * 60_000));
   timers.push(setInterval(() => analyticsPurge().catch((e) => log.warn("analytics purge failed", e)), 24 * 60 * 60_000));
+  // Трафик сайтов → Search Console: зависшие аренды — каждые 5 мин; отправка на переобход — раз в 2 мин; замер через 48 ч — раз в 30 мин; кэш разрезов старше недели — раз в сутки.
+  timers.push(setInterval(() => gscRequeueStale().catch((e) => log.warn("gsc requeueStale failed", e)), 5 * 60_000));
+  timers.push(setInterval(() => gscRecrawlTick().catch((e) => log.warn("gsc recrawl failed", e)), 2 * 60_000));
+  timers.push(setInterval(() => gscRecrawlCheckTick().catch((e) => log.warn("gsc recrawl check failed", e)), 30 * 60_000));
+  timers.push(setInterval(() => gscPurge().catch((e) => log.warn("gsc purge failed", e)), 24 * 60 * 60_000));
   // Подбор ключей Pinterest: даты статей топа — через 3 мин после старта и каждые 10 мин; пересчёт оценок и уборка очереди — раз в сутки.
   const artDates = () => keywordsArticleDatesTick().catch((e) => log.warn("keywords articleDates failed", e));
   timers.push(setTimeout(artDates, 3 * 60_000), setInterval(artDates, 10 * 60_000));
