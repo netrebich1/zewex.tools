@@ -64,4 +64,4 @@ export const runDir = (runId: string) => `pins/runs/${runId}`;
 export const itemImageRel = (runId: string, itemId: string) => `pins/runs/${runId}/${itemId}.jpg`;
 export const itemThumbRel = (runId: string, itemId: string) => `pins/runs/${runId}/${itemId}.thumb.webp`;
 export const exampleRel = (id: string, ext: string) => `pins/examples/${id}.${ext.replace(/^\./, "")}`;
-export const previewRel = (styleId: string, count: number, rev: number) => `pins/previews/${styleId}-${rev}-${count}.jpg`;
+export const previewRel = (styleId: string, count: number, rev: number | string) => `pins/previews/${styleId}-${rev}-${count}.jpg`;
