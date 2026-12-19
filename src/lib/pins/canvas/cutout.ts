@@ -26,7 +26,8 @@ export const cutoutAvailable = () => process.env.PINS_CUTOUT !== "off" && exists
 
 function runPython(src: string, dst: string, signal?: AbortSignal): Promise<CutMeta> {
   return new Promise((resolve, reject) => {
-    execFile(PYTHON, [SCRIPT, src, dst], { timeout: 300_000, maxBuffer: 1 << 20, signal, env: { ...process.env, U2NET_HOME: join(CUT_DIR, "models") } }, (err, stdout) => {
+    // Таймаут считает и ожидание общего замка вырезки (одна на сервер): при 2 процессах × 6 пинов очередь бывает 5+ минут (19.12.2026).
+    execFile(PYTHON, [SCRIPT, src, dst], { timeout: 900_000, maxBuffer: 1 << 20, signal, env: { ...process.env, U2NET_HOME: join(CUT_DIR, "models") } }, (err, stdout) => {
       const line = String(stdout || "").trim().split("\n").pop() || "";
       try {
         const j = JSON.parse(line) as Omit<CutMeta, "v" | "at">;
