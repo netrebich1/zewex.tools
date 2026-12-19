@@ -21,6 +21,11 @@ export type ReplaceCfg = {
   from?: string;
   /** Не удалять картинки снятых пинов с сайта на этапе schedule (пробный прогон: сначала сверка, потом `replace-run.ts --clean`). */
   noCleanup?: boolean;
+  /**
+   * Выгрузки файлов, сделанные раньше этого момента (ISO), не считаются: на их дни пины всё равно идут агентом
+   * (так на woman-trend.com: 26.10.2026 разом выгружены файлы до 15.02, а заливка шла по дням). Только по слову владельца.
+   */
+  exportsSince?: string;
 };
 
 export type ReplaceSlot = { id: string; engine: "CANVAS" | "PHOTO"; scheduledAt: Date; boardName: string; wpMediaId: string | null };
@@ -65,7 +70,8 @@ export async function replacePlan(db: Db, siteId: string, cfg: ReplaceCfg, now =
     select: { id: true, engine: true, styleId: true, scheduledAt: true, uploadedAt: true, boardName: true, wpMediaId: true, page: { select: { url: true } } },
   });
   // Дни, на которые файл сайта уже выгружали (вручную или агентом): эти пины могли уйти в Pinterest — не трогаем.
-  const exported = new Set((await db.pinExportLog.findMany({ where: { siteId, day: { gte: dayKey(cutoff, TZ) } }, select: { day: true } })).map((e) => e.day));
+  const since = cfg.exportsSince ? new Date(cfg.exportsSince) : null;
+  const exported = new Set((await db.pinExportLog.findMany({ where: { siteId, day: { gte: dayKey(cutoff, TZ) }, ...(since && !isNaN(since.getTime()) ? { createdAt: { gte: since } } : {}) }, select: { day: true } })).map((e) => e.day));
   const acc = new Map<string, { canvas: ReplaceSlot[]; photos: ReplaceSlot[]; photosOut: number }>();
   for (const it of old) {
     const a = acc.get(it.page.url) ?? { canvas: [], photos: [], photosOut: 0 };
