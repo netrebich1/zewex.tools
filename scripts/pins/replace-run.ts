@@ -13,6 +13,7 @@
  * --from          не трогать пины раньше этого дня (по умолчанию — через 3 дня от сегодня)
  * --per-day       сколько добавочных пинов в день; с --insert-total — «вклинить» с общим лимитом дня
  * --no-cleanup    картинки снятых пинов с сайта не удалять (потом отдельно: --clean --apply)
+ * --set=ИМЯ      набор Canvas сайта, из которого рисовать (по умолчанию «Женский Canvas»; декор — «Декор Canvas»)
  * --exports-since=ISO  не считать выгрузки файлов раньше этого момента (только по слову владельца; см. ReplaceCfg)
  * Без --apply только печатает план.
  */
@@ -32,7 +33,8 @@ setDefaultResultOrder("ipv4first");
 const flag = (k: string) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split("=").slice(1).join("=");
 const has = (k: string) => process.argv.includes(`--${k}`);
 const FORBIDDEN = ["mavinton.com", "aurora-styles.com"];
-const SET_NAME = "Женский Canvas";
+/** Набор новых Canvas: по умолчанию женский; декор-сайты — `--set=Декор Canvas` (2026-12-19, слово владельца). */
+const SET_NAME = flag("set") ?? "Женский Canvas";
 
 async function main() {
   const domain = (process.argv[2] ?? "").toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
@@ -41,8 +43,10 @@ async function main() {
   const apply = has("apply");
   const sites = (await prisma.pinSite.findMany({ select: { id: true, name: true, teamId: true, wpConnectionId: true } }))
     .filter((s) => s.name.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "") === domain);
-  if (sites.length !== 1) throw new Error(`Сайт ${domain}: найдено ${sites.length}`);
-  const site = sites[0];
+  // У inspiration-for-home.com есть пустой дубль без прогонов — берём записи сайта, где прогоны есть.
+  const withRuns = sites.length > 1 ? (await Promise.all(sites.map(async (s) => ((await prisma.pinRun.count({ where: { siteId: s.id } })) ? s : null)))).filter((s) => s !== null) : sites;
+  if (withRuns.length !== 1) throw new Error(`Сайт ${domain}: найдено ${sites.length}`);
+  const site = withRuns[0];
 
   if (has("clean")) {
     const left = await prisma.pinRunItem.count({ where: { siteId: site.id, status: "REMOVED", uploadedAt: null, rejectReason: { startsWith: "replaced:" }, wpMediaId: { not: null } } });
