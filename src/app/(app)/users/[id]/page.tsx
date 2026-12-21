@@ -13,6 +13,7 @@ import { fmtDate } from "@/lib/utils";
 import { setSuperAdmin } from "@/actions/viewAs";
 import { EnterCabinetButton } from "@/components/ViewAs";
 import { setToolAccess } from "@/actions/toolAccess";
+import { setUserTrafficAccessAction } from "@/actions/gsc";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,16 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
   const isSuper = u.role === "ADMIN" && (u.superAdmin || isOwner);
   const canEnter = me.superAdmin && !isSelf && u.isActive && !isSuper;
   // Закрытый инструмент «Финансы»: выдаёт только владелец, сам владелец видит его всегда.
+  // «Трафик сайтов»: метки сайтов Search Console и что выдано сотруднику.
+  const [scSites, scGrants] = await Promise.all([
+    prisma.scSite.findMany({ where: { removed: false }, select: { host: true, tags: true, enabled: true } }),
+    prisma.scAccess.findMany({ where: { userId: id }, include: { site: { select: { host: true } } } }),
+  ]);
+  const tagSites = new Map<string, string[]>();
+  for (const s of scSites) for (const t of Array.isArray(s.tags) ? (s.tags as unknown[]) : []) if (typeof t === "string" && s.enabled) tagSites.set(t, [...(tagSites.get(t) ?? []), s.host]);
+  const grantedTags = new Set(scGrants.map((g) => g.tag).filter(Boolean) as string[]);
+  const allTags = [...new Set([...tagSites.keys(), ...grantedTags])].sort();
+  const trafficOn = perms.tools === "all" || perms.tools.includes("analytics");
   const financeOn = iAmOwner && !isOwner ? !!(await prisma.toolAccess.findUnique({ where: { userId_slug: { userId: u.id, slug: "finance" } } })) : false;
 
   return (
@@ -65,6 +76,30 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
               <SubmitButton pendingText="Сохраняю…">Сохранить права</SubmitButton>
             </ActionForm>
           </Card>
+
+          {u.role !== "ADMIN" && (
+            <Card title="Трафик сайтов" description="Открыть сотруднику инструмент и выбрать метки: он увидит только сайты с отмеченными метками — в Search Console и в Google Analytics (сайт GA с тем же адресом). Новые сайты с отмеченной меткой откроются ему сами.">
+              <ActionForm action={setUserTrafficAccessAction} hidden={{ userId: u.id }}>
+                <label className="mb-3 flex items-center gap-2 text-[14px] font-medium">
+                  <input type="checkbox" name="tool" value="1" defaultChecked={trafficOn} disabled={perms.tools === "all"} className="h-4 w-4" /> Открыть инструмент «Трафик сайтов»
+                  {perms.tools === "all" && <span className="help font-normal">(у сотрудника открыты все инструменты)</span>}
+                </label>
+                <span className="label">Метки, которые он видит</span>
+                {allTags.length ? (
+                  <div className="mb-3 grid gap-1.5 sm:grid-cols-2">
+                    {allTags.map((t) => (
+                      <label key={t} className="flex items-start gap-2 text-[14px]">
+                        <input type="checkbox" name="tags" value={t} defaultChecked={grantedTags.has(t)} className="mt-0.5 h-4 w-4" />
+                        <span><b>{t}</b> <span className="help">— сайтов: {(tagSites.get(t) ?? []).length}{(tagSites.get(t) ?? []).length ? ` (${(tagSites.get(t) ?? []).slice(0, 3).join(", ")}${(tagSites.get(t) ?? []).length > 3 ? "…" : ""})` : ""}</span></span>
+                      </label>
+                    ))}
+                  </div>
+                ) : <p className="help mb-3">Меток пока нет: их ставят у сайтов в «Трафик сайтов» → Search Console.</p>}
+                {scGrants.some((g) => g.siteId) && <p className="help mb-3">Ещё выданы отдельные сайты: {scGrants.filter((g) => g.siteId).map((g) => g.site?.host ?? "удалён").join(", ")} (меняются в настройках Search Console).</p>}
+                <SubmitButton pendingText="Сохраняю…">Сохранить</SubmitButton>
+              </ActionForm>
+            </Card>
+          )}
 
           <Card title="Команды" description="В какой команде человек состоит и лидер ли он. Лидер управляет ключами, правилами и составом своей команды.">
             {u.memberships.length === 0 ? <p className="help">Не состоит ни в одной команде.</p> : (

@@ -1,5 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { Prisma } from "@prisma/client";
+import { parsePermissions } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { encryptSecret } from "@/lib/crypto";
 import type { FormState } from "@/components/ActionForm";
@@ -266,6 +268,32 @@ export async function addScAccessAction(_: FormState, form: FormData): Promise<F
   } else return { error: "Выберите сайт или метку" };
   touch();
   return { ok: `Доступ выдан: ${user.name}` };
+}
+
+/**
+ * Карточка сотрудника (админ): открыть «Трафик сайтов» и какие метки он видит. Отмеченные метки — ScAccess по метке
+ * (действуют и на Search Console, и на сайты Google Analytics с тем же адресом); снятые — забираются. Отдельные сайты не трогаем.
+ */
+export async function setUserTrafficAccessAction(_: FormState, form: FormData): Promise<FormState> {
+  const me = await requireAnalytics();
+  if (me.role !== "ADMIN") return { error: "Доступ выдаёт только администратор" };
+  const userId = String(form.get("userId") ?? "");
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, permissions: true } });
+  if (!user) return { error: "Сотрудник не найден" };
+  const tool = form.get("tool") === "1";
+  const tags = [...new Set(form.getAll("tags").map((t) => String(t).trim().slice(0, 100)).filter(Boolean))];
+  const perms = parsePermissions(user.permissions);
+  if (perms.tools !== "all") {
+    const next = tool ? [...new Set([...perms.tools, "analytics"])] : perms.tools.filter((t) => t !== "analytics");
+    await prisma.user.update({ where: { id: userId }, data: { permissions: { ...perms, tools: next } as Prisma.InputJsonValue } });
+  }
+  await prisma.scAccess.deleteMany({ where: { userId, tag: { not: null }, ...(tags.length ? { NOT: { tag: { in: tags } } } : {}) } });
+  const have = new Set((await prisma.scAccess.findMany({ where: { userId, tag: { in: tags } }, select: { tag: true } })).map((g) => g.tag));
+  const add = tags.filter((t) => !have.has(t));
+  if (add.length) await prisma.scAccess.createMany({ data: add.map((tag) => ({ userId, tag })) });
+  touch();
+  revalidatePath(`/users/${userId}`);
+  return { ok: tool || perms.tools === "all" ? `Сохранено: ${user.name} видит метки ${tags.length ? tags.join(", ") : "— (ни одной)"}` : `Сохранено: инструмент закрыт для ${user.name}` };
 }
 
 export async function removeScAccessAction(form: FormData): Promise<void> {

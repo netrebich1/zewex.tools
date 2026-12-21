@@ -37,7 +37,27 @@ async function viewerUserIds(me: CurrentUser): Promise<string[] | null> {
 /** Условие на GaProperty для экранов просмотра. Менять чужие сайты нельзя: действия идут через `propertyWhere`. */
 export async function propertyViewWhere(me: CurrentUser) {
   const ids = await viewerUserIds(me);
-  return ids === null ? {} : { account: { userId: { in: ids } } };
+  if (ids === null) return {};
+  const own = { account: { userId: { in: ids } } };
+  const hosts = await grantedHosts(me.id);
+  return hosts.length ? { OR: [own, { host: { in: hosts } }] } : own;
+}
+
+/**
+ * Сайты GA по выданным меткам: метки и отдельные сайты выдаются в Search Console (`ScAccess`, карточка сотрудника),
+ * сайт GA открывается, если его адрес совпадает с адресом такого сайта Search Console.
+ */
+async function grantedHosts(userId: string): Promise<string[]> {
+  const grants = await prisma.scAccess.findMany({ where: { userId }, select: { siteId: true, tag: true } });
+  if (!grants.length) return [];
+  const tags = new Set(grants.map((g) => g.tag).filter(Boolean) as string[]);
+  const ids = new Set(grants.map((g) => g.siteId).filter(Boolean) as string[]);
+  const sites = await prisma.scSite.findMany({ where: { removed: false }, select: { id: true, host: true, tags: true } });
+  const hosts = sites
+    .filter((s) => ids.has(s.id) || (Array.isArray(s.tags) && (s.tags as unknown[]).some((t) => typeof t === "string" && tags.has(t))))
+    .map((s) => s.host.toLowerCase().replace(/^www\./, ""))
+    .filter(Boolean);
+  return [...new Set(hosts.flatMap((h) => [h, `www.${h}`]))];
 }
 
 export type SiteRef = { id: string; name: string; host: string | null; url: string | null; timezone: string; groupIds: string[]; lastSyncAt: Date | null; lastSyncError: string | null; backfilling: boolean };
