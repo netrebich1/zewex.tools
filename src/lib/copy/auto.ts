@@ -193,7 +193,7 @@ export async function copyVisionVerdict(ctx: { userId: string; teamId: string; s
         "- hair: the overall color family and shade must match (brown ≠ copper/auburn/red/blonde; dark ≠ light; balayage/highlights must be visible if named), texture, cut or style;",
         "- nails: shape, color and design must match;",
         "- outfits: the named garment/shoe must be clearly visible and central, color must match if named;",
-        "- interiors: the room type must match, style/color must match if named.",
+        "- interiors and outdoor spaces: the room or outdoor space type must match (a facade, garden, patio or yard is fine for an outdoor topic), style/color must match if named; a photo where a person is the main subject is not an interior photo.",
         "who = the main subject of the photo: woman (adult woman), senior (clearly 60+), man (adult man), child (under about 12), teen, couple (a man and a woman together), group (several people of mixed gender or age), none (no person in focus: only hands, nails, a garment, an object, a room).",
         "wedding=true when the photo shows a bride, a wedding dress or a wedding ceremony.",
         "quality=bad when the photo is blurry, very dark, tiny or heavily pixelated, a screenshot, or a careless amateur snapshot that would look poor in a magazine-style article; otherwise ok.",
@@ -210,6 +210,8 @@ export async function copyVisionVerdict(ctx: { userId: string; teamId: string; s
       if (!whoOk(String(j.who ?? "").toLowerCase(), core)) return no("who");
       if (j.wedding === true && audienceOf(core) !== "wedding") return no("wedding");
     }
+    // Декор (владелец 21.12): в статье об интерьере/участке человек не должен быть главным в кадре.
+    if (niche === "interior" && !["none", ""].includes(String(j.who ?? "").toLowerCase())) return no("who");
     if (j.quality === "bad") return no("quality");
     if (conflicts(String(j.main ?? "").toLowerCase(), core, niche)) return no("conflict");
     return null;
