@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { ActionForm } from "@/components/ActionForm";
 import { SubmitButton } from "@/components/ui/SubmitButton";
-import { addIndexKeyAction, addScAccessAction, addScServiceAccount, addSitemapAction, requestRecrawlAction, updateScSite } from "@/actions/gsc";
+import { addIndexKeyAction, addScAccessAction, addScServiceAccount, addSitemapAction, requestRecrawlAction, saveOAuthClientAction, updateScSite } from "@/actions/gsc";
 import { RECRAWL_DEFAULT, RECRAWL_MAX } from "@/lib/gsc/types";
 
 /** Формы вкладки Search Console (клиентские: сообщение об ошибке/успехе остаётся на месте). */
@@ -93,6 +93,23 @@ export function AccessForm({ users, sites, tags }: { users: Array<{ id: string; 
         <optgroup label="Один сайт">{sites.map((s) => <option key={s.id} value={`site:${s.id}`}>{s.name}</option>)}</optgroup>
       </select>
       <SubmitButton className="btn-primary btn-sm" pendingText="…">Выдать доступ</SubmitButton>
+    </ActionForm>
+  );
+}
+
+/** Загрузка JSON-файла OAuth-клиента Google (client_secret_….json). Сохранённый секрет не показывается. */
+export function OAuthClientForm({ redirectUri, saved }: { redirectUri: string; saved: boolean }) {
+  const [open, setOpen] = useState(!saved);
+  if (!open) return <button type="button" className="btn-ghost btn-sm" onClick={() => setOpen(true)}>Загрузить другой файл</button>;
+  return (
+    <ActionForm action={saveOAuthClientAction} className="space-y-3 max-w-2xl">
+      <label className="block">
+        <span className="text-[13px] font-semibold">JSON-файл приложения Google</span>
+        <input name="file" type="file" accept=".json,application/json" required className="mt-1 block w-full text-[14px] file:mr-3 file:rounded-full file:border file:border-line file:bg-surface file:px-4 file:py-1.5 file:text-[13px] file:font-semibold hover:file:border-ink/40" />
+        <span className="help">Файл <b>client_secret_….json</b> из «Загрузок» (Google Cloud → Google Auth Platform → Clients → Download JSON). Хранится зашифрованным.</span>
+      </label>
+      <p className="help">Адрес возврата в Google Cloud должен быть: <code className="select-all">{redirectUri}</code></p>
+      <div className="flex gap-2"><SubmitButton pendingText="Загружаем…">Загрузить</SubmitButton>{saved && <button type="button" className="btn-ghost" onClick={() => setOpen(false)}>Отмена</button>}</div>
     </ActionForm>
   );
 }

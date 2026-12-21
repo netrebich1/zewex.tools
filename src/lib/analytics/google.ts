@@ -33,16 +33,40 @@ export class GaError extends Error {
 
 /* ---------- OAuth ---------- */
 
-export function oauthConfig(): { clientId: string; clientSecret: string; redirectUri: string } | null {
-  const clientId = process.env.GOOGLE_OAUTH_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
-  if (!clientId || !clientSecret) return null;
-  const base = (process.env.APP_URL || "https://zewex.tools").replace(/\/+$/, "");
-  return { clientId, clientSecret, redirectUri: `${base}/api/analytics/oauth/callback` };
-}
+type OAuthCfg = { clientId: string; clientSecret: string; redirectUri: string; source: "env" | "db" };
+let cfgCache: { at: number; cfg: OAuthCfg | null } | null = null;
 
-export function oauthStartUrl(state: string): string {
-  const cfg = oauthConfig();
+/** Адрес возврата после входа Google — его же вписывают в OAuth-клиент в Google Cloud. */
+export const oauthRedirectUri = () => `${(process.env.APP_URL || "https://zewex.tools").replace(/\/+$/, "")}/api/analytics/oauth/callback`;
+
+/**
+ * OAuth-клиент Google: из .env (GOOGLE_OAUTH_CLIENT_ID / SECRET) или из настроек портала (GaOAuthClient, секрет зашифрован;
+ * вводит админ на странице настроек Search Console). Кэш 30 с, после сохранения сбрасывается.
+ */
+export async function oauthConfig(): Promise<OAuthCfg | null> {
+  const redirectUri = oauthRedirectUri();
+  if (process.env.GOOGLE_OAUTH_CLIENT_ID && process.env.GOOGLE_OAUTH_CLIENT_SECRET) {
+    return { clientId: process.env.GOOGLE_OAUTH_CLIENT_ID, clientSecret: process.env.GOOGLE_OAUTH_CLIENT_SECRET, redirectUri, source: "env" };
+  }
+  if (cfgCache && Date.now() - cfgCache.at < 30_000) return cfgCache.cfg;
+  const row = await prisma.gaOAuthClient.findUnique({ where: { id: "default" } }).catch(() => null);
+  let cfg: OAuthCfg | null = null;
+  if (row) {
+    try {
+      cfg = { clientId: row.clientId, clientSecret: decryptSecret(row.secretEnc), redirectUri, source: "db" };
+    } catch {
+      cfg = null;
+    }
+  }
+  cfgCache = { at: Date.now(), cfg };
+  return cfg;
+}
+export const resetOauthConfigCache = () => {
+  cfgCache = null;
+};
+
+export async function oauthStartUrl(state: string): Promise<string> {
+  const cfg = await oauthConfig();
   if (!cfg) throw new Error("OAuth не настроен");
   const q = new URLSearchParams({
     client_id: cfg.clientId,
@@ -72,7 +96,7 @@ async function tokenRequest(params: Record<string, string>): Promise<TokenRespon
 
 /** Обмен кода на токены + почта пользователя. */
 export async function exchangeCode(code: string): Promise<{ refreshToken: string; accessToken: string; expiresIn: number; email: string }> {
-  const cfg = oauthConfig();
+  const cfg = await oauthConfig();
   if (!cfg) throw new Error("OAuth не настроен");
   const t = await tokenRequest({ code, client_id: cfg.clientId, client_secret: cfg.clientSecret, redirect_uri: cfg.redirectUri, grant_type: "authorization_code" });
   if (!t.refresh_token) throw new GaError("Google не выдал refresh token. Отзовите доступ приложения в настройках Google-аккаунта и подключите заново.", 400);
@@ -114,8 +138,8 @@ export async function accessToken(acc: GaAccountRow): Promise<string> {
     if (!acc.saKeyEnc) throw new GaError("У сервисного аккаунта нет ключа", 401, "invalid_grant");
     t = await serviceToken(parseServiceKey(decryptSecret(acc.saKeyEnc)));
   } else {
-    const cfg = oauthConfig();
-    if (!cfg) throw new GaError("OAuth не настроен (GOOGLE_OAUTH_CLIENT_ID / SECRET)", 500);
+    const cfg = await oauthConfig();
+    if (!cfg) throw new GaError("Вход через Google не настроен: впишите Client ID и Client secret в настройках Search Console", 500);
     if (!acc.refreshTokenEnc) throw new GaError("Нет refresh token: подключите аккаунт заново", 401, "invalid_grant");
     t = await tokenRequest({ refresh_token: decryptSecret(acc.refreshTokenEnc), client_id: cfg.clientId, client_secret: cfg.clientSecret, grant_type: "refresh_token" });
   }

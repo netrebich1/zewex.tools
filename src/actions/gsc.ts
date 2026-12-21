@@ -7,6 +7,7 @@ import { accountWhere, requireAnalytics } from "@/lib/analytics/access";
 import { scOwnerWhere, scSiteFor, strList } from "@/lib/gsc/access";
 import { parseIndexingKey } from "@/lib/gsc/api";
 import { refreshAccountScSites } from "@/lib/gsc/sync";
+import { oauthRedirectUri, resetOauthConfigCache } from "@/lib/analytics/google";
 import { INDEXING_DAILY_QUOTA, RECRAWL_DEFAULT, RECRAWL_MAX } from "@/lib/gsc/types";
 
 /** Действия вкладки «Search Console» инструмента «Трафик сайтов». Всё долгое (сбор, индексация, HTTP, переобход) делает воркер. */
@@ -252,4 +253,42 @@ export async function allScTags(): Promise<string[]> {
   const me = await requireAnalytics();
   const { visibleScSites } = await import("@/lib/gsc/access");
   return [...new Set((await visibleScSites(me)).flatMap((s) => strList(s.tags)))].sort();
+}
+
+/* ---------- OAuth-клиент Google (вместо .env) ---------- */
+
+/**
+ * Ключи приложения из Google Cloud: загружается скачанный JSON-файл OAuth-клиента ({"web": {"client_id", "client_secret", …}}).
+ * Только админ; секрет шифруется, в ответ не возвращается.
+ */
+export async function saveOAuthClientAction(_: FormState, form: FormData): Promise<FormState> {
+  const me = await requireAnalytics();
+  if (me.role !== "ADMIN") return { error: "Только администратор" };
+  const file = form.get("file");
+  if (!(file instanceof File) || !file.size) return { error: "Выберите JSON-файл, скачанный из Google Cloud" };
+  if (file.size > 100_000) return { error: "Это не тот файл: ключ приложения весит меньше 1 КБ" };
+  let data: { web?: Record<string, unknown>; installed?: Record<string, unknown>; type?: string };
+  try {
+    data = JSON.parse(await file.text());
+  } catch {
+    return { error: "Файл не читается как JSON. Нужен файл client_secret_….json из Google Cloud (кнопка «Download JSON»)." };
+  }
+  if (data.type === "service_account") return { error: "Это ключ сервисного аккаунта, а нужен ключ OAuth-клиента (Google Auth Platform → Clients → Download JSON). Сервисный аккаунт подключается кнопкой «Подключить сервисный аккаунт» ниже." };
+  const c = data.web ?? data.installed;
+  const clientId = String(c?.client_id ?? "").trim();
+  const secret = String(c?.client_secret ?? "").trim();
+  if (!data.web) return { error: data.installed ? "Это ключ для приложения на компьютере. Нужен клиент типа «Web application»." : "В файле нет ключа OAuth-клиента. Нужен файл client_secret_….json из Google Cloud." };
+  if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(clientId) || secret.length < 10) return { error: "В файле нет client_id или client_secret" };
+  const uris = Array.isArray(c?.redirect_uris) ? (c!.redirect_uris as unknown[]).map(String) : [];
+  const want = oauthRedirectUri();
+  if (uris.length && !uris.includes(want)) return { error: `В этом клиенте Google не указан адрес возврата ${want}. Добавьте его в Google Cloud (Clients → клиент → Authorized redirect URIs) и скачайте JSON заново.` };
+  await prisma.gaOAuthClient.upsert({
+    where: { id: "default" },
+    update: { clientId, secretEnc: encryptSecret(secret), updatedBy: me.email },
+    create: { id: "default", clientId, secretEnc: encryptSecret(secret), updatedBy: me.email },
+  });
+  resetOauthConfigCache();
+  touch();
+  revalidatePath("/analytics/settings");
+  return { ok: "Ключ приложения загружен. Теперь нажмите «Подключить Google-аккаунт» и войдите нужной почтой Gmail." };
 }

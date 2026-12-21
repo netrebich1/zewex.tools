@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 export default async function AnalyticsSettings({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const me = await requireAnalytics();
   const params = await searchParams;
-  const oauth = !!oauthConfig();
+  const oauth = !!(await oauthConfig());
   const [accounts, groups] = await Promise.all([
     prisma.gaAccount.findMany({ where: accountWhere(me), orderBy: { createdAt: "asc" }, include: { properties: { orderBy: [{ gaAccountName: "asc" }, { order: "asc" }, { name: "asc" }], include: { groups: { select: { groupId: true } } } }, user: { select: { name: true } } } }),
     prisma.gaGroup.findMany({ where: groupWhere(me), orderBy: [{ order: "asc" }, { name: "asc" }], include: { _count: { select: { properties: true } } } }),

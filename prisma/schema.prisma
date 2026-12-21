@@ -1784,6 +1784,15 @@ model DfsCache {
  * ---------- Трафик сайтов: Google Analytics 4 (проект `analytics`) ----------
  */
 
+/// OAuth-клиент Google (одна запись id="default"), если он не задан в .env: вводит админ в настройках Search Console. Секрет зашифрован.
+model GaOAuthClient {
+  id        String   @id @default("default")
+  clientId  String   @db.VarChar(255)
+  secretEnc String   @db.Text
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+}
+
 /// Подключённый Google-аккаунт: OAuth (refresh token) или сервисный аккаунт (JSON-ключ). Все GA-свойства, доступные этому аккаунту, попадают в GaProperty.
 model GaAccount {
   id                 String       @id @default(uuid()) @db.Char(36)

@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { accountWhere, requireAnalytics } from "@/lib/analytics/access";
-import { oauthConfig } from "@/lib/analytics/google";
+import { oauthConfig, oauthRedirectUri } from "@/lib/analytics/google";
 import { strList, visibleScSites } from "@/lib/gsc/access";
 import { scToday } from "@/lib/gsc/period";
 import { fmtDate } from "@/lib/gsc/format";
@@ -8,7 +8,7 @@ import { removeAccountAction } from "@/actions/analytics";
 import { refreshScAccountAction, removeIndexKeyAction, removeScAccessAction, setAllScSitesAction, toggleIndexKeyAction } from "@/actions/gsc";
 import { AnalyticsNav } from "@/components/analytics/AnalyticsNav";
 import { ScSitesToggle, type ScSiteItem } from "@/components/gsc/ScSitesToggle";
-import { AccessForm, IndexKeyForm, ScServiceForm } from "@/components/gsc/Forms";
+import { AccessForm, IndexKeyForm, OAuthClientForm, ScServiceForm } from "@/components/gsc/Forms";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { Alert, Badge, Card, Messages, PageHeader, sp, type SearchParams } from "@/components/ui";
 
@@ -18,7 +18,8 @@ export const dynamic = "force-dynamic";
 export default async function SearchSettings({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const me = await requireAnalytics();
   const params = await searchParams;
-  const oauth = !!oauthConfig();
+  const oauthCfg = await oauthConfig();
+  const oauth = !!oauthCfg;
   const [accounts, keys] = await Promise.all([
     prisma.gaAccount.findMany({ where: accountWhere(me), orderBy: { createdAt: "asc" }, include: { scSites: { orderBy: { host: "asc" } }, user: { select: { name: true } } } }),
     prisma.scIndexKey.findMany({ where: me.role === "ADMIN" ? {} : { userId: me.id }, orderBy: { createdAt: "asc" } }),
@@ -26,7 +27,7 @@ export default async function SearchSettings({ searchParams }: { searchParams: P
   // Один и тот же сайт может быть подтверждён в нескольких аккаунтах — подсказать, где он уже включён.
   const enabledBy = new Map<string, string>();
   for (const a of accounts) for (const s of a.scSites) if (s.enabled) enabledBy.set(s.siteUrl, a.email);
-  const error = sp(params, "error") === "oauth" ? "Вход через Google не настроен на сервере: нужны GOOGLE_OAUTH_CLIENT_ID и GOOGLE_OAUTH_CLIENT_SECRET в .env (инструкция — docs/analytics/SEARCH-CONSOLE.md)." : sp(params, "error");
+  const error = sp(params, "error") === "oauth" ? "Вход через Google не настроен: администратор должен загрузить JSON-файл приложения в блоке «Приложение Google» ниже." : sp(params, "error");
   const today = scToday();
 
   let access: { users: Array<{ id: string; name: string; email: string }>; grants: Array<{ id: string; user: string; what: string }>; sites: Array<{ id: string; name: string }>; tags: string[] } | null = null;
@@ -51,9 +52,15 @@ export default async function SearchSettings({ searchParams }: { searchParams: P
       <AnalyticsNav />
       <Messages error={error} ok={sp(params, "ok")} />
 
+      {me.role === "ADMIN" && oauthCfg?.source !== "env" && (
+        <Card className="mb-4" title="Приложение Google" description={oauth ? `Вход через Google настроен (Client ID ${oauthCfg!.clientId.slice(0, 14)}…). Одно приложение на Search Console и Google Analytics.` : "Один раз: загрузите JSON-файл приложения, скачанный из Google Cloud. После этого заработает кнопка «Подключить Google-аккаунт»."}>
+          <OAuthClientForm redirectUri={oauthRedirectUri()} saved={oauth} />
+        </Card>
+      )}
+
       <Card className="mb-4" title="Google-аккаунты" description="Доступ только на чтение. Аккаунты видите вы и администраторы; сотрудникам сайты выдаются ниже, в «Доступе»." actions={
         <>
-          {oauth ? <a href="/api/analytics/oauth/start?back=search" className="btn-brand">Подключить Google-аккаунт</a> : <span className="help max-w-xs">Кнопка появится, когда на сервере будут заданы GOOGLE_OAUTH_CLIENT_ID и GOOGLE_OAUTH_CLIENT_SECRET.</span>}
+          {oauth ? <a href="/api/analytics/oauth/start?back=search" className="btn-brand">Подключить Google-аккаунт</a> : <span className="help max-w-xs">Кнопка появится, когда администратор загрузит JSON-файл приложения Google (блок выше).</span>}
           <ScServiceForm />
         </>
       }>
