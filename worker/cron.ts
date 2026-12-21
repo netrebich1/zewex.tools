@@ -17,6 +17,7 @@ import { gscLast24Tick, gscPurge, gscTranslationTick, gscRecrawlCheckTick, gscRe
 import { keywordsArticleDatesTick, keywordsDaily, keywordsRequeueStale, keywordsStyleTick } from "./keywords";
 import { uploaderTick } from "@/lib/uploader/runs";
 import { proxyTick } from "@/lib/uploader/proxy";
+import { factTick } from "@/lib/uploader/fact";
 import { newsDaily, newsFailStale } from "./news";
 import { socialPurgeFiles, socialRequeueStale } from "./social";
 import { tasksTick } from "./tasks";
@@ -101,6 +102,8 @@ export function startCron(): () => void {
   timers.push(setInterval(() => uploaderTick().then((r) => { if (r.verify || r.scheduled) log.info(`uploader tick: verify ${r.verify}, scheduled ${r.scheduled}, stale ${r.stale}`); }).catch((e) => log.warn("uploader tick failed", e)), 60_000));
   // Прокси профилей Dolphin (Proxyline): проверка, продление, замена и повтор заливки после сбоя proxy_failed — раз в минуту.
   timers.push(setInterval(() => proxyTick().then((n) => { if (n) log.info(`proxy tick: ${n} cases`); }).catch((e) => log.warn("proxy tick failed", e)), 60_000));
+  // План/факт заливки: сколько пинов Pinterest реально создал (через 3 ч и 24 ч после заливки).
+  timers.push(setInterval(() => factTick().then((n) => { if (n) log.info(`fact tick: ${n} tasks`); }).catch((e) => log.warn("fact tick failed", e)), 10 * 60_000));
   // Новости (Google Discover): уборка старых инфоповодов, избранного и векторов — только в 04:00 по Киеву (решение владельца 07.11:
   // редакция работает до ночи, а раньше уборка шла через 5 мин после каждого перезапуска, то есть после каждого деплоя, и днём).
   // Проверка раз в минуту; перезапуск в 04:xx повторит уборку — она идемпотентна.

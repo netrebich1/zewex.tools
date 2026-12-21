@@ -233,7 +233,7 @@ export async function collectGrid(teamSlug: string, today = todayStr(), weeks: M
   return out.sort((a, b) => a.domain.localeCompare(b.domain));
 }
 
-type Color = "g" | "r" | "y" | "x" | "b";
+type Color = "g" | "r" | "y" | "x" | "b" | "o";
 /** totalRow — строка 2 (сразу под шапкой) это «ИТОГО» по всем сайтам вкладки: выделяется и закрепляется вместе с шапкой. */
 export type Tab = { title: string; values: (string | number)[][]; colors: [number, number, Color][]; merges: number[][]; widths: Record<number, number>; dates: number[]; groups: number[]; cols: number; noteCol: number; frozenCols?: number; totalRow?: boolean };
 
@@ -375,7 +375,7 @@ const LEGEND: string[][] = [
 const LEGEND_COLORS: Record<number, Color> = { 9: "g", 10: "y", 11: "r", 12: "x" };
 
 const rgb = (r: number, g: number, b: number) => ({ red: r / 255, green: g / 255, blue: b / 255 });
-const BG: Record<Color, ReturnType<typeof rgb>> = { g: rgb(183, 225, 205), r: rgb(244, 180, 180), y: rgb(255, 229, 153), x: rgb(239, 239, 239), b: rgb(0, 200, 83) };
+const BG: Record<Color, ReturnType<typeof rgb>> = { g: rgb(183, 225, 205), r: rgb(244, 180, 180), y: rgb(255, 229, 153), x: rgb(239, 239, 239), b: rgb(0, 200, 83), o: rgb(249, 180, 100) };
 type Meta = { sheets?: Array<{ properties?: { sheetId?: number; title?: string }; merges?: unknown[] }> };
 
 let running = false;

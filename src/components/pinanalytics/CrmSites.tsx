@@ -149,10 +149,10 @@ function UpStrip({ up, today }: { up: UpDay[]; today: string }) {
   return (
     <div className="flex gap-1">
       {up.map((u) => (
-        <div key={u.day} title={`${wd(u.day)} ${dm(u.day)}${u.day === today ? " (сегодня)" : ""}: ${u.state === "ok" ? `залито ${u.pins || ""}` : u.text}`}
-          className={`min-w-[44px] flex-1 rounded px-1 py-1 text-center text-[12.5px] leading-tight ${UP_TONE[u.state]}`}>
+        <div key={u.day} title={`${wd(u.day)} ${dm(u.day)}${u.day === today ? " (сегодня)" : ""}: ${u.state === "ok" ? (u.fact != null ? `план ${u.pins}, факт в Pinterest ${u.fact}${u.factFinal ? "" : " (сверка идёт)"}${u.short ? " — потеря больше 10%" : ""}` : `залито ${u.pins || ""}`) : u.text}`}
+          className={`min-w-[44px] flex-1 rounded px-1 py-1 text-center text-[12.5px] leading-tight ${u.short ? "bg-orange-200 text-orange-900" : UP_TONE[u.state]}`}>
           <div className="opacity-70">{dm(u.day)}</div>
-          <div className="truncate font-medium">{u.state === "ok" ? (u.pins || "✓") : u.state === "none" ? "—" : u.text}</div>
+          <div className="truncate font-medium">{u.state === "ok" ? (u.fact != null ? `${u.fact}/${u.pins}` : u.pins || "✓") : u.state === "none" ? "—" : u.text}</div>
         </div>
       ))}
     </div>

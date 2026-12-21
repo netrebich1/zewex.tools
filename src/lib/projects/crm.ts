@@ -14,6 +14,7 @@ import { TZ, dayKey } from "@/lib/pins/runs/stats";
 import { clusterTitle, collectGrid } from "./grid";
 import { urlWeeks } from "./stats";
 import { UPLOAD_ERR_SHORT } from "./uploads";
+import { dayFact, factShort } from "@/lib/uploader/fact";
 
 export const CRM_SCOPE = "crm";
 export const CRM_TEAMS = ["zewex", "pinora", "wexora"];
@@ -33,7 +34,8 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** d — последний день, dp — тот же день недели неделей раньше; w / wp — 7 дней и предыдущие 7; m / mp — 30 дней и предыдущие 30. null — данных нет. */
 export type Cmp = { d: number | null; dp: number | null; w: number | null; wp: number | null; m: number | null; mp: number | null };
-export type UpDay = { day: string; state: "ok" | "fail" | "wait" | "skip" | "none"; pins: number; text: string };
+/** fact — сколько пинов реально вышло в Pinterest (null — ещё не сверено), short — потеря больше 10% (итоговая сверка). */
+export type UpDay = { day: string; state: "ok" | "fail" | "wait" | "skip" | "none"; pins: number; text: string; fact?: number | null; factFinal?: boolean; short?: boolean };
 export type CrmSite = {
   site: string; team: string; kind: string;
   visits: Cmp; pinVisits: Cmp; clicks: Cmp; impressions: Cmp; revenue: Cmp; rpm: Cmp;
@@ -144,7 +146,7 @@ async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; 
   const [accounts, uploads, tasks, items] = await Promise.all([
     prisma.uplAccount.findMany({ where: { pinSiteId: { in: ids } }, select: { pinSiteId: true, profileId: true } }),
     prisma.prjUpload.findMany({ where: { pinSiteId: { in: ids }, day: { gte: days[0] } }, select: { pinSiteId: true, day: true } }),
-    prisma.uplTask.findMany({ where: { pinSiteId: { in: ids }, phase: "upload", day: { gte: days[0] } }, select: { pinSiteId: true, day: true, status: true, errorKind: true, error: true, rows: true, createdAt: true, finishedAt: true } }),
+    prisma.uplTask.findMany({ where: { pinSiteId: { in: ids }, phase: "upload", day: { gte: days[0] } }, select: { pinSiteId: true, day: true, status: true, errorKind: true, error: true, rows: true, createdAt: true, finishedAt: true, result: true } }),
     prisma.pinRunItem.findMany({ where: { siteId: { in: ids }, scheduledAt: { gte: new Date(Date.parse(`${days[0]}T00:00:00Z`) - 2 * 86_400_000) }, status: "READY", moderation: "APPROVED" }, select: { siteId: true, scheduledAt: true, uploadedAt: true } }),
   ]);
   const profile = new Set(accounts.filter((a) => a.profileId).map((a) => siteDom.get(a.pinSiteId)!));
@@ -154,7 +156,8 @@ async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; 
   type T = (typeof tasks)[number];
   const taskBy = new Map<string, T>();
   const at = (x: T) => (x.finishedAt ?? x.createdAt).getTime();
-  for (const t of tasks) { const k = `${siteDom.get(t.pinSiteId)}|${t.day}`; const cur = taskBy.get(k); if (!cur || t.status === "DONE" || (cur.status !== "DONE" && at(t) >= at(cur))) taskBy.set(k, t); }
+  const allBy = new Map<string, T[]>();
+  for (const t of tasks) { const k = `${siteDom.get(t.pinSiteId)}|${t.day}`; (allBy.get(k) ?? allBy.set(k, []).get(k)!).push(t); const cur = taskBy.get(k); if (!cur || t.status === "DONE" || (cur.status !== "DONE" && at(t) >= at(cur))) taskBy.set(k, t); }
   const pinsBy = new Map<string, { total: number; done: number }>();
   for (const it of items) {
     if (!it.siteId || !it.scheduledAt) continue;
@@ -164,7 +167,11 @@ async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; 
   }
   const upDays = (site: string): UpDay[] => days.map((day) => {
     const k = `${site}|${day}`; const t = taskBy.get(k); const p = pinsBy.get(k);
-    if (upSet.has(k)) { const n = t?.status === "DONE" && t.rows ? t.rows : (p?.done ?? 0); return { day, state: "ok", pins: n, text: n ? `${n}` : "залито" }; }
+    if (upSet.has(k)) {
+      const n = t?.status === "DONE" && t.rows ? t.rows : (p?.done ?? 0); const f = dayFact(allBy.get(k) ?? []);
+      if (f && f.fact != null) return { day, state: "ok", pins: f.plan || n, text: `${f.fact}/${f.plan || n}`, fact: f.fact, factFinal: f.final, short: factShort(f) };
+      return { day, state: "ok", pins: n, text: n ? `${n}` : "залито" };
+    }
     if (!inPins.has(site)) return { day, state: "none", pins: 0, text: "—" };
     if (t && (t.status === "QUEUED" || t.status === "LEASED")) return { day, state: "wait", pins: 0, text: t.status === "LEASED" ? "заливается" : "в очереди" };
     if (t && t.status === "FAILED") return { day, state: "fail", pins: 0, text: UPLOAD_ERR_SHORT[(t.errorKind ?? "unknown") as keyof typeof UPLOAD_ERR_SHORT] ?? "ошибка" };
@@ -273,6 +280,9 @@ export function crmSignals(sites: CrmSite[], teams: CrmTeam[], today: string): C
     const y = s.up.find((u) => u.day === yesterday), y2 = s.up.find((u) => u.day === addDays(today, -2));
     if (y?.state === "fail") push(y2?.state === "fail" ? "bad" : "warn", "upload", "upload", `${y2?.state === "fail" ? "заливки нет 2 дня" : "вчера не залито"}: ${y.text}`, y2?.state === "fail" ? 2 : 1);
     else if (y?.state === "skip" && y.text === "нет профиля") push("warn", "upload", "upload", "пины есть, а профиля Dolphin нет — заливать некуда", 0.5);
+    // План/факт: Pinterest принял файл, но создал заметно меньше пинов (lib/uploader/fact.ts).
+    const sh = [y, y2].find((u) => u?.short);
+    if (sh) push("warn", "upload", "upload", `Pinterest создал ${sh.fact} из ${sh.pins} пинов (${dm(sh.day)}) — остальные не вышли; заливать ночью`, 1);
     // Запас пинов: кончились и скоро кончатся — разные типы.
     if (s.stock != null && s.stock < R.stockDays && s.inPins && s.up.some((u) => u.state === "ok")) {
       if (s.stock < 0) push("bad", "pins", "pins_out", `пины закончились ${dm(s.until)}`, R.stockDays - s.stock);
