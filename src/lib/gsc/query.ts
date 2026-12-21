@@ -74,14 +74,19 @@ export async function scSeries(ids: string[], r: ScRange, type = "web"): Promise
 
 export type ScSiteStats = { cur: ScTotals; prev: ScTotals | null; spark: number[]; discover: ScTotals; news: ScTotals };
 
+/** Подписи точек мини-графика в таблице сайтов: дни (до 120 дней) или недели. */
+export const scSparkKeys = (r: ScRange) => {
+  const grain: Grain = r.days <= 120 ? "day" : "week";
+  return { grain, keys: bucketKeys(r.from, r.to, grain) };
+};
+
 export async function scPerSite(ids: string[], r: ScRange): Promise<Map<string, ScSiteStats>> {
   const out = new Map<string, ScSiteStats>();
   if (!ids.length) return out;
   const agg = (from: string, to: string) => prisma.$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
     SELECT siteId, type, CAST(SUM(clicks) AS DOUBLE) c, CAST(SUM(impressions) AS DOUBLE) i, CAST(SUM(posSum) AS DOUBLE) p
     FROM ScDaily WHERE ${inIds(ids)} AND type IN ('web', 'discover', 'googleNews') AND date BETWEEN ${from} AND ${to} GROUP BY siteId, type`);
-  const sparkGrain: Grain = r.days <= 120 ? "day" : "week";
-  const keys = bucketKeys(r.from, r.to, sparkGrain);
+  const { grain: sparkGrain, keys } = scSparkKeys(r);
   const [cur, prev, spark] = await Promise.all([
     agg(r.from, r.to),
     r.prev ? prisma.$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`

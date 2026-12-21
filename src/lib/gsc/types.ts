@@ -45,6 +45,14 @@ export const RECRAWL_CHECK_H = 48;
 export const INDEXING_DAILY_QUOTA = 200;
 
 /** Карта сайта по умолчанию (WordPress + Yoast/Rank Math: только записи). */
+/** Проверка перевода: страниц параллельно, ожидание ответа, как часто ставить сайт, когда перепроверять переведённые и проблемные */
+export const TR_CONCURRENCY = Number(process.env.GSC_TR_CONCURRENCY || 4);
+export const TR_TIMEOUT_MS = 30_000;
+export const TR_EVERY_H = 3;
+export const TR_RECHECK_OK_DAYS = 14;
+export const TR_RECHECK_BAD_H = 6;
+export const TR_STATUS_LABELS: Record<string, string> = { ok: "Переведена", partial: "Частично", none: "Не переведена", empty: "Нет текста", error: "Ошибка" };
+
 export const DEFAULT_SITEMAP_PATH = "/post-sitemap.xml";
 
 /** Вердикты URL Inspection. */

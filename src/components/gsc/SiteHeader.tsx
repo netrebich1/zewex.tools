@@ -5,11 +5,12 @@ import { PageHeader } from "@/components/ui";
 import { TagEditor } from "./TagEditor";
 
 /** Шапка сайта Search Console: имя, ресурс, метки и вкладки Обзор / Индексация / Переобход / Настройки. */
-export function SiteHeader({ site, tab, qs, allTags, actions }: { site: { id: string; siteUrl: string; host: string; displayName: string; permission: string; tags: string[]; accountEmail: string }; tab: "overview" | "indexation" | "recrawl" | "settings"; qs?: string; allTags: string[]; actions?: React.ReactNode }) {
+export function SiteHeader({ site, tab, qs, allTags, actions }: { site: { id: string; siteUrl: string; host: string; displayName: string; permission: string; tags: string[]; accountEmail: string }; tab: "overview" | "indexation" | "translation" | "recrawl" | "settings"; qs?: string; allTags: string[]; actions?: React.ReactNode }) {
   const base = `/analytics/search/sites/${site.id}`;
   const tabs = [
     { key: "overview", href: base, label: "Обзор" },
     { key: "indexation", href: `${base}/indexation`, label: "Индексация" },
+    { key: "translation", href: `${base}/translation`, label: "Перевод" },
     { key: "recrawl", href: `${base}/recrawl`, label: "Переобход" },
     { key: "settings", href: `${base}/settings`, label: "Настройки" },
   ];

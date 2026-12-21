@@ -7,6 +7,7 @@ import { Delta } from "@/components/analytics/Delta";
 import { Sparkline } from "@/components/analytics/Sparkline";
 import { PosDelta } from "./ScKpis";
 import { TagEditor } from "./TagEditor";
+import { NoteEditor, type SiteMark } from "./NoteEditor";
 
 export type ScSiteRow = {
   id: string;
@@ -32,16 +33,44 @@ export type ScSiteRow = {
   lastCrawl: string | null;
   backfilling: boolean;
   error: string | null;
+  /** Последний день с показами в Discover / Google Новостях (за 16 мес), YYYY-MM-DD */
+  discoverLast: string | null;
+  newsLast: string | null;
+  /** Последние 24 часа данных Search Console и 24 часа до них */
+  c24: number | null;
+  i24: number | null;
+  c24prev: number | null;
+  i24prev: number | null;
+  until24: string | null;
+  /** Пометка: на паузе (строка красная) и комментарий */
+  paused: boolean;
+  note: string;
+  /** Страниц перевода (/ru/…) и сколько из них переведены не полностью */
+  trTotal: number;
+  trBad: number;
 };
 
-type SortKey = "clicks" | "delta" | "impressions" | "ctr" | "position" | "indexed" | "name" | "lastPub";
+const dm = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
+const until = (iso: string | null) => (iso ? new Date(iso).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Kyiv" }) : "");
+
+/** Метка Discover / Google Новости: яркая — был в периоде (с кликами), бледная — был раньше (с датой). */
+function SourceBadge({ label, clicks, impr, last, tone }: { label: string; clicks: number; impr: number; last: string | null; tone: "discover" | "news" }) {
+  const bright = tone === "discover" ? "bg-brand-soft text-warn" : "bg-info-soft text-info";
+  if (impr > 0) return <span className={`rounded-md px-1.5 py-px text-[11px] font-semibold ${bright}`} title={`${label} за период: ${fmtInt(clicks)} кликов, ${fmtInt(impr)} показов${last ? ` · последний раз ${dm(last)}` : ""}`}>{label} {fmtInt(clicks)}</span>;
+  if (last) return <span className="rounded-md border border-dashed border-line px-1.5 py-px text-[11px] font-semibold text-muted" title={`${label}: в этом периоде нет, последний раз ${dm(last)}`}>{label} · {dm(last)}</span>;
+  return null;
+}
+
+type SortKey = "clicks" | "delta" | "impressions" | "ctr" | "position" | "indexed" | "name" | "lastPub" | "c24" | "i24";
 
 /** Таблица сайтов Search Console: поиск, сортировка, мини-график, Discover/Новости, индексация, метки прямо в строке. */
-export function ScSitesTable({ rows, qs, allTags }: { rows: ScSiteRow[]; qs: string; allTags: string[] }) {
+export function ScSitesTable({ rows, qs, allTags, sparkKeys, sparkWeek }: { rows: ScSiteRow[]; qs: string; allTags: string[]; sparkKeys?: string[]; sparkWeek?: boolean }) {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<SortKey>("clicks");
   const [desc, setDesc] = useState(true);
   const [showImpr, setShowImpr] = useState(false);
+  const [marks, setMarks] = useState<Record<string, SiteMark>>({});
+  const markOf = (r: ScSiteRow): SiteMark => marks[r.id] ?? { paused: r.paused, note: r.note };
 
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -53,13 +82,15 @@ export function ScSitesTable({ rows, qs, allTags }: { rows: ScSiteRow[]; qs: str
       : sort === "ctr" ? (r.ctr ?? -1)
       : sort === "indexed" ? (r.total ? r.indexed / r.total : -1)
       : sort === "lastPub" ? (r.lastPub ?? "")
+      : sort === "c24" ? (r.c24 ?? -1)
+      : sort === "i24" ? (r.i24 ?? -1)
       : r[sort];
     f.sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * (desc ? -1 : 1); });
     return f;
   }, [rows, q, sort, desc]);
 
   const th = (key: SortKey, label: string, right = true, cls = "") => (
-    <th className={`${right ? "text-right" : ""} ${cls} cursor-pointer select-none hover:text-ink`} onClick={() => { if (sort === key) setDesc((v) => !v); else { setSort(key); setDesc(key !== "name" && key !== "position"); } }}>
+    <th className={`${right ? "text-right" : ""} ${cls} cursor-pointer select-none whitespace-nowrap hover:text-ink`} onClick={() => { if (sort === key) setDesc((v) => !v); else { setSort(key); setDesc(key !== "name" && key !== "position"); } }}>
       <span className="inline-flex items-center gap-1">{label}{sort === key && <svg width="9" height="9" viewBox="0 0 10 10" className={desc ? "rotate-180" : ""} aria-hidden><path d="M5 1l4 5H1z" fill="currentColor" /></svg>}</span>
     </th>
   );
@@ -82,6 +113,8 @@ export function ScSitesTable({ rows, qs, allTags }: { rows: ScSiteRow[]; qs: str
               {th("clicks", "Клики")}
               {th("delta", "Изменение")}
               {showImpr && th("impressions", "Показы")}
+              {th("c24", "Клики 24 ч", true, "border-l border-line")}
+              {th("i24", "Показы 24 ч")}
               {th("ctr", "CTR", true, "col-sm")}
               {th("position", "Позиция", true, "col-sm")}
               {th("indexed", "В индексе", true, "col-md")}
@@ -91,27 +124,39 @@ export function ScSitesTable({ rows, qs, allTags }: { rows: ScSiteRow[]; qs: str
           <tbody>
             {list.map((r) => {
               const pd = posDelta(r.position, r.prevPosition);
+              const m = markOf(r);
               return (
-                <tr key={r.id}>
-                  <td className="sticky left-0 z-[1] bg-surface max-w-[340px]">
+                <tr key={r.id} className={m.paused ? "!bg-danger-soft/60" : ""}>
+                  <td className={`sticky left-0 z-[1] max-w-[340px] ${m.paused ? "bg-danger-soft shadow-[inset_3px_0_0_var(--color-danger)]" : "bg-surface"}`}>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Link href={`/analytics/search/sites/${r.id}${qs ? `?${qs}` : ""}`} className="font-semibold hover:underline truncate">{r.name}</Link>
-                      {r.discoverImpr > 0 && <span className="rounded-md bg-brand-soft px-1.5 py-px text-[11px] font-semibold text-warn" title={`Discover: ${fmtInt(r.discover)} кликов, ${fmtInt(r.discoverImpr)} показов`}>Discover {fmtInt(r.discover)}</span>}
-                      {r.newsImpr > 0 && <span className="rounded-md bg-info-soft px-1.5 py-px text-[11px] font-semibold text-info" title={`Google Новости: ${fmtInt(r.news)} кликов, ${fmtInt(r.newsImpr)} показов`}>News {fmtInt(r.news)}</span>}
+                      <SourceBadge label="Discover" clicks={r.discover} impr={r.discoverImpr} last={r.discoverLast} tone="discover" />
+                      <SourceBadge label="News" clicks={r.news} impr={r.newsImpr} last={r.newsLast} tone="news" />
+                      {m.paused && <span className="rounded-md bg-danger px-1.5 py-px text-[11px] font-semibold text-white" title="Сайт на паузе: не публикуем, статистика собирается">на паузе</span>}
                       {r.backfilling && !r.error && <span className="help">загружается…</span>}
                       {r.error && <span className="text-[11.5px] font-semibold text-danger" title={r.error}>ошибка</span>}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       {r.name !== r.host && <span className="help truncate">{r.host}</span>}
                       <TagEditor siteId={r.id} tags={r.tags} allTags={allTags} />
+                      <NoteEditor siteId={r.id} mark={m} onSaved={(x) => setMarks((p) => ({ ...p, [r.id]: x }))} />
                     </div>
-                    <div className="help mt-0.5">публикация {ago(r.lastPub)} · сканирование {ago(r.lastCrawl)}{r.countries.length ? ` · ${r.countries.join(", ")}` : ""}</div>
+                    {m.note && <div className={`mt-1 text-[12px] leading-snug ${m.paused ? "text-danger" : "text-ink-2"}`}>{m.note}</div>}
+                    <div className="help mt-0.5">публикация {ago(r.lastPub)} · сканирование {ago(r.lastCrawl)}{r.countries.length ? ` · ${r.countries.join(", ")}` : ""}
+                      {r.trTotal > 0 && <> · <Link href={`/analytics/search/sites/${r.id}/translation`} className={r.trBad ? "font-semibold text-danger hover:underline" : "hover:underline"} title="Проверка перевода страниц /ru/…">{r.trBad ? `перевод: ${fmtInt(r.trBad)} с проблемами` : "перевод ✓"}</Link></>}
+                    </div>
                   </td>
-                  <td className="hidden md:table-cell"><Sparkline values={r.spark} /></td>
+                  <td className="hidden md:table-cell"><Sparkline values={r.spark} labels={sparkKeys} week={sparkWeek} /></td>
                   <td className="text-right tabular-nums font-semibold">{fmtInt(r.clicks)}</td>
                   <td className="text-right"><Delta d={delta(r.clicks, r.prevClicks)} /></td>
                   {showImpr && <td className="text-right tabular-nums">{fmtInt(r.impressions)} <Delta d={delta(r.impressions, r.prevImpressions)} /></td>}
-                  <td className="text-right tabular-nums col-sm">{fmtCtr(r.ctr)}</td>
+                  <td className="text-right tabular-nums whitespace-nowrap border-l border-line" title={r.until24 ? `24 часа до ${until(r.until24)} (Киев); 24 часа до этого: ${fmtInt(r.c24prev ?? 0)} кликов` : "ещё не считали"}>
+                    {r.c24 == null ? <span className="text-muted">—</span> : <><span className="font-semibold">{fmtInt(r.c24)}</span> <Delta d={r.c24prev == null ? null : delta(r.c24, r.c24prev)} /></>}
+                  </td>
+                  <td className="text-right tabular-nums whitespace-nowrap" title={r.until24 ? `24 часа до ${until(r.until24)} (Киев); 24 часа до этого: ${fmtInt(r.i24prev ?? 0)} показов` : "ещё не считали"}>
+                    {r.i24 == null ? <span className="text-muted">—</span> : fmtInt(r.i24)}
+                  </td>
+                  <td className="text-right tabular-nums col-sm whitespace-nowrap">{fmtCtr(r.ctr)}</td>
                   <td className="text-right tabular-nums col-sm whitespace-nowrap">{fmtPos(r.position)} {pd != null && <PosDelta d={pd} size="sm" />}</td>
                   <td className="text-right tabular-nums col-md whitespace-nowrap">
                     {r.total ? <Link href={`/analytics/search/sites/${r.id}/indexation`} className="hover:underline">{fmtInt(r.indexed)} <span className="text-muted">/ {fmtInt(r.total)}</span></Link> : <span className="text-muted">—</span>}
@@ -120,7 +165,7 @@ export function ScSitesTable({ rows, qs, allTags }: { rows: ScSiteRow[]; qs: str
                 </tr>
               );
             })}
-            {!list.length && <tr><td colSpan={9} className="text-center help py-6">Ничего не найдено</td></tr>}
+            {!list.length && <tr><td colSpan={11} className="text-center help py-6">Ничего не найдено</td></tr>}
           </tbody>
         </table>
       </div>

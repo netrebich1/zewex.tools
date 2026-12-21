@@ -2000,6 +2000,22 @@ model ScSite {
   httpLockedAt     DateTime?
   httpNote         String?       @db.Text
   httpCheckedAt    DateTime?
+  /// Проверка перевода (/ru/… и другие языковые версии): ручной или плановый запуск, «проверить все заново», аренда, итог
+  trRequestedAt    DateTime?
+  trAll            Boolean       @default(false)
+  trLockedAt       DateTime?
+  trNote           String?       @db.Text
+  trCheckedAt      DateTime?
+  /// Пометка в таблице: сайт на паузе (не публикуем, строка красная) и короткий комментарий («5 статей в день»)
+  paused           Boolean       @default(false)
+  note             String?       @db.VarChar(500)
+  /// Последние 24 часа данных Search Console (почасовые, веб-поиск) и 24 часа до них; last24Until — конец окна, last24At — когда считали
+  last24Clicks     Int?
+  last24Impr       Int?
+  last24PrevClicks Int?
+  last24PrevImpr   Int?
+  last24Until      DateTime?
+  last24At         DateTime?
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
   account          GaAccount     @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -2094,11 +2110,20 @@ model ScUrl {
   httpFinalUrl    String?   @db.VarChar(1000)
   httpCheckedAt   DateTime?
   httpError       String?   @db.VarChar(300)
+  /// Перевод (только для адресов с языком: /ru/…): ok | partial | none | empty | error; абзацев всего и не переведено, пример
+  trStatus        String?   @db.VarChar(12)
+  trLang          String?   @db.VarChar(8)
+  trBlocks        Int?
+  trBad           Int?
+  trSample        String?   @db.VarChar(300)
+  trError         String?   @db.VarChar(300)
+  trCheckedAt     DateTime?
   site            ScSite    @relation(fields: [siteId], references: [id], onDelete: Cascade)
 
   @@unique([siteId, urlHash])
   @@index([siteId, checkedAt])
   @@index([siteId, verdict])
+  @@index([siteId, trStatus])
   @@index([lastDeindexedAt])
 }
 

@@ -13,6 +13,7 @@ const SC_ITEMS = [
   { href: "/analytics/search/tags", label: "Метки" },
   { href: "/analytics/search/countries", label: "Страны" },
   { href: "/analytics/search/deindexed", label: "Выпали из индекса" },
+  { href: "/analytics/search/translation", label: "Перевод" },
   { href: "/analytics/search/settings", label: "Настройки" },
 ];
 /** Параметры периода и фильтров, которые переносятся между экранами одного источника. */
@@ -38,8 +39,8 @@ export function AnalyticsNav() {
       <div className="mb-2.5 flex flex-wrap items-center gap-2">
         <span className="text-[13px] font-semibold text-muted mr-1">Трафик сайтов</span>
         <div className="inline-flex gap-1 rounded-xl bg-ink/5 p-1">
-          <Link href="/analytics" className={`rounded-lg px-3 py-1.5 text-[13.5px] font-semibold transition ${!search ? "bg-surface text-ink shadow-[var(--shadow-card)]" : "text-muted hover:text-ink"}`}>Google Analytics</Link>
           <Link href="/analytics/search" className={`rounded-lg px-3 py-1.5 text-[13.5px] font-semibold transition ${search ? "bg-surface text-ink shadow-[var(--shadow-card)]" : "text-muted hover:text-ink"}`}>Search Console</Link>
+          <Link href="/analytics" className={`rounded-lg px-3 py-1.5 text-[13.5px] font-semibold transition ${!search ? "bg-surface text-ink shadow-[var(--shadow-card)]" : "text-muted hover:text-ink"}`}>Google Analytics</Link>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">

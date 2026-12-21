@@ -96,6 +96,15 @@ export async function setScSiteTags(id: string, tags: string[]): Promise<{ error
   return {};
 }
 
+/** Пометка сайта в таблице: «на паузе» и комментарий. Может ставить любой, кто видит сайт. */
+export async function setScSiteNote(id: string, paused: boolean, note: string): Promise<{ error?: string }> {
+  const { site } = await viewable(id);
+  if (!site) return { error: "Сайт не найден" };
+  await prisma.scSite.update({ where: { id }, data: { paused: !!paused, note: note.trim().slice(0, 300) || null } });
+  touch();
+  return {};
+}
+
 /* ---------- Карты сайта ---------- */
 
 export async function addSitemapAction(_: FormState, form: FormData): Promise<FormState> {
@@ -150,6 +159,24 @@ export async function requestHttpCheckAction(form: FormData): Promise<void> {
   const { site } = await viewable(String(form.get("id") ?? ""));
   if (!site) return;
   await prisma.scSite.update({ where: { id: site.id }, data: { httpRequestedAt: new Date(), httpNote: "В очереди на проверку ответов сервера" } });
+  touch();
+}
+
+/** Проверить перевод сайта сейчас: all=1 — все страницы заново, иначе новые и проблемные. */
+export async function requestTranslationAction(form: FormData): Promise<void> {
+  const { site } = await viewable(String(form.get("id") ?? ""));
+  if (!site) return;
+  const all = form.get("all") === "1";
+  await prisma.scSite.update({ where: { id: site.id }, data: { trRequestedAt: new Date(), trNote: all ? "В очереди: перепроверка перевода всех страниц" : "В очереди на проверку перевода", ...(all ? { trAll: true } : {}) } });
+  touch();
+}
+
+/** Перепроверить перевод всех страниц на всех видимых сайтах. */
+export async function requestTranslationAllAction(): Promise<void> {
+  const me = await requireAnalytics();
+  const { visibleScSites } = await import("@/lib/gsc/access");
+  const ids = (await visibleScSites(me)).map((s) => s.id);
+  if (ids.length) await prisma.scSite.updateMany({ where: { id: { in: ids }, enabled: true }, data: { trRequestedAt: new Date(), trAll: true, trNote: "В очереди: перепроверка перевода всех страниц" } });
   touch();
 }
 

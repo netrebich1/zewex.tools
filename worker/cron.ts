@@ -13,7 +13,7 @@ import { resyncSheets } from "@/lib/articles/sheets";
 import { failedKeywordsTick } from "@/lib/articles/failedKeywords";
 import { deeplCheckKeys, deeplPurgeCache, deeplRequeueStale } from "./deepl";
 import { analyticsPurge, analyticsRequeueStale } from "./analytics";
-import { gscPurge, gscRecrawlCheckTick, gscRecrawlTick, gscRequeueStale } from "./gsc";
+import { gscLast24Tick, gscPurge, gscTranslationTick, gscRecrawlCheckTick, gscRecrawlTick, gscRequeueStale } from "./gsc";
 import { keywordsArticleDatesTick, keywordsDaily, keywordsRequeueStale, keywordsStyleTick } from "./keywords";
 import { uploaderTick } from "@/lib/uploader/runs";
 import { proxyTick } from "@/lib/uploader/proxy";
@@ -86,6 +86,10 @@ export function startCron(): () => void {
   timers.push(setInterval(() => gscRecrawlTick().catch((e) => log.warn("gsc recrawl failed", e)), 2 * 60_000));
   timers.push(setInterval(() => gscRecrawlCheckTick().catch((e) => log.warn("gsc recrawl check failed", e)), 30 * 60_000));
   timers.push(setInterval(() => gscPurge().catch((e) => log.warn("gsc purge failed", e)), 24 * 60 * 60_000));
+  timers.push(setInterval(() => gscLast24Tick().catch((e) => log.warn("gsc last24 failed", e)), 60 * 60_000));
+  timers.push(setTimeout(() => gscLast24Tick().catch((e) => log.warn("gsc last24 failed", e)), 90_000));
+  timers.push(setInterval(() => gscTranslationTick().catch((e) => log.warn("gsc translation tick failed", e)), 30 * 60_000));
+  timers.push(setTimeout(() => gscTranslationTick().catch((e) => log.warn("gsc translation tick failed", e)), 120_000));
   // Подбор ключей Pinterest: даты статей топа — через 3 мин после старта и каждые 10 мин; пересчёт оценок и уборка очереди — раз в сутки.
   const artDates = () => keywordsArticleDatesTick().catch((e) => log.warn("keywords articleDates failed", e));
   timers.push(setTimeout(artDates, 3 * 60_000), setInterval(artDates, 10 * 60_000));

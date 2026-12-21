@@ -144,7 +144,7 @@ export async function runIndexation(site: IndexSite): Promise<string> {
   }
 }
 
-async function upsertUrls(siteId: string, entries: Map<string, string | null>, seenAt: Date) {
+export async function upsertUrls(siteId: string, entries: Map<string, string | null>, seenAt: Date) {
   const values = [...entries].map(([url, lastmod]) => {
     const d = lastmod ? new Date(lastmod) : null;
     return Prisma.sql`(${randomUUID()}, ${siteId}, ${sha1(url)}, ${url.slice(0, 1000)}, ${d && !Number.isNaN(d.getTime()) ? d : null}, ${seenAt}, ${seenAt})`;

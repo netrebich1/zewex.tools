@@ -32,7 +32,7 @@ export type QueryBody = {
   type?: string;
   rowLimit?: number;
   startRow?: number;
-  dataState?: "all" | "final";
+  dataState?: "all" | "final" | "hourly_all";
   aggregationType?: "auto" | "byPage" | "byProperty";
   dimensionFilterGroups?: Array<{ filters: Array<{ dimension: string; operator: string; expression: string }> }>;
 };

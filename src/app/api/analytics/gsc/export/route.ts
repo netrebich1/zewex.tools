@@ -2,7 +2,8 @@ import { analyticsUser } from "@/lib/analytics/access";
 import { scContext } from "@/lib/gsc/page";
 import { ctrOf, indexStats, posOf, scPerSite, topRows, type TopSort } from "@/lib/gsc/query";
 import { listUrls, parseUrlFilter } from "@/lib/gsc/urls";
-import { coverageLabel, VERDICT_LABELS } from "@/lib/gsc/types";
+import { coverageLabel, TR_STATUS_LABELS, VERDICT_LABELS } from "@/lib/gsc/types";
+import { listTranslationUrls, TR_FILTERS, type TrFilter } from "@/lib/gsc/translation";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ const file = (rows: unknown[][], name: string) => new Response(csv(rows), { head
 const round = (v: number | null, d = 2) => (v == null ? "" : Math.round(v * 10 ** d) / 10 ** d);
 
 /**
- * GET /api/analytics/gsc/export?kind=sites|queries|pages|urls|deindexed&<период и фильтры> → CSV («;», для Excel и Google Таблиц).
+ * GET /api/analytics/gsc/export?kind=sites|queries|pages|urls|deindexed|translation&<период и фильтры> → CSV («;», для Excel и Google Таблиц).
  * Доступ — как у экранов: только видимые пользователю сайты.
  */
 export async function GET(req: Request) {
@@ -46,6 +47,14 @@ export async function GET(req: Request) {
     const out: unknown[][] = [[kind === "page" ? "Страница" : "Запрос", "Сайт", "Клики 28 дн", "Клики пред. 28 дн", "Показы 28 дн", "Показы пред. 28 дн", "CTR %", "Позиция", "Позиция пред."]];
     for (const x of rows) out.push([x.key, name.get(x.siteId) ?? "", x.clicks, x.prevClicks, x.impressions, x.prevImpressions, x.impressions ? round((x.clicks / x.impressions) * 100) : "", round(x.position, 1), round(x.prevPosition, 1)]);
     return file(out, `search-console_${params.kind}`);
+  }
+
+  if (params.kind === "translation") {
+    const st = (TR_FILTERS as string[]).includes(params.status ?? "") ? (params.status as TrFilter) : "problems";
+    const list = await listTranslationUrls(ids, st, params.q || undefined, 50_000, 0);
+    const out: unknown[][] = [["Страница", "Сайт", "Перевод", "Абзацев", "Не переведено", "Что не переведено", "Публикация", "Проверено"]];
+    for (const u of list.rows) out.push([u.url, name.get(u.siteId) ?? "", u.trStatus ? TR_STATUS_LABELS[u.trStatus] ?? u.trStatus : "Не проверена", u.trBlocks ?? "", u.trBad ?? "", u.trError ?? u.trSample ?? "", u.lastmod, u.trCheckedAt]);
+    return file(out, `perevod_${st}`);
   }
 
   if (params.kind === "urls" || params.kind === "deindexed") {

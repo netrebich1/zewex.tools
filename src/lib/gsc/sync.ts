@@ -33,6 +33,8 @@ export async function syncScSite(s: SiteRow): Promise<ScSyncResult> {
       requests++;
       await saveDaily(s.id, type, from, today, rows);
     }
+    await refreshLast24(s);
+    requests++;
     if (!s.topsAt || Date.now() - s.topsAt.getTime() > TOPS_EVERY_H * 3600_000) {
       await loadTops(s);
       requests += 4;
@@ -54,6 +56,28 @@ export async function syncScSite(s: SiteRow): Promise<ScSyncResult> {
     }
     return { kind: "error", message: msg, requests };
   }
+}
+
+/**
+ * Клики и показы за последние 24 часа (почасовые данные Search Console, веб-поиск, есть за ~10 дней)
+ * и за 24 часа до них. Окно кончается последним часом, за который у Google уже есть данные.
+ */
+export async function refreshLast24(s: { id: string; siteUrl: string; account: GaAccountRow }): Promise<void> {
+  const today = scToday();
+  const rows = await searchAnalytics(s.account, s.siteUrl, { startDate: addDays(today, -3), endDate: today, dimensions: ["hour"], dataState: "hourly_all", rowLimit: 200 });
+  const hours = rows.map((r) => ({ t: Date.parse(r.keys?.[0] ?? ""), c: r.clicks, i: r.impressions })).filter((h) => Number.isFinite(h.t));
+  const data = { last24At: new Date() } as Prisma.ScSiteUpdateInput;
+  if (hours.length) {
+    const end = Math.max(...hours.map((h) => h.t));
+    const H = 3600_000;
+    const sum = (from: number, to: number) => hours.filter((h) => h.t > from && h.t <= to).reduce((a, h) => ({ c: a.c + h.c, i: a.i + h.i }), { c: 0, i: 0 });
+    const cur = sum(end - 24 * H, end);
+    const prev = sum(end - 48 * H, end - 24 * H);
+    Object.assign(data, { last24Clicks: Math.round(cur.c), last24Impr: Math.round(cur.i), last24PrevClicks: Math.round(prev.c), last24PrevImpr: Math.round(prev.i), last24Until: new Date(end + H) });
+  } else {
+    Object.assign(data, { last24Clicks: 0, last24Impr: 0, last24PrevClicks: null, last24PrevImpr: null, last24Until: null });
+  }
+  await prisma.scSite.update({ where: { id: s.id }, data });
 }
 
 async function saveDaily(siteId: string, type: string, from: string, to: string, rows: Row[]) {

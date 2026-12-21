@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
-import { claimScSite, purgeScCache, releaseScSite, syncScSite } from "@/lib/gsc/sync";
+import { claimScSite, purgeScCache, refreshLast24, releaseScSite, syncScSite } from "@/lib/gsc/sync";
 import { checkRecrawls, claimHttpSite, claimIndexSite, runHttpCheck, runIndexation, submitRecrawls } from "@/lib/gsc/indexation";
+import { claimTranslationSite, queueTranslationChecks, runTranslationCheck } from "@/lib/gsc/translation";
 import { log } from "./log";
 
 /**
@@ -17,6 +18,7 @@ const inflight = new Set<Promise<void>>();
 let syncN = 0;
 let indexN = 0;
 let httpN = 0;
+let trN = 0;
 
 export function gscInflight(): Set<Promise<void>> {
   return inflight;
@@ -67,6 +69,22 @@ export async function gscLoop(workerId: string, shouldStop: () => boolean): Prom
           })());
         }
       }
+      if (trN < 1) {
+        const s = await claimTranslationSite();
+        if (s) {
+          started = true;
+          trN++;
+          track((async () => {
+            try {
+              log.info(`gsc translation: ${s.host} ${await runTranslationCheck(s)}`);
+            } catch (e) {
+              log.warn(`gsc translation: ${s.host} failed`, e);
+            } finally {
+              trN--;
+            }
+          })());
+        }
+      }
       if (httpN < 1) {
         const s = await claimHttpSite();
         if (s) {
@@ -98,7 +116,14 @@ export async function gscRequeueStale(all = false): Promise<void> {
   const stale = new Date(Date.now() - 20 * 60_000);
   const r = await prisma.scSite.updateMany({ where: { syncLockedAt: all ? { not: null } : { lt: stale } }, data: { syncLockedAt: null, syncLockedBy: null } });
   if (all) await prisma.scSite.updateMany({ where: { OR: [{ indexLockedAt: { not: null } }, { httpLockedAt: { not: null } }] }, data: { indexLockedAt: null, httpLockedAt: null } });
+  if (all) await prisma.scSite.updateMany({ where: { trLockedAt: { not: null } }, data: { trLockedAt: null } });
   if (r.count) log.info(`gsc: released ${r.count} stale lock(s)`);
+}
+
+/** Плановая проверка перевода: сайты, которые не проверялись TR_EVERY_H часов. */
+export async function gscTranslationTick(): Promise<void> {
+  const n = await queueTranslationChecks();
+  if (n) log.info(`gsc translation: queued ${n} site(s)`);
 }
 
 export async function gscRecrawlTick(): Promise<void> {
@@ -115,3 +140,16 @@ export async function gscPurge(): Promise<void> {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Раз в час: клики и показы за последние 24 часа у включённых сайтов (1 запрос на сайт, по 4 параллельно). */
+export async function gscLast24Tick(): Promise<void> {
+  const sites = await prisma.scSite.findMany({
+    where: { enabled: true, removed: false, account: { status: "OK" }, OR: [{ last24At: null }, { last24At: { lt: new Date(Date.now() - 50 * 60_000) } }] },
+    select: { id: true, host: true, siteUrl: true, account: true },
+  });
+  let failed = 0;
+  for (let i = 0; i < sites.length; i += 4) {
+    await Promise.all(sites.slice(i, i + 4).map((s) => refreshLast24(s).catch(() => { failed++; })));
+  }
+  if (sites.length) log.info(`gsc: last 24h refreshed for ${sites.length - failed}/${sites.length} sites`);
+}
