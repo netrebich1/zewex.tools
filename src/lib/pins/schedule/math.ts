@@ -124,11 +124,15 @@ export function zonedToUtc(key: string, minute: number, tz: string): Date {
   const { year, month, day } = keyParts(key);
   const hour = Math.floor(minute / 60);
   const min = minute - hour * 60;
-  let guess = Date.UTC(year, month - 1, day, hour, min, 0, 0);
-  for (let i = 0; i < 3; i++) {
+  // Ищем момент, у которого местное время в tz равно нужному. До 21.12.2026 здесь сравнивалось с самим guess,
+  // и ответ уезжал на два смещения пояса раньше (зимой −2 ч): перерасписание сегодняшних пинов ставило время,
+  // которое уже прошло, — при вечерней заливке Pinterest создавал лишь часть пинов.
+  const target = Date.UTC(year, month - 1, day, hour, min, 0, 0);
+  let guess = target;
+  for (let i = 0; i < 4; i++) {
     const p = zonedParts(new Date(guess), tz);
     const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second, 0);
-    const diff = asUtc - guess;
+    const diff = asUtc - target;
     if (diff === 0) break;
     guess -= diff;
   }
