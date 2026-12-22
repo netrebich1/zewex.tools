@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Dump the zewex_tools database to /var/backups/zewex-tools: daily dumps kept 3 days, predeploy dumps — only the newest 2.
+# Dump the zewex_tools database to /var/backups/zewex-tools: daily dumps kept 2 days, predeploy dumps — only the newest one.
 # (2026-12-10: 13 predeploy dumps of 6.7 GB each, kept for 48 hours, filled the disk to 99% in two days of frequent deploys.)
 # (2026-12-17: the dump grew to 7 GB; 4 daily + 3 predeploy + one in progress took 49 GB and left 15 GB free, so retention was cut.)
+# (2026-12-22: the disk filled up at 03:39 and the 7.4 GB nightly dump broke off half-written; retention cut again to 2 daily + 1 predeploy.)
 # Installed on the server by deploy/deploy.sh; also run before every schema push.
 # Runs as root: uses MariaDB unix-socket auth, falls back to the app credentials from .env.
 # Usage: backup-db.sh [label]
 set -euo pipefail
 APP=/var/www/zewex_tools_usr/data/app
 DEST=/var/backups/zewex-tools
-KEEP_DAYS=3
-PREDEPLOY_KEEP=2
+KEEP_DAYS=2
+PREDEPLOY_KEEP=1
 PREDEPLOY_GAP_MIN=60
 LABEL=${1:-daily}
 

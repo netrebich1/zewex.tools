@@ -9,8 +9,8 @@ STORAGE=/var/www/zewex_tools_usr/data/storage
 DIR=$STORAGE/pins/photos
 CAP_GB=${1:-5}
 CAP=$((CAP_GB * 1000000000))
-# Files read in the last day stay even over the cap (atime is relatime: updated at most daily).
-find "$DIR" -maxdepth 1 -name '*.jpg' -printf '%A@ %s %p\n' | sort -n | awk -v cap="$CAP" -v fresh="$(( $(date +%s) - 86400 ))" '
+# Files read in the last 6 hours stay even over the cap (2026-12-22: with "last day" the cache grew to 41 GB during mass Canvas runs and filled the disk).
+find "$DIR" -maxdepth 1 -name '*.jpg' -printf '%A@ %s %p\n' | sort -n | awk -v cap="$CAP" -v fresh="$(( $(date +%s) - 21600 ))" '
   { t[NR] = $1; s[NR] = $2; p[NR] = substr($0, index($0, $3)); total += $2 }
   END { for (i = 1; i <= NR && total > cap && t[i] < fresh; i++) { print p[i]; total -= s[i] } }
 ' | while read -r f; do rm -f -- "$f"; done
