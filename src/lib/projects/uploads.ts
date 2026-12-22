@@ -98,7 +98,7 @@ export async function buildUploadsTab(teamSlug: string, sites: Array<{ domain: s
         // План/факт: факт — сколько пинов реально вышло в Pinterest (lib/uploader/fact.ts); потеря >10% — оранжевым.
         const f = dayFact(allBy.get(`${domain}|${day}`) ?? []);
         if (f && f.fact != null) {
-          text = `✓ план ${f.plan} · факт ${f.fact}${f.final ? "" : " (сверка идёт)"}${up.source === "manual" ? " (руками)" : ""}`;
+          text = `✓ план ${f.plan} · ${f.final ? `факт ${f.fact}` : `уже вышло ${f.fact}, остальные по расписанию`}${up.source === "manual" ? " (руками)" : ""}`;
           okFact += f.fact; factDays++; totals[i].fact += f.fact; totals[i].checked++; allFact += f.fact;
           if (factShort(f)) { color = "o"; shortDays++; totals[i].short++; }
         }

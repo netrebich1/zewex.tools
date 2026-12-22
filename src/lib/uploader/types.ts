@@ -123,7 +123,9 @@ export type VerifyResult = { published: number | null; failed: number | null; pr
   /** Проверки за VERIFY_WINDOW_MIN после заливки так и не нашли пинов в «Scheduled Pins» — большое предупреждение. */
   missing?: boolean;
   /** При missing: файл поставлен на автоперезаливку (раз в день на сайт); false — перезаливки не будет, нужно руками. */
-  reupload?: boolean };
+  reupload?: boolean;
+  /** Обрыв файла: Pinterest создал только начало (scheduled из rows); tail пинов поставлено на доливку (reupload) или нет. */
+  partial?: { scheduled: number; rows: number; tail: number; reupload: boolean } };
 
 /** Сколько после заливки ждём пинов в расписании; повторы — через UplSettings.verifyRetryMin (30 мин). Владелец 30.11.2026. */
 export const VERIFY_WINDOW_MIN = 120;

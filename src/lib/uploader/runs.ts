@@ -176,9 +176,44 @@ export async function settleRun(runId: string): Promise<void> {
       void logEventByPinSite(t.pinSiteId, { kind: "export_verified", refId: `${t.pinSiteId}|${t.day}`, summary: `⚠ Пинов нет: через ${VERIFY_WINDOW_MIN / 60} ч после заливки за ${t.day} в расписании Pinterest пусто${uploadsOfDay > 1 ? " и после автоперезаливки" : ""} — залейте файл руками`, payload: { scheduled: v.scheduled ?? null, screenshot: v.screenshot ?? null, missing: true } });
     }
   }
+  // Обрыв файла (22.12.2026): Pinterest принял файл, создал первые N пинов по порядку и остановился (20–22.12 — 6 сайтов,
+  // 1–47 из 100; через час в расписании столько же, сколько вышло за день). Недостающий хвост заливаем той же ночью.
+  const perSite = new Map<string, number>();
+  for (const t of uploads) perSite.set(t.pinSiteId, (perSite.get(t.pinSiteId) ?? 0) + 1);
+  for (const t of uploads) {
+    if (pendingTasks.includes(t) || perSite.get(t.pinSiteId) !== 1 || !t.finishedAt) continue;
+    const prev = (t.result as TaskResult | null) ?? {};
+    const v = prev.verify;
+    const ids = Array.isArray(t.pinIds) ? (t.pinIds as unknown[]).filter((x): x is string => typeof x === "string") : [];
+    if (!v || v.processing || v.missing || v.partial || v.scheduled == null || ids.length < 10) continue;
+    const checked = v.checkedAt ? Date.parse(v.checkedAt) : 0;
+    // Сразу после заливки Pinterest ещё создаёт пины (через 3 мин видели 50–86 из 100) — судим не раньше чем через полчаса.
+    if (checked - t.finishedAt.getTime() < PARTIAL_MIN_AGE_MIN * 60_000) continue;
+    // Пины, чьё время уже прошло, из расписания ушли в опубликованные — считаем их созданными (ошибка только в сторону «не дублировать»).
+    const due = await prisma.pinRunItem.count({ where: { id: { in: ids }, scheduledAt: { lte: new Date(checked) } } });
+    const created = v.scheduled + due;
+    if (created >= ids.length * 0.9) continue;
+    // Создаются по порядку файла, внутри начала бывает один пропуск — отступаем на PARTIAL_MARGIN строк, чтобы не задвоить.
+    const tail = ids.slice(Math.min(ids.length, created + PARTIAL_MARGIN));
+    const uploadsOfDay = await prisma.uplTask.count({ where: { pinSiteId: t.pinSiteId, day: t.day, phase: "upload", status: "DONE" } });
+    const retry = t.day === today && uploadsOfDay < MAX_UPLOADS_PER_DAY && tail.length >= 5;
+    await prisma.uplTask.update({ where: { id: t.id }, data: { result: { ...prev, verify: { ...v, partial: { scheduled: v.scheduled, rows: ids.length, tail: tail.length, reupload: retry } } } as Prisma.InputJsonValue } });
+    if (retry) {
+      await prisma.pinRunItem.updateMany({ where: { id: { in: tail } }, data: { uploadedAt: null } });
+      retrySites.push(t.pinSiteId);
+      void logEventByPinSite(t.pinSiteId, { kind: "export_verified", refId: `${t.pinSiteId}|${t.day}`, summary: `↻ Pinterest оборвал файл за ${t.day}: в расписании ${created} из ${ids.length} пинов — недостающие ${tail.length} доливаются автоматически`, payload: { scheduled: v.scheduled, screenshot: v.screenshot ?? null, partial: true, reupload: true } });
+    } else {
+      await prisma.prjUpload.updateMany({ where: { pinSiteId: t.pinSiteId, day: t.day }, data: { note: `⚠ Pinterest создал ${created} из ${ids.length} пинов${uploadsOfDay > 1 ? " (и после доливки)" : ""}${v.screenshot ? ` · ${v.screenshot}` : ""}` } });
+      void logEventByPinSite(t.pinSiteId, { kind: "export_verified", refId: `${t.pinSiteId}|${t.day}`, summary: `⚠ Pinterest оборвал файл за ${t.day}: в расписании ${created} из ${ids.length} пинов${uploadsOfDay > 1 ? ", доливка уже была" : ""}`, payload: { scheduled: v.scheduled, screenshot: v.screenshot ?? null, partial: true } });
+    }
+  }
   await prisma.uplRun.update({ where: { id: runId }, data: { ...base, status: c.failed && !c.done ? "FAILED" : "DONE", finishedAt: new Date() } });
-  if (retrySites.length) await autoReupload(run, retrySites);
+  if (retrySites.length) await autoReupload(run, [...new Set(retrySites)]);
 }
+
+/** Обрыв файла: судим не раньше чем через столько минут после заливки и отступаем столько строк от созданных. */
+const PARTIAL_MIN_AGE_MIN = 30;
+const PARTIAL_MARGIN = 2;
 
 /** Сколько раз за день заливаем файл сайта: первая заливка + одна автоперезаливка, если пины не появились. */
 const MAX_UPLOADS_PER_DAY = 2;
