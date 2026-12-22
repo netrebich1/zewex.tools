@@ -10,12 +10,14 @@ export const dynamic = "force-dynamic";
 /** GET /api/revenue/oauth/callback?code&state → сохранить refresh token как аккаунт AdSense команды и вернуться в настройки заливки. */
 export async function GET(req: Request) {
   const base = process.env.APP_URL || "https://zewex.tools";
-  const back = (q: Record<string, string>) => NextResponse.redirect(new URL(`/pinterest/uploader/settings?${new URLSearchParams(q)}`, base));
+  const jar = await cookies();
+  const crm = jar.get("zx_rev_back")?.value === "crm";
+  jar.delete("zx_rev_back");
+  const back = (q: Record<string, string>) => NextResponse.redirect(new URL(`${crm ? "/pinterest/analytics/connect" : "/pinterest/uploader/settings"}?${new URLSearchParams(q)}`, base));
   const me = await uploaderUser();
   if (!me) return NextResponse.redirect(new URL("/login", base));
   if (!me.superAdmin) return back({ error: "Аккаунты рекламных сетей подключает только главный администратор" });
   const url = new URL(req.url);
-  const jar = await cookies();
   const saved = jar.get("zx_rev_state")?.value ?? "";
   jar.delete("zx_rev_state");
   const cut = saved.indexOf(".");

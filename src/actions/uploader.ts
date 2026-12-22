@@ -435,7 +435,7 @@ export async function deleteRevAccountAction(_p: FormState, f: FormData): Promis
     const acc = await prisma.prjRevAccount.findUnique({ where: { id }, select: { label: true } });
     if (!acc) return { error: "Аккаунт не найден" };
     await prisma.$transaction([prisma.prjRevStat.deleteMany({ where: { accountId: id } }), prisma.prjRevAccount.delete({ where: { id } })]);
-    refresh(`${BASE}/settings`);
+    refresh(`${BASE}/settings`, "/pinterest/analytics/connect");
     return { ok: `Аккаунт «${acc.label}» отключён, его цифры убраны из «Доходов»` };
   } catch (e) { return fail(e); }
 }
