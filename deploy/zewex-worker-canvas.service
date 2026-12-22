@@ -1,0 +1,36 @@
+[Unit]
+Description=Zewex Tools pins canvas helper (second process that only renders Canvas pins)
+After=network.target mariadb.service
+
+[Service]
+Type=simple
+User=zewex_tools_usr
+Group=zewex_tools_usr
+WorkingDirectory=/var/www/zewex_tools_usr/data/app
+EnvironmentFile=/var/www/zewex_tools_usr/data/app/.env
+Environment=NODE_OPTIONS=--dns-result-order=ipv4first
+Environment=NODE_ENV=production
+Environment=PINS_STORAGE_DIR=/var/www/zewex_tools_usr/data/storage
+# Помощник-рисовальщик (worker/index.ts, PINS_WORKER_ROLE): берёт только этап canvas, одну задачу за раз — занимает одно ядро.
+# Основной воркер рисует в одном потоке (~55 пинов в минуту на всех); с помощником рисуют два ядра.
+Environment=PINS_WORKER_ROLE=canvas
+Environment=PINS_WORKER_SLOT=1
+Environment=PINS_WORKER_CONCURRENCY=1
+Environment=PINS_WORKER_HEAVY=1
+# Потолок заданий на команду считается по всем процессам; у помощника он на 1 выше, чем у основного воркера (7), чтобы ему всегда доставалось место.
+Environment=PINS_TEAM_CAP=8
+# Сколько пинов одно задание Canvas ведёт сразу (было 3). Пин, ждущий вырезку фона (она одна на сервер, ~19 с) или ответ модели,
+# процессор не занимает, но держал место — остальные пины задания стояли за ним.
+Environment=PINS_CANVAS_CONCURRENCY=6
+ExecStart=/var/www/zewex_tools_usr/data/app/node_modules/.bin/tsx worker/index.ts
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=90
+# Уступает порталу и основному воркеру.
+Nice=5
+MemoryMax=8G
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
