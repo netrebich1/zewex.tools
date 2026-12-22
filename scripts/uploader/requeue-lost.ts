@@ -8,6 +8,7 @@
  *
  *   npx tsx scripts/uploader/requeue-lost.ts --team PinOra --from 2026-11-23 --start 2026-12-23          — пробный (ничего не пишет)
  *   npx tsx scripts/uploader/requeue-lost.ts --team PinOra --from 2026-11-23 --start 2026-12-23 --apply  — записать
+ *   … --sites a.com,b.com вместо --team — только эти сайты; --min 20 — пропустить сайты, где пропавших меньше 20
  * Откат: файл storage/pins/requeue-lost-<время>.json (старые даты и отметки) — scripts/uploader/requeue-lost.ts --undo <файл>.
  */
 import { writeFileSync, readFileSync, mkdirSync } from "fs";
@@ -38,8 +39,11 @@ async function main() {
   const from = arg("--from") ?? "2026-11-23";
   const start = arg("--start");
   if (!start) throw new Error("нужен --start YYYY-MM-DD (первый день для пропавших)");
-  const team = await prisma.team.findFirstOrThrow({ where: { name: { contains: teamName } }, select: { id: true, name: true } });
-  const sites = await prisma.pinSite.findMany({ where: { teamId: team.id }, select: { id: true, name: true } });
+  // --sites a.com,b.com — только эти сайты (любой команды); --min N — не трогать сайт, где пропавших меньше N.
+  const only = (arg("--sites") ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  const min = Number(arg("--min") ?? 0);
+  const team = only.length ? null : await prisma.team.findFirstOrThrow({ where: { name: { contains: teamName } }, select: { id: true, name: true } });
+  const sites = await prisma.pinSite.findMany({ where: only.length ? { name: { in: only } } : { teamId: team!.id }, select: { id: true, name: true } });
   const accs = new Map((await prisma.uplAccount.findMany({ where: { pinSiteId: { in: sites.map((s) => s.id) } }, select: { pinSiteId: true, pinUsername: true } })).map((a) => [a.pinSiteId, a.pinUsername] as const));
   const backup: { at: string; start: string; sites: unknown[] } = { at: new Date().toISOString(), start, sites: [] };
   let total = 0;
@@ -58,6 +62,7 @@ async function main() {
     const lost = items.filter((i) => i.status === "READY" && i.moderation === "APPROVED" && i.wpMediaUrl && !pubTitles.has(normTitle(i.title))).sort((a, b) => (a.scheduledAt?.getTime() ?? 0) - (b.scheduledAt?.getTime() ?? 0));
     const skipped = cand.length - lost.length;
     if (!lost.length) { console.log(`${site.name}: кандидатов ${cand.length}, все уже есть в Pinterest или сняты`); continue; }
+    if (lost.length < min) { console.log(`${site.name}: пропавших ${lost.length} — меньше порога ${min}, не трогаю`); continue; }
     // Будущие незалитые пины с первого дня очереди и пинов в день (не больше 100).
     const future = await prisma.pinRunItem.findMany({ where: { siteId: site.id, status: "READY", moderation: "APPROVED", uploadedAt: null, scheduledAt: { gte: startOfDay(start, TZ) } }, select: { id: true, scheduledAt: true } });
     const perDayMap = new Map<string, number>();
