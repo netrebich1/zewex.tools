@@ -49,9 +49,14 @@ async function main() {
   let total = 0;
   for (const site of sites) {
     const user = accs.get(site.id);
-    const tasks = await prisma.uplTask.findMany({ where: { pinSiteId: site.id, phase: "upload", status: "DONE", day: { gte: from, lt: start } }, select: { day: true, result: true } });
+    const tasks = await prisma.uplTask.findMany({ where: { pinSiteId: site.id, phase: "upload", status: "DONE", day: { gte: from, lt: start } }, select: { day: true, result: true, pinIds: true } });
     const notFinal = tasks.filter((t) => { const f = (t.result as { fact?: UplFact } | null)?.fact; return !f || !f.final; }).map((t) => t.day);
-    const cand = [...new Set(tasks.flatMap((t) => { const f = (t.result as { fact?: UplFact } | null)?.fact; return f?.final && f.found >= 0 ? f.missing : []; }))];
+    // --fresh: день ещё без итоговой сверки — берём все пины его файла, чьё время выхода прошло больше часа назад;
+    // вышедшие отсеет повторная проверка по списку аккаунта ниже.
+    const fresh = process.argv.includes("--fresh");
+    const freshIds = fresh ? tasks.filter((t) => { const f = (t.result as { fact?: UplFact } | null)?.fact; return !f || !f.final; }).flatMap((t) => (Array.isArray(t.pinIds) ? (t.pinIds as string[]) : [])) : [];
+    const duePast = freshIds.length ? (await prisma.pinRunItem.findMany({ where: { id: { in: freshIds }, scheduledAt: { lt: new Date(Date.now() - 3_600_000) } }, select: { id: true } })).map((x) => x.id) : [];
+    const cand = [...new Set([...tasks.flatMap((t) => { const f = (t.result as { fact?: UplFact } | null)?.fact; return f?.final && f.found >= 0 ? f.missing : []; }), ...duePast])];
     if (!cand.length) { if (notFinal.length) console.log(`${site.name}: пропавших нет, но не сверены дни ${notFinal.join(", ")}`); continue; }
     if (!user) { console.log(`${site.name}: нет имени аккаунта — пропускаю`); continue; }
     // Повторная проверка по всему периоду: заголовок или ссылка уже есть в Pinterest — не трогаем.
