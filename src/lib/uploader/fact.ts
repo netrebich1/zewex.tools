@@ -114,6 +114,14 @@ export async function factTick(limit = 4): Promise<number> {
       continue;
     }
     n += await checkAccountTasks(user, mine, now);
+    // Итог дня с потерей больше 10% — невышедшие пины сами возвращаются в начало очереди (lib/uploader/requeue.ts).
+    try {
+      const { autoRequeueSite } = await import("./requeue");
+      const r = await autoRequeueSite(site, user, now);
+      if (r?.lost) console.log(`[uploader] автовозврат ${site}: ${r.lost} пинов за ${r.days.join(", ")} → с ${r.start}, сдвиг +${r.shift} дн.`);
+    } catch (e) {
+      console.error("[uploader] автовозврат", site, e);
+    }
   }
   return n;
 }
