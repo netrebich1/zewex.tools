@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { addDays, iso } from "@/lib/analytics/period";
 import type { CurrentUser } from "@/lib/auth";
+import { siteDates } from "./dates";
 import { scSiteFor, strList, visibleScSites } from "./access";
 
 /** Сайт для страниц /analytics/search/sites/[id]: проверка доступа + всё для шапки. */
@@ -9,8 +10,9 @@ export async function loadScSite(me: CurrentUser, id: string) {
   const s = await scSiteFor(me, id);
   if (!s) return null;
   const allTags = [...new Set((await visibleScSites(me)).flatMap((x) => x.tags))].sort();
+  const dates = (await siteDates([s.id])).get(s.id);
   return {
-    site: { ...s, tags: strList(s.tags), countries: strList(s.countries), accountEmail: s.account.email },
+    site: { ...s, dates, tags: strList(s.tags), countries: strList(s.countries), accountEmail: s.account.email },
     allTags,
   };
 }

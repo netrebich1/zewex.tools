@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { claimScSite, purgeScCache, refreshLast24, releaseScSite, syncScSite } from "@/lib/gsc/sync";
 import { checkRecrawls, claimHttpSite, claimIndexSite, runHttpCheck, runIndexation, submitRecrawls } from "@/lib/gsc/indexation";
 import { claimTranslationSite, queueTranslationChecks, runTranslationCheck } from "@/lib/gsc/translation";
+import { refreshSiteDates } from "@/lib/gsc/dates";
 import { log } from "./log";
 
 /**
@@ -142,6 +143,12 @@ export async function gscPurge(): Promise<void> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Раз в час: клики и показы за последние 24 часа у включённых сайтов (1 запрос на сайт, по 4 параллельно). */
+/** Даты сайтов: регистрация домена, первая статья, метка «домен ноя 2026». */
+export async function gscDatesTick(): Promise<void> {
+  const r = await refreshSiteDates();
+  if (r.done) log.info(`gsc dates: ${r.done} site(s) checked${r.failed.length ? `, failed: ${r.failed.join("; ")}` : ""}`);
+}
+
 export async function gscLast24Tick(): Promise<void> {
   const sites = await prisma.scSite.findMany({
     where: { enabled: true, removed: false, account: { status: "OK" }, OR: [{ last24At: null }, { last24At: { lt: new Date(Date.now() - 50 * 60_000) } }] },

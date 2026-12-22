@@ -11,6 +11,7 @@ import { ScPeriodBar } from "@/components/gsc/ScPeriodBar";
 import { ScKpis } from "@/components/gsc/ScKpis";
 import { ScChart } from "@/components/gsc/ScChart";
 import { ScSitesTable, type ScSiteRow } from "@/components/gsc/ScSitesTable";
+import { siteDates } from "@/lib/gsc/dates";
 import { TR_ZERO, translationCounts, trProblems } from "@/lib/gsc/translation";
 import { TagChips } from "@/components/gsc/TagChips";
 import { SubmitButton } from "@/components/ui/SubmitButton";
@@ -40,7 +41,7 @@ export default async function SearchHome({ searchParams }: { searchParams: Promi
     );
   }
 
-  const [cur, prev, chart, stats, types, idx, last24, seen, trc] = await Promise.all([
+  const [cur, prev, chart, stats, types, idx, last24, seen, trc, dates] = await Promise.all([
     scTotals(ids, r.from, r.to),
     r.prev ? scTotals(ids, r.prev.from, r.prev.to) : null,
     scSeries(ids, r),
@@ -51,6 +52,7 @@ export default async function SearchHome({ searchParams }: { searchParams: Promi
     // Когда сайт последний раз был в Discover / Google Новостях (за всю загруженную историю, 16 мес).
     prisma.$queryRaw<Array<{ siteId: string; type: string; last: Date }>>(Prisma.sql`SELECT siteId, type, MAX(date) last FROM ScDaily WHERE siteId IN (${Prisma.join(ids)}) AND type IN ('discover', 'googleNews') AND impressions > 0 GROUP BY siteId, type`),
     translationCounts(ids),
+    siteDates(ids),
   ]);
   const spark = scSparkKeys(r);
   const l24 = new Map(last24.map((x) => [x.id, x]));
@@ -71,6 +73,7 @@ export default async function SearchHome({ searchParams }: { searchParams: Promi
       c24prev: l24.get(s.id)?.last24PrevClicks ?? null, i24prev: l24.get(s.id)?.last24PrevImpr ?? null,
       until24: l24.get(s.id)?.last24Until?.toISOString() ?? null,
       paused: l24.get(s.id)?.paused ?? false, note: l24.get(s.id)?.note ?? "",
+      dates: dates.get(s.id) ?? null,
       trTotal: trc.get(s.id)?.total ?? 0, trBad: trProblems(trc.get(s.id) ?? TR_ZERO),
     };
   });

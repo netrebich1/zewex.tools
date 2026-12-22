@@ -14,6 +14,7 @@ import { setSuperAdmin } from "@/actions/viewAs";
 import { EnterCabinetButton } from "@/components/ViewAs";
 import { setToolAccess } from "@/actions/toolAccess";
 import { setUserTrafficAccessAction } from "@/actions/gsc";
+import { isDomainTag } from "@/lib/gsc/dates";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +47,8 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
   const tagSites = new Map<string, string[]>();
   for (const s of scSites) for (const t of Array.isArray(s.tags) ? (s.tags as unknown[]) : []) if (typeof t === "string" && s.enabled) tagSites.set(t, [...(tagSites.get(t) ?? []), s.host]);
   const grantedTags = new Set(scGrants.map((g) => g.tag).filter(Boolean) as string[]);
-  const allTags = [...new Set([...tagSites.keys(), ...grantedTags])].sort();
+  // Автометки «домен ноя 2026» — для фильтров, а не для прав: показываем, только если уже выданы.
+  const allTags = [...new Set([...[...tagSites.keys()].filter((t) => !isDomainTag(t)), ...grantedTags])].sort();
   const trafficOn = perms.tools === "all" || perms.tools.includes("analytics");
   const financeOn = iAmOwner && !isOwner ? !!(await prisma.toolAccess.findUnique({ where: { userId_slug: { userId: u.id, slug: "finance" } } })) : false;
 

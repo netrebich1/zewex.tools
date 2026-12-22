@@ -2,6 +2,7 @@ import { analyticsUser } from "@/lib/analytics/access";
 import { scContext } from "@/lib/gsc/page";
 import { ctrOf, indexStats, posOf, scPerSite, topRows, type TopSort } from "@/lib/gsc/query";
 import { listUrls, parseUrlFilter } from "@/lib/gsc/urls";
+import { siteDates } from "@/lib/gsc/dates";
 import { coverageLabel, TR_STATUS_LABELS, VERDICT_LABELS } from "@/lib/gsc/types";
 import { listTranslationUrls, TR_FILTERS, type TrFilter } from "@/lib/gsc/translation";
 
@@ -29,14 +30,14 @@ export async function GET(req: Request) {
   const r = ctx.range;
 
   if (params.kind === "sites") {
-    const [stats, idx] = await Promise.all([scPerSite(ids, r), indexStats(ids)]);
-    const rows: unknown[][] = [["Сайт", "Ресурс", "Метки", "Страны", "Клики", "Клики (сравнение)", "Показы", "Показы (сравнение)", "CTR %", "Позиция", "Discover клики", "Google Новости клики", "В индексе", "Адресов в карте", "Последняя публикация"]];
+    const [stats, idx, dates] = await Promise.all([scPerSite(ids, r), indexStats(ids), siteDates(ids)]);
+    const rows: unknown[][] = [["Сайт", "Ресурс", "Метки", "Страны", "Клики", "Клики (сравнение)", "Показы", "Показы (сравнение)", "CTR %", "Позиция", "Discover клики", "Google Новости клики", "В индексе", "Адресов в карте", "Последняя публикация", "Домен зарегистрирован", "Первая статья", "Первый день в Search Console"]];
     for (const s of ctx.list.filter((x) => ids.includes(x.id))) {
       const st = stats.get(s.id);
       const ix = idx.get(s.id);
       if (!st) continue;
       const ctr = ctrOf(st.cur);
-      rows.push([s.name, s.siteUrl, s.tags.join(", "), s.countries.join(", "), st.cur.clicks, st.prev?.clicks ?? "", st.cur.impressions, st.prev?.impressions ?? "", ctr == null ? "" : round(ctr * 100), round(posOf(st.cur), 1), st.discover.clicks, st.news.clicks, ix?.indexed ?? "", ix?.total ?? "", ix?.lastPub ?? ""]);
+      rows.push([s.name, s.siteUrl, s.tags.join(", "), s.countries.join(", "), st.cur.clicks, st.prev?.clicks ?? "", st.cur.impressions, st.prev?.impressions ?? "", ctr == null ? "" : round(ctr * 100), round(posOf(st.cur), 1), st.discover.clicks, st.news.clicks, ix?.indexed ?? "", ix?.total ?? "", ix?.lastPub ?? "", ...[dates.get(s.id)?.domain, dates.get(s.id)?.post, dates.get(s.id)?.sc].map((d) => d?.slice(0, 10) ?? "")]);
     }
     return file(rows, `search-console_sites_${r.from}_${r.to}`);
   }

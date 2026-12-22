@@ -2006,6 +2006,11 @@ model ScSite {
   trLockedAt       DateTime?
   trNote           String?       @db.Text
   trCheckedAt      DateTime?
+  /// Возраст сайта: регистрация домена (WHOIS/RDAP), самая ранняя статья WordPress; datesCheckedAt — когда спрашивали
+  domainCreatedAt  DateTime?
+  firstPostAt      DateTime?
+  firstPostUrl     String?       @db.VarChar(1000)
+  datesCheckedAt   DateTime?
   /// Пометка в таблице: сайт на паузе (не публикуем, строка красная) и короткий комментарий («5 статей в день»)
   paused           Boolean       @default(false)
   note             String?       @db.VarChar(500)

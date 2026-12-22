@@ -6,6 +6,8 @@ import { ago, fmtCtr, fmtPos, posDelta } from "@/lib/gsc/format";
 import { Delta } from "@/components/analytics/Delta";
 import { Sparkline } from "@/components/analytics/Sparkline";
 import { PosDelta } from "./ScKpis";
+import type { ScSiteDates } from "@/lib/gsc/dates";
+import { SiteDates } from "./SiteDates";
 import { TagEditor } from "./TagEditor";
 import { NoteEditor, type SiteMark } from "./NoteEditor";
 
@@ -45,6 +47,8 @@ export type ScSiteRow = {
   /** Пометка: на паузе (строка красная) и комментарий */
   paused: boolean;
   note: string;
+  /** Регистрация домена, первая статья, первый день в Search Console */
+  dates: ScSiteDates | null;
   /** Страниц перевода (/ru/…) и сколько из них переведены не полностью */
   trTotal: number;
   trBad: number;
@@ -142,6 +146,7 @@ export function ScSitesTable({ rows, qs, allTags, sparkKeys, sparkWeek }: { rows
                       <NoteEditor siteId={r.id} mark={m} onSaved={(x) => setMarks((p) => ({ ...p, [r.id]: x }))} />
                     </div>
                     {m.note && <div className={`mt-1 text-[12px] leading-snug ${m.paused ? "text-danger" : "text-ink-2"}`}>{m.note}</div>}
+                    {r.dates && <div className="mt-0.5"><SiteDates d={r.dates} /></div>}
                     <div className="help mt-0.5">публикация {ago(r.lastPub)} · сканирование {ago(r.lastCrawl)}{r.countries.length ? ` · ${r.countries.join(", ")}` : ""}
                       {r.trTotal > 0 && <> · <Link href={`/analytics/search/sites/${r.id}/translation`} className={r.trBad ? "font-semibold text-danger hover:underline" : "hover:underline"} title="Проверка перевода страниц /ru/…">{r.trBad ? `перевод: ${fmtInt(r.trBad)} с проблемами` : "перевод ✓"}</Link></>}
                     </div>

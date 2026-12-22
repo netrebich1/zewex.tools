@@ -2,10 +2,12 @@ import Link from "next/link";
 import { PERMISSION_LABELS } from "@/lib/gsc/types";
 import { AnalyticsNav } from "@/components/analytics/AnalyticsNav";
 import { PageHeader } from "@/components/ui";
+import type { ScSiteDates } from "@/lib/gsc/dates";
+import { SiteDates } from "./SiteDates";
 import { TagEditor } from "./TagEditor";
 
 /** Шапка сайта Search Console: имя, ресурс, метки и вкладки Обзор / Индексация / Переобход / Настройки. */
-export function SiteHeader({ site, tab, qs, allTags, actions }: { site: { id: string; siteUrl: string; host: string; displayName: string; permission: string; tags: string[]; accountEmail: string }; tab: "overview" | "indexation" | "translation" | "recrawl" | "settings"; qs?: string; allTags: string[]; actions?: React.ReactNode }) {
+export function SiteHeader({ site, tab, qs, allTags, actions }: { site: { id: string; siteUrl: string; host: string; displayName: string; permission: string; tags: string[]; accountEmail: string; dates?: ScSiteDates }; tab: "overview" | "indexation" | "translation" | "recrawl" | "settings"; qs?: string; allTags: string[]; actions?: React.ReactNode }) {
   const base = `/analytics/search/sites/${site.id}`;
   const tabs = [
     { key: "overview", href: base, label: "Обзор" },
@@ -24,6 +26,7 @@ export function SiteHeader({ site, tab, qs, allTags, actions }: { site: { id: st
             <a href={site.siteUrl.startsWith("sc-domain:") ? `https://${site.host}` : site.siteUrl} target="_blank" rel="noreferrer" className="hover:underline">{site.siteUrl}</a>
             <span className="help">· {PERMISSION_LABELS[site.permission] ?? site.permission} · {site.accountEmail}</span>
             <TagEditor siteId={site.id} tags={site.tags} allTags={allTags} />
+            {site.dates && <SiteDates d={site.dates} className="help basis-full" />}
           </span>
         }
         actions={actions}
