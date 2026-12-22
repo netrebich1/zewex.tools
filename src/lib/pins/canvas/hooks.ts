@@ -15,6 +15,7 @@
 import { aiChat, type AiCtx } from "@/lib/pins/ai/client";
 import { AiError } from "@/lib/pins/ai/errors";
 import { SLOT_TEXT_MAIN } from "@/lib/pins/types";
+import { canvasLang, ctaMaxFor, langPack, type CanvasLangPack } from "./lang";
 
 export interface HookPageInput {
   id: string;
@@ -39,6 +40,10 @@ export interface CanvasHook {
   cta?: string;
   /** 1–2 слова подряд из title — главная конкретика темы; шаблон выделяет их акцентным цветом. */
   focus?: string;
+  /** Тот же заголовок в форме после числа 5+ («28 stylizacji…», «28 образів…») — только польский и украинский. */
+  titleNum?: string;
+  /** focus в той форме, в какой он стоит в titleNum. */
+  focusNum?: string;
 }
 
 export interface GenerateHooksOptions {
@@ -106,7 +111,10 @@ export function seasonSafeHook(h: CanvasHook, keepSeason: boolean): CanvasHook {
   const cta = h.cta ? stripSeason(h.cta) : "";
   const t = title.split(" ").length >= 2 ? title : h.title;
   const focus = h.focus && focusIn(t, h.focus) ? h.focus : "";
-  return { title: t, ...(kicker ? { kicker } : {}), ...(cta ? { cta } : {}), ...(focus ? { focus } : {}) };
+  const tn = h.titleNum ? stripSeason(h.titleNum) : "";
+  const titleNum = tn && tn.split(" ").length >= 2 ? tn : t === h.title ? h.titleNum ?? "" : "";
+  const focusNum = titleNum && h.focusNum && focusIn(titleNum, h.focusNum) ? h.focusNum : "";
+  return { title: t, ...(kicker ? { kicker } : {}), ...(cta ? { cta } : {}), ...(focus ? { focus } : {}), ...(titleNum ? { titleNum } : {}), ...(focusNum ? { focusNum } : {}) };
 }
 
 /** focus годится, если это 1–2 слова подряд из заголовка и не весь заголовок. */
@@ -193,6 +201,73 @@ function systemPrompt(language: string, audience: string, perPage: number): stri
   ].filter(Boolean).join("\n");
 }
 
+/** Примеры формы «после числа» для языков, где существительное меняет падеж. */
+const NUMBER_EXAMPLES: Record<string, string> = {
+  pl: "«Stylizacje ze szpilkami» → «stylizacji ze szpilkami»; «Modne fryzury bob» → «modnych fryzur bob»; «Krótkie okrągłe paznokcie» → «krótkich okrągłych paznokci»",
+  uk: "«Образи на підборах» → «образів на підборах»; «Модні зачіски каре» → «модних зачісок каре»; «Короткі овальні нігті» → «коротких овальних нігтів»",
+};
+
+/** Промт для языков со словарём (canvas/lang.ts): те же правила смысла, форма — по нормам языка. */
+function systemPromptLang(pk: CanvasLangPack, code: string, audience: string, perPage: number, ctaMax: number): string {
+  const num = pk.numberCase ? NUMBER_EXAMPLES[code] : "";
+  return [
+    `Ти — копірайтер Pinterest-пінів. Пишеш ТІЛЬКИ мовою: ${pk.name}.`,
+    "Тексти мають звучати так, як пише носій цієї мови: природно, граматично правильно, з усіма діакритичними знаками, без кальок з англійської.",
+    "Англійські слова — лише ті, що вже є в keyword/title сторінки або давно звичні в цій мові (look, outfit, mix).",
+    audience ? `Аудиторія сайту: ${audience}.` : "",
+    `Для кожної сторінки дай ${perPage} варіантів тексту для картинки піна.`,
+    "Тематика сайту і ніша вказані у кожній сторінці (поля topic, niche).",
+    "ГОЛОВНЕ ПРАВИЛО СМИСЛУ: кожен заголовок — це той самий запит сторінки, лише трохи розширений",
+    "LSI-словами і тематичними ключами (синоніми, уточнення, аудиторія, привід, довжина/тип).",
+    "СЕЗОН: згадуй сезон ТІЛЬКИ якщо поле season сторінки непорожнє — і тільки цей сезон.",
+    "Якщо season порожнє — жодних сезонів ні в title, ні в kicker, ні в cta.",
+    "Заборонено підміняти тему або звужувати її до іншого підвиду, якого немає в keyword/title.",
+    "Ключове слово (або його словоформа) має бути присутнє в кожному title.",
+    "Не додавай фактів, яких немає в keyword/title (бренди, імена, конкретні техніки, ціни, локації).",
+    "Варіанти різняться формулюванням і акцентом, а не темою.",
+    "Правила форми:",
+    `- title: 3-6 слів, ідеально до 34 знаків, СУВОРО до ${HOOK_TITLE_MAX - 4} знаків разом із пробілами (читається у 2-3 короткі рядки), закінчена фраза; БЕЗ крапки в кінці, без лапок і двокрапок. Довші за ліміт варіанти будуть відкинуті — краще коротше.`,
+    "- title — це НАЗИВНА фраза у МНОЖИНІ (про що добірка): починається з іменника або з прикметника при іменнику і природно читається як підпис до фото та після числа («25 <title>»).",
+    "  НЕ починай із дієслова чи заклику, не звертайся до читача (ти, ви, твій, ваш) і не додавай порожніх хвостів, яких немає в keyword.",
+    "- Ключову фразу зберігай ЦІЛОЮ; порядок слів і відмінки — як вимагає граматика мови. Додавай 1-2 слова до або після неї.",
+    `- Перше слово у варіантів однієї сторінки має бути РІЗНИМ. Затерті прикметники (${pk.worn.join(", ")}) — не більше ОДНОГО на сторінку.`,
+    `  Інші варіанти будуй так: сам ключ + ${pk.nouns.join(" / ")}; або ключ + слово, яке не звужує тему (${pk.adjectives.join(", ")}) — узгоджуй рід, число й відмінок.`,
+    `- ${pk.caseRule}`,
+    "- Жодних емодзі та спецсимволів у жодному полі.",
+    "- СУВОРО ЗАБОРОНЕНО використовувати будь-які цифри та роки в title, kicker, cta",
+    "  (кількість ідей і рік підставляє шаблон автоматично).",
+    "- ВИНЯТОК: цифри, що вже є в keyword/title сторінки (вік, розмір, номер моделі),",
+    "  ЗБЕРІГАЙ у title обов'язково — це частина теми, а не лічильник ідей.",
+    `- kicker: рубрика з 1-2 ЦІЛИХ слів, до ${HOOK_KICKER_MAX - 4} знаків (сезон — лише якщо season непорожнє), теж у межах теми, без цифр; не повторює title дослівно.`,
+    `- cta: 2-4 слова, до ${ctaMax} знаків: заклик подивитися добірку. У варіантів однієї сторінки cta РІЗНІ; частину прив'язуй до теми (${pk.cta.topic.join(", ")}), частину бери загальні (${pk.cta.general.join(", ")}).`,
+    "  Заборонено в cta: заклики клікнути, натиснути, купити, замовити, підписатися, завантажити і слова «магазин», «урок» — сторінка нічого не продає і не є уроком.",
+    `- focus: 1-2 слова ПІДРЯД із title (точно як у title, у тій самій формі), які несуть головну конкретику теми — колір, форму, предмет, стиль («${pk.focus.join("», «")}»).`,
+    `  Не загальні слова (${pk.nouns.join(", ")}) і не весь ключ цілком, якщо в ньому більше двох слів. Шаблон виділить їх кольором.`,
+    num ? `- title_num: ТОЙ САМИЙ title у формі, граматично правильній після числівника 5 і більше (родовий відмінок множини), щоб читалося «28 <title_num>»: ${num}.` : "",
+    num ? "  Змінюються лише головний іменник і узгоджені з ним прикметники; решта слів — без змін. Якщо title уже починається з цифри або не змінюється — повтори title." : "",
+    num ? "- focus_num: focus у тій формі, в якій він стоїть у title_num (1-2 слова підряд із title_num)." : "",
+    "- Не повторювати назву бренду або домен у тексті.",
+    "- Не дублювати однакові заголовки між варіантами.",
+    num
+      ? 'Формат відповіді — суворо JSON: {"results":[{"id":"<id сторінки>","hooks":[{"title":"","title_num":"","kicker":"","cta":"","focus":"","focus_num":""}]}]}'
+      : 'Формат відповіді — суворо JSON: {"results":[{"id":"<id сторінки>","hooks":[{"title":"","kicker":"","cta":"","focus":""}]}]}',
+  ].filter(Boolean).join("\n");
+}
+
+/** Модель написала каждое слово с заглавной (английская привычка) — возвращаем регистр языка. */
+function fixCase(title: string, code: string, pk: CanvasLangPack): string {
+  const words = title.split(" ");
+  const long = words.filter((w) => w.length > 3 && /^\p{L}/u.test(w));
+  if (words.length < 3 || long.length < 2 || !long.every((w) => /^\p{Lu}/u.test(w))) return title;
+  const small = new Set(pk.dangling);
+  return words.map((w, i) => {
+    if (i === 0 || /\d/.test(w) || /\p{Lu}/u.test(w.slice(1))) return w;
+    // Немецкий: существительные остаются с заглавной, строчными делаем только служебные слова.
+    if (code === "de") return small.has(w.toLocaleLowerCase()) ? w.toLocaleLowerCase() : w;
+    return w.toLocaleLowerCase();
+  }).join(" ");
+}
+
 function userPayload(chunk: HookPageInput[]): string {
   return JSON.stringify(chunk.map((p) => ({
     id: p.id,
@@ -207,7 +282,7 @@ function userPayload(chunk: HookPageInput[]): string {
 
 /* ---------- разбор ответа ---------- */
 
-type RawHook = { title?: unknown; kicker?: unknown; cta?: unknown; focus?: unknown };
+type RawHook = { title?: unknown; kicker?: unknown; cta?: unknown; focus?: unknown; title_num?: unknown; focus_num?: unknown };
 type RawRow = { id?: unknown; hooks?: unknown };
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -220,7 +295,11 @@ function parseResults(json: unknown): RawRow[] {
   return Array.isArray(arr) ? arr.filter(isRecord) : [];
 }
 
-function toHooks(row: RawRow, src: HookPageInput): CanvasHook[] {
+function toHooks(row: RawRow, src: HookPageInput, language = ""): CanvasHook[] {
+  const code = canvasLang(language), pk = langPack(language), ctaMax = ctaMaxFor(language, HOOK_CTA_MAX);
+  // Служебные слова языка, на которые текст не должен обрываться.
+  const dang = pk ? new RegExp(`\\s+(?:${pk.dangling.join("|")})$`, "iu") : null;
+  const tidy = (x: string) => { let o = x; if (dang) for (let i = 0; i < 3; i++) { const n = o.replace(dang, "").replace(/[\s,:;—–-]+$/, "").trim(); if (n === o) break; o = n; } return o; };
   const allow = keywordDigits(src.keyword, src.title);
   // Сезона нет в ключе — сезонные слова модели снимаем (кроме тех, что есть в самом ключе/заголовке).
   const keepSeason = pageHasSeason(src);
@@ -229,19 +308,27 @@ function toHooks(row: RawRow, src: HookPageInput): CanvasHook[] {
   const out: Array<CanvasHook & { cut: boolean }> = [];
   const seen = new Set<string>();
   for (const h of list as RawHook[]) {
-    const title = noSeason(stripDigits(clean(h.title, HOOK_TITLE_MAX), allow));
+    const title0 = noSeason(stripDigits(clean(h.title, HOOK_TITLE_MAX), allow));
+    const title = pk && code ? fixCase(wasCut(h.title, HOOK_TITLE_MAX) ? tidy(title0) : title0, code, pk) : title0;
     if (!title || title.split(" ").length < 2 || seen.has(title.toLowerCase())) continue;
     seen.add(title.toLowerCase());
     const kicker = noSeason(stripDigits(clean(h.kicker, HOOK_KICKER_MAX), allow));
-    const ctaRaw = stripDigits(clean(h.cta, HOOK_CTA_MAX), allow);
+    const ctaRaw = stripDigits(clean(h.cta, ctaMax), allow);
     // Призыв «купить/кликнуть/урок» допустим, только если это слово есть в самом ключе страницы.
-    const badCta = BAD_CTA_RE.exec(ctaRaw);
-    const cta = badCta && !new RegExp(`\\b${badCta[0]}`, "i").test(`${src.keyword} ${src.title}`) ? "" : ctaRaw;
+    const badCta = pk ? null : BAD_CTA_RE.exec(ctaRaw);
+    const badLang = !!pk && pk.badCta.test(ctaRaw) && !pk.badCta.test(`${src.keyword} ${src.title}`);
+    const cta = badLang || (badCta && !new RegExp(`\\b${badCta[0]}`, "i").test(`${src.keyword} ${src.title}`)) ? "" : ctaRaw;
     const focusRaw = clean(h.focus, 24);
     const focus = focusRaw && focusIn(title, focusRaw) ? focusRaw : "";
     // Слабый заголовок (призыв, двоеточие, обращение), которого нет в самом ключе, — в хвост, как и резаный.
-    const weak = WEAK_TITLE_RE.test(title) && !WEAK_TITLE_RE.test(src.keyword);
-    out.push({ title, ...(kicker ? { kicker } : {}), ...(cta ? { cta } : {}), ...(focus ? { focus } : {}), cut: wasCut(h.title, HOOK_TITLE_MAX) || weak });
+    const weakRe = pk ? pk.weakTitle : WEAK_TITLE_RE;
+    const weak = weakRe.test(title) && !weakRe.test(src.keyword);
+    // Форма «после числа» (польский, украинский): та же фраза, поэтому число слов должно совпасть; резаную не берём.
+    const tnRaw = pk?.numberCase && code && !wasCut(h.title_num, HOOK_TITLE_MAX + 6) ? fixCase(noSeason(stripDigits(clean(h.title_num, HOOK_TITLE_MAX + 6), allow)), code, pk) : "";
+    const titleNum = tnRaw && tnRaw.split(" ").length === title.split(" ").length && !wasCut(h.title, HOOK_TITLE_MAX) ? tnRaw : "";
+    const fnRaw = titleNum ? clean(h.focus_num, 28) : "";
+    const focusNum = fnRaw && focusIn(titleNum, fnRaw) ? fnRaw : "";
+    out.push({ title, ...(kicker ? { kicker } : {}), ...(cta ? { cta } : {}), ...(focus ? { focus } : {}), ...(titleNum ? { titleNum } : {}), ...(focusNum ? { focusNum } : {}), cut: wasCut(h.title, HOOK_TITLE_MAX) || weak });
   }
   // Целые хуки вперёд, резаные — в хвост (их возьмут, только если целых не хватило).
   return out.sort((a, b) => Number(a.cut) - Number(b.cut)).map(({ cut: _c, ...h }) => h);
@@ -262,7 +349,10 @@ export async function generateHooks(
   const signal = opts.signal ?? ctx.signal;
   const aiCtx: AiCtx = { ...ctx, signal };
   const perPage = Math.max(1, Math.min(5, Math.floor(input.perPage) || 1));
-  const system = systemPrompt(input.language || "українська", input.audience || "", perPage);
+  const pack = langPack(input.language), code = canvasLang(input.language);
+  const system = pack && code
+    ? systemPromptLang(pack, code, input.audience || "", perPage, ctaMaxFor(input.language, HOOK_CTA_MAX))
+    : systemPrompt(input.language || "українська", input.audience || "", perPage);
   const results = new Map<string, CanvasHook[]>();
   const errors: string[] = [];
 
@@ -278,7 +368,7 @@ export async function generateHooks(
           const id = String(row.id ?? "");
           const src = chunk.find((p) => p.id === id);
           if (!src) continue;
-          const hooks = toHooks(row, src);
+          const hooks = toHooks(row, src, input.language);
           if (hooks.length && hooks.length >= (results.get(id)?.length ?? 0)) results.set(id, hooks.slice(0, perPage));
         }
         return;

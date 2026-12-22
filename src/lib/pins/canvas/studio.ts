@@ -17,6 +17,7 @@
 import { PIN_H as H, PIN_W as W, drawSmartCover, toAccent, type SubjectRect } from "./crop";
 import { fontSupports, familyWeights, loadFontFamilies } from "./fonts";
 import { roundRect } from "./decor";
+import { fontLacksLang, hasTallCaps, ideasWord, langPack, stickerWord } from "./lang";
 import { getHost, type Ctx2D, type HostImage } from "./host";
 import type { CanvasPalette } from "./recipe";
 import { dominantColors, hexToRgb, rgbToHsl } from "./palette";
@@ -132,10 +133,13 @@ export interface StudioArgs {
   photos: HostImage[];
   subjects?: Array<SubjectRect | null | undefined>;
   accent?: string;
-  text: { title: string; kicker?: string; cta?: string; focus?: string };
+  /** titleNum / focusNum — форма заголовка после числа 5+ (польский, украинский): ставится, когда число стоит рядом с заголовком. */
+  text: { title: string; kicker?: string; cta?: string; focus?: string; titleNum?: string; focusNum?: string };
   domain?: string;
   ideaCount?: number;
   seed?: number;
+  /** Язык текста (рецепт сайта): для языков со словарём (canvas/lang.ts) — свой регистр, ярлыки и слово под числом. */
+  lang?: string;
   /** Письменность текста: шрифт без неё заменяется запасным. */
   script?: string;
   /**
@@ -231,7 +235,7 @@ function weightOf(family: string, w: number): number {
   if (!ws.length || ws.includes(w)) return w;
   return ws.reduce((best, x) => (Math.abs(x - w) < Math.abs(best - w) ? x : best), ws[0]);
 }
-const setFont = (ctx: Ctx2D, family: string, weight: number, size: number, italic = false) => { ctx.font = `${italic ? "italic " : ""}${weightOf(family, weight)} ${Math.round(size)}px "${family}"`; };
+const setFont = (ctx: Ctx2D, family: string, weight: number, size: number, italic = false) => { ctx.font = `${italic && !RS.noItalic ? "italic " : ""}${weightOf(family, weight)} ${Math.round(size)}px "${family}"`; };
 
 /** Ширина строки с разрядкой (кернинг в разрядке не нужен — меряем по буквам). */
 function trackedWidth(ctx: Ctx2D, text: string, tracking: number): number {
@@ -296,9 +300,17 @@ function fitTitle(ctx: Ctx2D, text: string, family: string, weight: number, t: S
   return { size: 34, lines: [text], tracking: 0 };
 }
 
+/** Состояние текущего рендера. Отрисовка одного пина синхронная, другой пин в неё не вклинивается. */
+/** noItalic — курсивные файлы шрифтов только латинские: на кириллице курсив не включаем, иначе вместо букв пустые рамки. */
+const RS: { lang: string | null; numInline: boolean; numBadge: boolean; noItalic: boolean } = { lang: null, numInline: false, numBadge: false, noItalic: false };
+/** Число идей текстом; отмечает, что число стоит рядом с заголовком (а не на значке). */
+const numText = (a: StudioArgs) => { RS.numInline = true; return String(a.ideaCount); };
 const titleText = (raw: string, mode: "upper" | "title") => {
   const clean = raw.replace(/\s+/g, " ").trim();
-  return mode === "upper" ? clean.toLocaleUpperCase() : clean.replace(/(^|\s)\S/g, (m) => m.toLocaleUpperCase());
+  if (mode === "upper") return clean.toLocaleUpperCase();
+  // Язык со словарём: регистр — как в тексте (по правилам языка), заглавной делаем только первую букву.
+  if (RS.lang) return clean.replace(/^\S/, (m) => m.toLocaleUpperCase());
+  return clean.replace(/(^|\s)\S/g, (m) => m.toLocaleUpperCase());
 };
 
 /* ---------- блок текста ---------- */
@@ -311,7 +323,7 @@ function buildBlock(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>,
   const kicker = (a.text.kicker || "").trim().toLocaleUpperCase();
   const cta = (a.text.cta || "").trim();
   const domain = o.noDomain ? "" : (a.domain || "").trim().toLocaleLowerCase();
-  const num = !o.noNumber && s.number === "above" && a.ideaCount ? String(a.ideaCount) : "";
+  const num = !o.noNumber && s.number === "above" && a.ideaCount ? numText(a) : "";
 
   if (s.decor === "bar") {
     // Короткая толстая черта акцентом над блоком.
@@ -528,6 +540,7 @@ function scallop(ctx: Ctx2D, y: number, color: string, up: boolean) {
 }
 
 function badge(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, cx: number, cy: number, R0: number) {
+  RS.numBadge = true;
   const p = a.palette, text = String(a.ideaCount);
   // На половине пинов значок крупнее и с белой обводкой — цифра читается первой.
   const big = ((a.seed || 0) >>> 2) % 2 === 0, R = big ? R0 * 1.22 : R0;
@@ -809,14 +822,14 @@ function bigLines(a: StudioArgs, upper: boolean, maxWordLines: number): BigLine[
   const year = (a.text.kicker || "").match(/\b20\d\d\b/)?.[0];
   const hasYear = words.some((w) => /^20\d\d$/.test(w));
   const lines: string[] = [...words];
-  if (big?.inlineNumber && a.ideaCount) lines.unshift(String(a.ideaCount));
+  if (big?.inlineNumber && a.ideaCount) lines.unshift(numText(a));
   while (lines.length > maxWordLines) {
     let bi = 0, best = Infinity;
     for (let i = 0; i < lines.length - 1; i++) { const l = lines[i].length + lines[i + 1].length; if (l < best) { best = l; bi = i; } }
     lines.splice(bi, 2, lines[bi] + " " + lines[bi + 1]);
   }
   const out: BigLine[] = [];
-  if (big?.numberHero && !big.inlineNumber && a.ideaCount) out.push({ text: String(a.ideaCount), kind: "num" });
+  if (big?.numberHero && !big.inlineNumber && a.ideaCount) out.push({ text: numText(a), kind: "num" });
   for (const l of lines) out.push({ text: l, kind: /^20\d\d$/.test(l) ? "year" : "word" });
   if (year && !hasYear) out.push({ text: year, kind: "year" });
   return out;
@@ -859,7 +872,9 @@ function bigStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, o
     return { l, fs, w, asc, desc, sq, fam, wt, it };
   });
   let size = s.title.max, rows = measure(size);
-  const gapOf = (r: { asc: number }) => r.asc * (s.title.leading - 1 + 0.16);
+  // Капс с надстрочными знаками (Ä, É, Ó, Ї): строкам нужен запас, иначе знак упирается в строку выше.
+  const tallGap = RS.lang && upper && hasTallCaps(a.text.title) ? 0.13 : 0;
+  const gapOf = (r: { asc: number }) => r.asc * (s.title.leading - 1 + 0.16 + tallGap);
   const total = (rs: typeof rows) => rs.reduce((sum, r, i) => sum + r.asc + r.desc + (i ? gapOf(r) : 0), 0);
   const fit = () => { size = s.title.max; rows = measure(size); while (size > s.title.min && (total(rows) > o.maxH || rows.some((r) => r.w > o.maxW + 1))) { size -= 4; rows = measure(size); } };
   fit();
@@ -1175,7 +1190,7 @@ const drawBigtype: Draw = (ctx, a, f) => {
   if (behind) finish();
   if (free && fig && big.sticker) T(() => {
     // Наклейка-звезда с короткой подписью в нижнем углу у фигуры.
-    const R = 104, sx = mirror ? 150 : W - 150, sy = H - 190, lines = (big.sticker || "").toLocaleUpperCase().split(" ");
+    const R = 104, sx = mirror ? 150 : W - 150, sy = H - 190, lines = stickerWord(RS.lang, big.sticker || "").toLocaleUpperCase().split(" ");
     const fillC = p.accent2 || p.accent, inkC = lum(fillC) > 0.5 ? "#111111" : "#FFFFFF";
     ctx.save(); ctx.translate(sx, sy); ctx.rotate(-0.16);
     ctx.save(); ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8; ctx.fillStyle = fillC; starPath(ctx, 0, 0, R, 16, 0.14); ctx.fill(); ctx.restore();
@@ -1284,8 +1299,8 @@ function wideStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, 
   const year = (a.text.kicker || "").match(/\b20\d\d\b/)?.[0];
   if (year && !words.some((w) => w.kind === "year")) words.push({ t: year, kind: "year" });
   const inl = !!big.inlineNumber || (!!o.inlineNum && !!big.numberHero);
-  const numTop = big.numberHero && !inl && a.ideaCount ? String(a.ideaCount) : "";
-  if (inl && a.ideaCount) words.unshift({ t: String(a.ideaCount), kind: "num" });
+  const numTop = big.numberHero && !inl && a.ideaCount ? numText(a) : "";
+  if (inl && a.ideaCount) words.unshift({ t: numText(a), kind: "num" });
   const norm = (x: string) => x.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const fw = (a.text.focus || "").split(/\s+/).map(norm).filter(Boolean);
   let hot = big.accent === "year" ? words.findIndex((w) => w.kind === "year") : big.accent === "number" ? words.findIndex((w) => w.kind === "num")
@@ -1298,7 +1313,7 @@ function wideStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, 
   const REF = 100, NUM = 1.7;
   const ww = words.map((w, i) => { const k = font(i, REF); return trackedWidth(ctx, w.t, trk(REF)) * k; });
   setFont(ctx, f.title, s.title.weight, REF);
-  const sp = ctx.measureText(" ").width * sq, asc = (ctx.measureText(upper ? "H0" : "Hd").actualBoundingBoxAscent || 72) / REF, gap = asc * (s.title.leading - 1 + 0.2);
+  const sp = ctx.measureText(" ").width * sq, asc = (ctx.measureText(upper ? "H0" : "Hd").actualBoundingBoxAscent || 72) / REF, gap = asc * (s.title.leading - 1 + 0.2 + (RS.lang && upper && hasTallCaps(a.text.title) ? 0.13 : 0));
   const numW = numTop ? trackedWidth(ctx, numTop, trk(REF)) * sq * NUM / REF : 0;
   const n = words.length, cap = o.cap ?? s.title.max * 1.3;
   let best: { size: number; score: number; cuts: number[] } | null = null;
@@ -1461,10 +1476,13 @@ function stickerMark(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>
   if (shape === "burst") starPath(ctx, 0, 0, R, 20, 0.1); else { ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); }
   ctx.fill(); ctx.restore();
   ctx.strokeStyle = rgba(ink, 0.7); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(0, 0, R * (shape === "burst" ? 0.78 : 0.88), 0, Math.PI * 2); ctx.stroke();
+  RS.numBadge = true;
   const num = String(a.ideaCount);
   setFont(ctx, f.title, a.studio.title.weight, R * 0.82); ctx.fillStyle = ink;
   const nw = ctx.measureText(num).width; ctx.fillText(num, -nw / 2, R * 0.16);
-  setFont(ctx, f.sans, 700, R * 0.2); const lw = trackedWidth(ctx, label, 5); drawTracked(ctx, label, -lw / 2, R * 0.5, 5);
+  let ls = R * 0.2; setFont(ctx, f.sans, 700, ls);
+  while (ls > R * 0.13 && trackedWidth(ctx, label, 5) > R * 1.3) { ls -= 1; setFont(ctx, f.sans, 700, ls); }
+  const lw = trackedWidth(ctx, label, 5); drawTracked(ctx, label, -lw / 2, R * 0.5, 5);
   ctx.restore();
 }
 
@@ -1480,7 +1498,7 @@ const drawDeco: Draw = (ctx, a0, f) => {
     st.draw(x, w, ty);
     if (cta) smallCta(ctx, a, f, x, w, ty + st.h + 72, ink, accent, "center", bg);
   };
-  const label = (d.label || "IDEAS").toLocaleUpperCase();
+  const label = (d.label ? stickerWord(RS.lang, d.label) : ideasWord(RS.lang, a.ideaCount ?? 0)).toLocaleUpperCase();
   const sgn = ((a.seed ?? 1) % 2 ? 1 : -1) * (d.flip ? -1 : 1);
 
   if (d.kind === "frame") {
@@ -1578,7 +1596,7 @@ const drawDeco: Draw = (ctx, a0, f) => {
     const st = st1.size >= st2.size * 1.15 ? st1 : st2;
     ctx.save(); ctx.translate(bx + bw / 2, H - 70); ctx.rotate(-Math.PI / 2); st.draw(0, len, -st.h / 2); ctx.restore();
     if (a.ideaCount) {
-      const num = String(a.ideaCount); setFont(ctx, f.title, s.title.weight, 150); ctx.fillStyle = tone.accent;
+      const num = numText(a); setFont(ctx, f.title, s.title.weight, 150); ctx.fillStyle = tone.accent;
       const nw = ctx.measureText(num).width, k = Math.min(1, (bw - 60) / nw);
       ctx.save(); ctx.translate(bx + bw / 2, 190); ctx.scale(k, k); ctx.fillText(num, -nw / 2, 0); ctx.restore();
       ctx.fillStyle = rgba(tone.accent, 0.8); ctx.fillRect(bx + bw / 2 - 40, 222, 80, 4);
@@ -1706,6 +1724,13 @@ const CAPTION_LINES_MEN = ["Bold looks. Modern edge.", "Clean. Sharp. Timeless."
 const CAPTION_LABELS = ["The {Y} Edit", "Fresh For {Y}", "{Y} Favorites", "The {Y} List", "Trending In {Y}"];
 const CAPTION_LINES = ["Bold looks. Modern mood.", "Simple. Chic. Timeless.", "Fresh ideas to save.", "Effortless & chic", "Your next favorite"];
 export function studioCaptions(accent: string | undefined, seed: number, language = "en", year = "", audience?: string | null): { tags: string[]; label?: string; line?: string } | undefined {
+  const pk = langPack(language);
+  if (pk) {
+    const grp = audience === "interior" ? "interior" : audience === "tattoo" ? "tattoo" : audience === "men" ? "men" : accent === "nails" ? "nails" : accent === "hair" ? "hair" : accent === "outfit" ? "outfit" : "auto";
+    const sets = pk.tags[grp], set = sets[(seed >>> 2) % sets.length], rot = (seed >>> 5) % 4;
+    const lines = pk.lines[grp === "interior" || grp === "tattoo" || grp === "men" ? grp : "women"];
+    return { tags: set.map((_, i, arr) => arr[(i + rot) % arr.length]), label: year ? pk.labels[(seed >>> 4) % pk.labels.length].replace("{Y}", year) : undefined, line: lines[(seed >>> 6) % lines.length] };
+  }
   if (!/^en/i.test(language)) return undefined;
   const key = accent === "nails" ? "nails" : accent === "hair" ? "hair" : accent === "outfit" ? "outfit" : "auto";
   const men = audience === "men";
@@ -1819,7 +1844,7 @@ const drawPoster: Draw = (ctx, a0, f) => {
       else photo(ctx, a, 0, b, "round", 56);
     }
     st.draw(65, W - 130, top, s.align ?? "left");
-    if (po.sticker) burstTag(ctx, f.sans, po.sticker, W - 150, fy + 70, 84, acc2, 0.2);
+    if (po.sticker) burstTag(ctx, f.sans, stickerWord(RS.lang, po.sticker), W - 150, fy + 70, 84, acc2, 0.2);
     smallCta(ctx, a, f, 60, W - 120, H - 64, tone.ink, tone.accent, po.flip ? "right" : "left", p.onAccent);
     domain(60, W - 120, H - 40, g ? tone.ink : "#FFFFFF", po.flip ? "left" : "right");
     return;
@@ -1831,7 +1856,7 @@ const drawPoster: Draw = (ctx, a0, f) => {
       // Журнальная обложка: слово-шапка во всю ширину, голова перекрывает буквы; заголовок внизу.
       const crop = coverBy(img, full, subj, 0.5, 0.76); drawCrop(ctx, img, crop, full);
       // Слово-шапка — первое содержательное слово ключа, а не «Best», «Trendy» и подобные.
-      const word = titleText(a.text.title, "upper").split(" ").find((w) => w.length >= 4 && !/\d/.test(w) && !/^(BEST|TRENDY|CHIC|CUTE|EASY|STUNNING|ELEGANT|IDEAS|INSPO|LOVE|YOU'LL|WITH|FROM|THAT|THIS)$/.test(w)) ?? "STYLE";
+      const word = titleText(a.text.title, "upper").split(" ").find((w) => w.length >= 4 && !/\d/.test(w) && !(langPack(RS.lang)?.generic ?? /^(BEST|TRENDY|CHIC|CUTE|EASY|STUNNING|ELEGANT|IDEAS|INSPO|LOVE|YOU'LL|WITH|FROM|THAT|THIS)$/).test(w)) ?? (langPack(RS.lang)?.masthead ?? "STYLE");
       setFont(ctx, f.title, s.title.weight, 100); const w100 = ctx.measureText(word).width, size = Math.min(430, ((W - 50) / w100) * 100);
       setFont(ctx, f.title, s.title.weight, size); const asc = ctx.measureText("H").actualBoundingBoxAscent || size * 0.72;
       const top = ctx.createLinearGradient(0, 0, 0, asc + 140); top.addColorStop(0, "rgba(0,0,0,.3)"); top.addColorStop(1, "rgba(0,0,0,0)"); ctx.fillStyle = top; ctx.fillRect(0, 0, W, asc + 140);
@@ -2010,7 +2035,7 @@ const drawPoster: Draw = (ctx, a0, f) => {
     const colW = g ? W * 0.54 : W * 0.5 - 70, lines = bigLines({ ...a, studio: { ...s, big: { ...s.big!, numberHero: false, inlineNumber: false } } }, true, 3);
     const hasCta = !!(a.text.cta || "").trim() && !edgeMode(a), bottom = H - (hasCta ? 150 : 60);
     let y = 60;
-    if (a.ideaCount) { setFont(ctx, f.title, s.title.weight, 250); const asc = ctx.measureText("0").actualBoundingBoxAscent || 180; ctx.fillStyle = p.accent; ctx.fillText(String(a.ideaCount), 48, y + asc); y += asc + 36; }
+    if (a.ideaCount) { setFont(ctx, f.title, s.title.weight, 250); const asc = ctx.measureText("0").actualBoundingBoxAscent || 180; ctx.fillStyle = p.accent; ctx.fillText(numText(a), 48, y + asc); y += asc + 36; }
     let size = s.title.max; const wOf = (z: number) => { setFont(ctx, f.title, s.title.weight, z); return Math.max(...lines.map((l) => ctx.measureText(l.text).width)) + z * 0.6 + 22; };
     while (size > s.title.min && wOf(size) > colW) size -= 4;
     const bars = [p.fg, acc2, p.accent];
@@ -2085,7 +2110,7 @@ const drawQuad4: Draw = (ctx, a0, f) => {
     const heroH = 800, bandH = 270, y2 = heroH + bandH;
     photo(ctx, a, 0, { x: 0, y: 0, w: W, h: heroH });
     let tx = 56;
-    if (a.ideaCount) { setFont(ctx, f.title, s.title.weight, 210); const t = String(a.ideaCount), asc = ctx.measureText(t).actualBoundingBoxAscent || 150, nw = ctx.measureText(t).width; ctx.fillStyle = tone.accent; ctx.fillText(t, 50, heroH + (bandH + asc) / 2); tx = 50 + nw + 34; }
+    if (a.ideaCount) { setFont(ctx, f.title, s.title.weight, 210); const t = numText(a), asc = ctx.measureText(t).actualBoundingBoxAscent || 150, nw = ctx.measureText(t).width; ctx.fillStyle = tone.accent; ctx.fillText(t, 50, heroH + (bandH + asc) / 2); tx = 50 + nw + 34; }
     const a2: StudioArgs = { ...a, studio: { ...s, big: { ...s.big!, numberHero: false, inlineNumber: false } } };
     const st = wideStack(ctx, a2, f, { maxW: W - tx - 50, maxH: bandH - 70, ink: tone.ink, accent: tone.accent, maxLines: 3 });
     st.draw(tx, W - tx - 50, heroH + (bandH - st.h) / 2, "left");
@@ -2210,7 +2235,7 @@ const drawQuad4: Draw = (ctx, a0, f) => {
 
   if (q.kind === "numhead") {
     // Шапка: огромная цифра слева и столбик слов капсом справа, ниже сетка 2×2 (приём из топа декор-пинов, 17.12.2026).
-    const hh = 500, num = a.ideaCount ? String(a.ideaCount) : "";
+    const hh = 500, num = a.ideaCount ? numText(a) : "";
     ctx.fillStyle = tone.bg; ctx.fillRect(0, 0, W, H);
     grid(0, hh, W, H - hh, g);
     if (num) {
@@ -2386,7 +2411,7 @@ const drawTop1: Draw = (ctx, a0, f) => {
     photo(ctx, a, 0, { x: 0, y: 0, w: W, h: H });
     const up = (x: string) => x.toLocaleUpperCase(), fw = (a.text.focus || "").split(/\s+/)[0] || "";
     const hi = Math.max(0, plainWords.findIndex((w) => w.toLocaleLowerCase() === fw.toLocaleLowerCase())), hero = up(plainWords[hi] ?? ""), restW = plainWords.filter((_, i) => i !== hi);
-    const rest = up(`${a.ideaCount ? a.ideaCount + " " : ""}${restW.join(" ")}`.trim()), m = 56, mw = W - 2 * m;
+    const rest = up(`${a.ideaCount ? numText(a) + " " : ""}${restW.join(" ")}`.trim()), m = 56, mw = W - 2 * m;
     const zy = yearOf ? fitSize(yearOf, f.title, s.title.weight, mw, 330) : 0, hy = yearOf ? (ctx.measureText(yearOf).actualBoundingBoxAscent || zy * 0.72) : 0;
     const zh = fitSize(hero, f.title, s.title.weight, mw, 300), hh = ctx.measureText(hero).actualBoundingBoxAscent || zh * 0.72;
     const restLines = rest.length > 24 ? (() => { const ws = rest.split(" "), half = Math.ceil(ws.length / 2); return [ws.slice(0, half).join(" "), ws.slice(half).join(" ")]; })() : rest ? [rest] : [];
@@ -2419,7 +2444,7 @@ const drawTop1: Draw = (ctx, a0, f) => {
   }
 
   if (t.kind === "ribbon" || t.kind === "tiles") {
-    const all = [...(a.ideaCount ? [String(a.ideaCount)] : []), ...plainWords, ...(yearOf ? [yearOf] : [])].map((w) => w.toLocaleUpperCase());
+    const all = [...(a.ideaCount ? [numText(a)] : []), ...plainWords, ...(yearOf ? [yearOf] : [])].map((w) => w.toLocaleUpperCase());
     const onAcc = p.onAccent ?? "#FFFFFF";
     photo(ctx, a, 0, { x: 0, y: 0, w: W, h: H });
     if (t.kind === "ribbon") {
@@ -2474,7 +2499,7 @@ const drawTop1: Draw = (ctx, a0, f) => {
   photo(ctx, a, 0, { x: fx0, y: 0, w: W - 250, h: H });
   const gr = flip ? ctx.createLinearGradient(W - 250, 0, W - 620, 0) : ctx.createLinearGradient(250, 0, 620, 0); gr.addColorStop(0, tone.bg); gr.addColorStop(1, rgba(tone.bg, 0)); ctx.fillStyle = gr; ctx.fillRect(flip ? W - 620 : 250, 0, 370, H);
   const tx = flip ? W - 480 : 50, tw = 430; let y = 50;
-  if (a.ideaCount) { const n = String(a.ideaCount), z = fitSize(n, f.title, s.title.weight, tw, 330), asc = Math.max(ctx.measureText(n).actualBoundingBoxAscent || 0, z * 0.74), nw = ctx.measureText(n).width; ctx.fillStyle = tone.accent; ctx.fillText(n, flip ? tx + tw - nw : tx, y + asc); y += asc + 56; }
+  if (a.ideaCount) { const n = numText(a), z = fitSize(n, f.title, s.title.weight, tw, 330), asc = Math.max(ctx.measureText(n).actualBoundingBoxAscent || 0, z * 0.74), nw = ctx.measureText(n).width; ctx.fillStyle = tone.accent; ctx.fillText(n, flip ? tx + tw - nw : tx, y + asc); y += asc + 56; }
   const st = bigStack(ctx, noNum(a), f, { maxW: tw, maxH: H - y - (hasCta ? 170 : 70), ink: tone.ink, accent: tone.accent, maxWordLines: 5 });
   st.draw(tx, tw, y, flip ? "right" : "left");
   if (hasCta) smallCta(ctx, a, f, tx, tw, H - 70, tone.ink, tone.accent, flip ? "right" : "left", p.onAccent);
@@ -2619,7 +2644,7 @@ const drawWhite: Draw = (ctx, a0, f) => {
     const st = wideStack(ctx, noNum(a), f, { maxW: cw - 16, maxH: gapH - 60, ink, accent: acc, maxLines: 4 });
     st.draw(m + 4, cw - 16, m + (gapH - 30 - st.h) / 2, "left");
     const by = H - m - gapH + g + 20;
-    if (a.ideaCount) { const n = String(a.ideaCount); setFont(ctx, f.title, s.title.weight, 210); const asc = ctx.measureText(n).actualBoundingBoxAscent || 150, nw = ctx.measureText(n).width; ctx.fillStyle = acc; ctx.fillText(n, x2 + 4, by + asc); setFont(ctx, f.sans, 700, 30); ctx.fillStyle = ink; drawTracked(ctx, "IDEAS", x2 + nw + 26, by + asc - 6, 5); ctx.fillStyle = acc; ctx.fillRect(x2 + nw + 26, by + asc - 60, 70, 7); }
+    if (a.ideaCount) { const n = numText(a); setFont(ctx, f.title, s.title.weight, 210); const asc = ctx.measureText(n).actualBoundingBoxAscent || 150, nw = ctx.measureText(n).width; ctx.fillStyle = acc; ctx.fillText(n, x2 + 4, by + asc); setFont(ctx, f.sans, 700, 30); ctx.fillStyle = ink; drawTracked(ctx, "IDEAS", x2 + nw + 26, by + asc - 6, 5); ctx.fillStyle = acc; ctx.fillRect(x2 + nw + 26, by + asc - 60, 70, 7); }
     if (hasCta) smallCta(ctx, a, f, x2 + 4, cw - 8, H - m - 22, ink, acc, "left", p.onAccent);
     return;
   }
@@ -2634,7 +2659,7 @@ const drawWhite: Draw = (ctx, a0, f) => {
     if (gcut) { ctx.fillStyle = acc; ctx.fillRect(fx + fw * 0.2, 190, fw * 0.6, H - 190); drawCut(ctx, gcut); }
     else { ctx.fillStyle = acc; ctx.fillRect(flip ? fx + fw - 34 : fx + 20, 50, 14, H - 100); photo(ctx, a, 0, { x: flip ? fx + 20 : fx + 46, y: 50, w: fw - 66, h: H - 100 }, "rect", 0); }
     let y = 60;
-    if (a.ideaCount) { const n = String(a.ideaCount); setFont(ctx, f.title, s.title.weight, 300); const mt = ctx.measureText(n), asc = Math.max(mt.actualBoundingBoxAscent || 0, 210); ctx.fillStyle = acc; ctx.fillText(n, flip ? tx + tw - mt.width : tx, y + asc); y += asc + 50; }
+    if (a.ideaCount) { const n = numText(a); setFont(ctx, f.title, s.title.weight, 300); const mt = ctx.measureText(n), asc = Math.max(mt.actualBoundingBoxAscent || 0, 210); ctx.fillStyle = acc; ctx.fillText(n, flip ? tx + tw - mt.width : tx, y + asc); y += asc + 50; }
     const st = bigStack(ctx, noNum(a), f, { maxW: tw, maxH: H - y - (hasCta ? 180 : 80), ink, accent: acc, maxWordLines: 5 });
     st.draw(tx, tw, y, flip ? "right" : "left");
     if (hasCta) smallCta(ctx, a, f, tx, tw, H - 76, ink, acc, flip ? "right" : "left", p.onAccent);
@@ -2738,7 +2763,10 @@ function modBurst(ctx: Ctx2D, f: Required<StudioSpec["fonts"]>, weight: number, 
   while (size > 30 && ctx.measureText(num).width > rad * 1.25) { size -= 4; setFont(ctx, f.title, weight, size); }
   const m = ctx.measureText(num), asc = m.actualBoundingBoxAscent || size * 0.72;
   ctx.fillStyle = ink; ctx.fillText(num, -m.width / 2, -rad * 0.2 + asc / 2 + rad * 0.04);
-  setFont(ctx, f.sans, 800, rad * 0.2); const tr = rad * 0.03, tw = trackedWidth(ctx, "IDEAS", tr); drawTracked(ctx, "IDEAS", -tw / 2 + tr / 2, rad * 0.52, tr);
+  RS.numBadge = true;
+  const iw = ideasWord(RS.lang, Number(num) || 0), tr = rad * 0.03; let is = rad * 0.2; setFont(ctx, f.sans, 800, is);
+  while (is > rad * 0.13 && trackedWidth(ctx, iw, tr) > rad * 1.3) { is -= 1; setFont(ctx, f.sans, 800, is); }
+  const tw = trackedWidth(ctx, iw, tr); drawTracked(ctx, iw, -tw / 2 + tr / 2, rad * 0.52, tr);
   ctx.restore();
 }
 
@@ -2868,7 +2896,7 @@ const drawMod: Draw = (ctx, a0, f) => {
   if (m.kind === "corner") {
     // Цветная карточка от нижнего угла и наклейка-звезда с числом идей.
     bleed();
-    const flip = !!m.flip, cw = 760, num = a.ideaCount ? String(a.ideaCount) : "";
+    const flip = !!m.flip, cw = 760, num = a.ideaCount ? numText(a) : "";
     const st = wideStack(ctx, num ? noNum(a) : a, f, { maxW: cw - 110, maxH: 400, ink: p.fg, accent: fitContrast(acc, p.bg, 3), maxLines: 4, inlineNum: true });
     const ch = st.h + 104 + (hasCta ? 70 : 0), x0 = flip ? W - cw : 0, y0 = H - ch, rr = 70;
     ctx.save(); ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = -4; ctx.fillStyle = p.bg; ctx.beginPath();
@@ -3033,7 +3061,7 @@ const drawMod: Draw = (ctx, a0, f) => {
     ctx.translate(W / 2, H / 2); ctx.rotate(-Math.PI / 4);
     for (let x = -1400, i = 0; x < 1400; x += 44, i++) { ctx.fillStyle = i % 3 === 0 ? acc : i % 3 === 1 ? p.bg : acc2; ctx.fillRect(x, -1400, 44, 2800); }
     ctx.restore();
-    const num = a.ideaCount ? String(a.ideaCount) : "";
+    const num = a.ideaCount ? numText(a) : "";
     const st = wideStack(ctx, num ? noNum(a) : a, f, { maxW: W - 220, maxH: 320, ink: p.fg, accent: fitContrast(acc, p.bg, 3), maxLines: 3, inlineNum: true });
     const th = st.h + 50 + (hasCta ? 66 : 0), top = m.pos === "top", ty = top ? 84 : H - 80 - th, sy = top ? ty + th + 40 : 84, shh = H - th - 210, sx = 96, sw = W - 2 * sx, paper = "#FFFFFF";
     ctx.save(); ctx.translate(W / 2, sy + shh / 2); ctx.rotate(m.flip ? 0.018 : -0.018); ctx.translate(-W / 2, -(sy + shh / 2));
@@ -3071,7 +3099,7 @@ const drawMod: Draw = (ctx, a0, f) => {
   if (m.kind === "numfill") {
     // Огромная цифра, залитая фото, заголовок и второе фото широкой карточкой.
     modPattern(ctx, m.pat ?? "solid", full, p.bg, acc2, acc, seed);
-    const num = a.ideaCount ? String(a.ideaCount) : "", nh = num ? 480 : 0, mg = 50;
+    const num = a.ideaCount ? numText(a) : "", nh = num ? 480 : 0, mg = 50;
     const st = wideStack(ctx, num ? noNum(a) : a, f, { maxW: W - 170, maxH: 300, ink: p.fg, accent: fitContrast(acc, p.bg, 3), maxLines: 3, inlineNum: true });
     if (num) {
       const host = getHost(), c = host.createCanvas(W, nh), x = c.getContext("2d") as unknown as Ctx2D, img = a.photos[0], nb: Box = { x: 0, y: 0, w: W, h: nh };
@@ -3095,7 +3123,7 @@ const drawMod: Draw = (ctx, a0, f) => {
   if (m.kind === "duo") {
     // Два высоких фото «лесенкой» и заголовок во всю ширину; между фото — наклейка с числом.
     const pat = m.pat ?? "solid"; modPattern(ctx, pat, full, p.bg, acc2, acc, seed);
-    const num = a.ideaCount ? String(a.ideaCount) : "";
+    const num = a.ideaCount ? numText(a) : "";
     const st = wideStack(ctx, num ? noNum(a) : a, f, { maxW: W - 150, maxH: 330, ink: p.fg, accent: fitContrast(acc, pat === "solid" ? p.bg : p.soft, 3), maxLines: 3, inlineNum: true });
     const th = st.h + 70 + (hasCta ? 66 : 0), top = m.pos === "top", ty = top ? 40 : H - 40 - th;
     const zy = top ? ty + th + 26 : 40, zh = H - th - 106, off = 80, pw = (W - 80 - 24) / 2, phh = zh - off, r = s.radius ?? 30;
@@ -3150,7 +3178,7 @@ const drawMod: Draw = (ctx, a0, f) => {
 
   // cutsticker: фигура-наклейка на узорном фоне под крупным заголовком. Без вырезки — карточка с фото.
   const pat = m.pat ?? "checker"; modPattern(ctx, pat, full, p.bg, acc2, acc, seed);
-  const num = a.ideaCount ? String(a.ideaCount) : "", flip = !!m.flip, quiet = pat === "solid" || pat === "paper" || pat === "aura";
+  const num = a.ideaCount ? numText(a) : "", flip = !!m.flip, quiet = pat === "solid" || pat === "paper" || pat === "aura";
   const st = wideStack(ctx, num ? noNum(a) : a, f, { maxW: W - (quiet ? 110 : 200), maxH: 380, ink: p.fg, accent: fitContrast(acc, quiet ? p.bg : p.soft, 3), maxLines: 3, inlineNum: true });
   const top = quiet ? 64 : 84, fy = top + st.h + (quiet ? 34 : 70), fb: Box = { x: 80, y: fy, w: W - 160, h: H - fy + 24 }, gcut = cutRect(a, fb, flip ? 0.38 : 0.62, false, W * 0.5);
   if (gcut) drawCutSticker(ctx, gcut, "#FFFFFF", 14); else modCard(ctx, a, 0, W / 2, fy + (H - fy - 40) / 2, W - 190, H - fy - 110, flip ? 0.022 : -0.022, { tape: acc, border: 18 });
@@ -3209,27 +3237,39 @@ export async function renderStudioPin(a: StudioArgs): Promise<{ jpeg: Buffer; is
   const draw = LAYOUTS[a.studio.layout];
   if (!draw) throw new Error(`Неизвестная раскладка studio: ${a.studio.layout}`);
   const script = a.script || (/[а-яёіїєґ]/i.test(a.text.title) ? "cyrillic" : "latin");
-  const ok = (fam: string | undefined, fb: string) => (fam && fontSupports(fam, script) ? fam : fb);
+  const lang = langPack(a.lang) ? a.lang! : null;
+  // Шрифт без букв языка (нет польских знаков, нет ß) заменяется запасным, как и шрифт без нужной письменности.
+  const ok = (fam: string | undefined, fb: string) => (fam && fontSupports(fam, script) && !fontLacksLang(fam, lang) ? fam : fb);
   const seed0 = a.seed || 0, pool = a.studio.fontPool;
   if (pool?.length) {
     // Шрифтовая пара меняется от прогона к прогону; пара без нужной письменности пропускается.
     const k = (seed0 >>> 1) % (pool.length + 1), pick = k > 0 ? pool[k - 1] : null;
-    if (pick && fontSupports(pick.fonts.title, script)) a = { ...a, studio: { ...a.studio, fonts: pick.fonts, title: pick.title, big: a.studio.big ? { ...a.studio.big, squeeze: pick.squeeze ?? (pick.fonts.title === a.studio.fonts.title ? a.studio.big.squeeze : undefined) } : a.studio.big } };
+    if (pick && fontSupports(pick.fonts.title, script) && !fontLacksLang(pick.fonts.title, lang)) a = { ...a, studio: { ...a.studio, fonts: pick.fonts, title: pick.title, big: a.studio.big ? { ...a.studio.big, squeeze: pick.squeeze ?? (pick.fonts.title === a.studio.fonts.title ? a.studio.big.squeeze : undefined) } : a.studio.big } };
   }
   const f = { title: ok(a.studio.fonts.title, FALLBACK.title), sans: ok(a.studio.fonts.sans, FALLBACK.sans), script: ok(a.studio.fonts.script, FALLBACK.script) };
   loadFontFamilies([f.title, f.sans, f.script]);
   a = { ...a, palette: a.studio.rotate && a.palettes?.length ? a.palettes[seed0 % a.palettes.length] : matchPalette(a.photos, a.palettes, a.palette, seed0) };
   // Белое поле: светлая фигура без фона сливается с ним — такую вырезку не ставим, пин идёт с фото в окне.
   if (a.cutout && (a.studio.layout === "white" || a.studio.layout === "poster") && lum(a.palette.bg) > 0.9 && a.studio.white?.kind !== "cstripe" && cutLightShare(a.cutout, a.subjects?.[0]) > 0.3) a = { ...a, cutout: null, cutoutFree: false };
-  a = adaptArgs(a);
   const host = getHost();
-  const canvas = host.createCanvas(W, H);
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = a.palette.bg; ctx.fillRect(0, 0, W, H);
-  const ctaMode = a.studio.ctaMode ?? "inline", ctaLabel = (a.text.cta || "").trim();
-  if (ctaMode === "none") a = { ...a, text: { ...a.text, cta: "" } };
-  draw(ctx, a, f);
-  if (ctaMode === "tab" || ctaMode === "arrow") edgeCta(ctx, f, a.palette, ctaMode === "tab" ? ctaLabel : "");
+  const paint = (a0: StudioArgs) => {
+    RS.lang = lang; RS.numInline = false; RS.numBadge = false; RS.noItalic = script === "cyrillic";
+    let a = adaptArgs(a0);
+    const canvas = host.createCanvas(W, H);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = a.palette.bg; ctx.fillRect(0, 0, W, H);
+    const ctaMode = a.studio.ctaMode ?? "inline", ctaLabel = (a.text.cta || "").trim();
+    if (ctaMode === "none") a = { ...a, text: { ...a.text, cta: "" } };
+    draw(ctx, a, f);
+    if (ctaMode === "tab" || ctaMode === "arrow") edgeCta(ctx, f, a.palette, ctaMode === "tab" ? ctaLabel : "");
+    return canvas;
+  };
+  let canvas: ReturnType<typeof paint>;
+  try {
+    canvas = paint(a);
+    // Число встало рядом с заголовком («28 …»), а язык требует после него другой падеж — рисуем заново с этой формой.
+    if (lang && a.text.titleNum && a.ideaCount && RS.numInline && !RS.numBadge) canvas = paint({ ...a, text: { ...a.text, title: a.text.titleNum, focus: a.text.focusNum } });
+  } finally { RS.lang = null; RS.noItalic = false; }
   const issues: string[] = [];
   if (a.photos.length < studioPhotoCount(a.studio.layout, a.studio)) issues.push("фото меньше, чем ячеек: кадры повторяются");
   return { jpeg: await host.encodeJpeg(canvas, 0.94), issues };

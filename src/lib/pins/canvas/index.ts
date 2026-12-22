@@ -40,6 +40,9 @@ export interface RenderPinTexts {
   domain?: string;
   /** Слова заголовка для цветового акцента (Studio). */
   focus?: string;
+  /** Заголовок и акцент в форме после числа 5+ (польский, украинский). */
+  titleNum?: string;
+  focusNum?: string;
 }
 
 export interface RenderPinOptions {
@@ -108,7 +111,7 @@ export async function renderPin(args: RenderPinArgs): Promise<RenderPinResult> {
     cutout: args.cutout ? await host.loadImage(args.cutout) : null,
     cutoutFree: !!args.cutout,
     captions: args.captions,
-    text: { title: args.texts.title, kicker: args.texts.kicker, cta: args.texts.cta, focus: args.texts.focus },
+    text: { title: args.texts.title, kicker: args.texts.kicker, cta: args.texts.cta, focus: args.texts.focus, titleNum: args.texts.titleNum, focusNum: args.texts.focusNum },
     domain: args.texts.domain,
     seed: args.seed,
     ideaCount: parseIdeaCount(args.texts.number),

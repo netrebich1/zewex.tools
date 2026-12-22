@@ -17,6 +17,7 @@ import type { StyleSpec } from "@/lib/pins/canvas/styleSpec";
 import { hash32 } from "@/lib/pins/plan/seed";
 import { decideElements, seasonWord, pinYearFor } from "@/lib/pins/prompts/elements";
 import { ideaCountFor } from "@/lib/pins/types";
+import { langIdeaCount, needsNumberCase } from "@/lib/pins/canvas/lang";
 import { makeThumb } from "@/lib/pins/images";
 import { itemImageRel, itemThumbRel, writeFileAtomic } from "@/lib/pins/storage";
 import { AiError } from "@/lib/pins/ai/errors";
@@ -246,7 +247,7 @@ export const canvasStage: StageHandler = async (ctx) => {
       const info = kinds.get(page.id);
       const blogKind = info?.kind && isBlog(style) ? info.kind : null;
       // Блоговая статья: цифра — число шагов / пунктов статьи (из нашего блога или заголовка), а не число фото.
-      const ideaCount = blogKind ? (info?.count ?? 0) : ideaCountFor(page, rc.recipe.text);
+      const ideaCount = blogKind ? (info?.count ?? 0) : langIdeaCount(rc.recipe.text.language, ideaCountFor(page, rc.recipe.text));
       const numberRequired = style.spec.number?.mode === "required";
       const showNumber = ideaCount >= 3 && !!style.spec.number && (numberRequired || tags.number || !!blogKind);
       const lang = rc.recipe.text.language;
@@ -257,8 +258,8 @@ export const canvasStage: StageHandler = async (ctx) => {
       // Блоговая статья: надзаголовок по типу («Step-by-step guide», «Checklist»…), год — следом, если выпал.
       const kicker = blogKind ? [kindKicker(blogKind, rc.recipe.text.language), yearTxt].filter(Boolean).join(" ") : kickerParts.length ? kickerParts.join(" ") : hook.kicker;
       // Наборы шрифтов отбираются по письменности языка пина (латинские наборы не идут на кириллицу).
-      const recipe = { ...toRecipe(style.spec, seed, photos.length, { script: scriptForLanguage(lang) }), accent };
-      const r = await renderPin({ recipe, photos, subjects, cutout, captions: studioCaptions(accent, seed, lang, pinYearFor(rc.recipe.text, page), pageAudience(rc.recipe.text.audience, page.keyword, page.pageTitle || page.h1, page.niche, page.topic)), texts: { title: hook.title, focus: hook.focus, kicker, cta: tags.cta ? hook.cta : undefined, domain: tags.siteName ? (rc.recipe.text.siteName.trim() || domainFor(page.finalUrl || page.url)) : undefined, number: showNumber ? String(ideaCount) : undefined }, seed });
+      const recipe = { ...toRecipe(style.spec, seed, photos.length, { script: scriptForLanguage(lang) }), accent, lang };
+      const r = await renderPin({ recipe, photos, subjects, cutout, captions: studioCaptions(accent, seed, lang, pinYearFor(rc.recipe.text, page), pageAudience(rc.recipe.text.audience, page.keyword, page.pageTitle || page.h1, page.niche, page.topic)), texts: { title: hook.title, focus: hook.focus, kicker, cta: tags.cta ? hook.cta : undefined, domain: tags.siteName ? (rc.recipe.text.siteName.trim() || domainFor(page.finalUrl || page.url)) : undefined, number: showNumber ? String(ideaCount) : undefined, ...(showNumber && hook.titleNum && needsNumberCase(lang, ideaCount) ? { titleNum: hook.titleNum, focusNum: hook.focusNum } : {}) }, seed });
       const item = await prisma.pinRunItem.create({
         data: { runId: rc.run.id, pageId: page.id, siteId: rc.site.id, kind: "pin", engine: "CANVAS", styleId: row.styleId, sourceImageUrl: chosen[0] ?? "", sortOrder: 2000 + row.sortOrder, status: "PENDING", title: "", styleParams: { hook, tags, ideaCount, photos: photoUrls, photoScores: photoUrls.map((u) => choice.ranks.get(u)?.score ?? null), photoCount: photos.length, cutout: !!cutout, issues: r.issues } as object },
       });

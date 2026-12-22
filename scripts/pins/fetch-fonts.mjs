@@ -125,7 +125,7 @@ async function one(def) {
   if (dry) { entry.missing = need; return; }
 
   const id = gwfhId(family);
-  const url = `https://gwfh.mranftl.com/api/fonts/${id}?download=zip&subsets=latin,cyrillic&variants=${need.map(variantOf).join(",")}&formats=ttf`;
+  const url = `https://gwfh.mranftl.com/api/fonts/${id}?download=zip&subsets=latin,latin-ext,cyrillic&variants=${need.map(variantOf).join(",")}&formats=ttf`;
   let zip;
   try {
     zip = await download(url);

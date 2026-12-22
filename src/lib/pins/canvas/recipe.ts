@@ -95,6 +95,8 @@ export interface CanvasRecipe {
   studioPalettes?: CanvasPalette[];
   /** Письменность текста пина (latin | cyrillic) — для запасных шрифтов Studio. */
   script?: string;
+  /** Язык текста пина (рецепт сайта) — словари и регистр Studio (canvas/lang.ts). */
+  lang?: string;
 }
 
 /** Акцентная часть заголовка: часть слов крупнее/другим шрифтом/цветом («cozy fall» мелко, «LIVING ROOM» крупно). */
