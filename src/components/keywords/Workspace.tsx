@@ -5,7 +5,7 @@ import { savePrefsAction, type ViewItem } from "@/actions/keywords";
 import { SearchBox } from "@/components/analytics/SearchBox";
 import { buildChips } from "@/lib/keywords/chips";
 import type { TableRow } from "@/lib/keywords/query";
-import { AUDIENCES, MIN_VOLUME, NICHES, POOLS, VERDICTS, VOL_CLASSES } from "@/lib/keywords/types";
+import { AUDIENCES, MIN_VOLUME, NICHES, POOLS, SPRING_TABS, VERDICTS, VOL_CLASSES } from "@/lib/keywords/types";
 import { ColumnPicker, ViewsMenu } from "./ColumnsAndViews";
 import { DataTable } from "./DataTable";
 import { FILTER_KEYS, FilterPanel } from "./FilterPanel";
@@ -111,6 +111,12 @@ export function Workspace({ rows, total, page, perPage, columns: initialCols, vi
         <Chip title="Наших статей по ключу нет" on={work === "0"} onClick={() => apply({ work: work === "0" ? null : "0" })}>Не брали</Chip>
         <Chip title="Показать и сезонные ключи со словом сезона (spring, праздники) — по умолчанию скрыты" on={sp.get("season") === "none,soft,trend,hard"} onClick={() => apply({ season: sp.get("season") ? null : "none,soft,trend,hard" })}>+ сезонные</Chip>
       </div>
+      {pools.includes("spring") && (
+        <div className="mb-2 flex flex-wrap items-center gap-1.5">
+          <span className="text-[12.5px] font-semibold text-muted">Spring 2027:</span>
+          {SPRING_TABS.map((x) => <Chip key={x.key} title={x.hint} on={sp.get("st") === x.key} onClick={() => apply(sp.get("st") === x.key ? { st: null } : { st: x.key, volume_min: "0" })}>{x.label}</Chip>)}
+        </div>
+      )}
       <div className="mb-3 flex flex-wrap items-center gap-1.5">
         {PRESETS.map((p) => <Chip key={p.label} title={p.title} on={presetOn(p.patch)} onClick={() => togglePreset(p.patch)}>{p.label}</Chip>)}
         {/* на телефоне title не увидеть — пояснение включённых наборов текстом */}

@@ -17,6 +17,8 @@ import type { SerpAgg } from "@/lib/keywords/types";
 const args = process.argv.slice(2);
 const file = args.find((a) => !a.startsWith("--"));
 const APPLY = args.includes("--apply");
+// --force: у уже существующих ключей заменить строку запуска (Keyword / SEO Keyword / сценарий), группу и сезонность значениями из файла.
+const FORCE = args.includes("--force");
 if (!file) throw new Error("Укажите файл kw-import.json");
 
 type Row = {
@@ -72,6 +74,7 @@ async function main() {
           pool: mergePool(cur.pool, r.pool), kwType: r.kwType || undefined, peakVolume: r.peakVolume ?? undefined, peakMonth: r.peakMonth ?? undefined,
           ...(cur.audience ? {} : { audience: r.audience }), ...(cur.clusterId ? {} : { clusterId: cid }), ...(cur.niche ? {} : { niche: r.niche }),
           ...(cur.season === "none" && r.season !== "none" ? { season: r.season } : {}), ...(cur.articleKeyword ? {} : line),
+          ...(FORCE ? { ...line, season: r.season, clusterId: cid ?? undefined, niche: r.niche || undefined } : {}),
         },
       });
       updated++;
