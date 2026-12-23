@@ -23,6 +23,24 @@ const MIN_LOST = 10;
 
 type Res = { fact?: UplFact; requeuedAt?: string } | null;
 
+/**
+ * Оставляет пины, чья картинка ещё лежит на сайте. 23.12.2026: в очередь вернулись пины за ноябрь — начало декабря,
+ * картинки которых удалены с сайтов 17.12 (правило «храним 7 дней»); Pinterest принял такие файлы и не создал ни одного пина
+ * (divagaze.com, placeideal.com, quotableideas.com). Убираем только при точном ответе 404/410 — сбой сети пином не считается.
+ */
+export async function liveImages<T extends { wpMediaUrl: string | null }>(items: T[]): Promise<T[]> {
+  const dead = new Set<T>();
+  const check = async (it: T) => {
+    if (!it.wpMediaUrl) { dead.add(it); return; }
+    try {
+      const r = await fetch(it.wpMediaUrl, { headers: { Range: "bytes=0-10", "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(25_000) });
+      if (r.status === 404 || r.status === 410) dead.add(it);
+    } catch { /* сеть — не повод снимать пин */ }
+  };
+  for (let i = 0; i < items.length; i += 6) await Promise.all(items.slice(i, i + 6).map(check));
+  return items.filter((it) => !dead.has(it));
+}
+
 /** Возвращает число пинов, поставленных обратно в очередь (0 — нечего или не подошло). dry — только посчитать. */
 export async function autoRequeueSite(siteId: string, username: string, now = Date.now(), dry = false): Promise<{ lost: number; days: string[]; shift: number; start: string } | null> {
   const tasks = await prisma.uplTask.findMany({ where: { pinSiteId: siteId, phase: "upload", status: "DONE", finishedAt: { gte: new Date(now - 4 * 24 * H) } }, select: { id: true, day: true, status: true, rows: true, finishedAt: true, result: true } });
@@ -32,9 +50,14 @@ export async function autoRequeueSite(siteId: string, username: string, now = Da
   if (!shortDays.length) return null;
   const marked = shortDays.flatMap(([, ts]) => ts);
   // Пропавшие дня — по заданию с лучшим фактом (сверка идёт по всему аккаунту, повторная заливка дня уже учтена).
-  const cand = [...new Set(shortDays.flatMap(([, ts]) => {
+  // Пин, который после своего «короткого» дня снова ушёл в файл (ручной возврат, доливка), потерянным не считаем:
+  // он стоит в расписании Pinterest и в открытом списке появится позже (23.12.2026: 11 сайтов вернулись в очередь второй раз).
+  const later = await prisma.uplTask.findMany({ where: { pinSiteId: siteId, phase: "upload", status: "DONE", finishedAt: { gte: new Date(now - 4 * 24 * H) } }, select: { day: true, pinIds: true } });
+  const lastDay = new Map<string, string>();
+  for (const t of later) for (const id of Array.isArray(t.pinIds) ? (t.pinIds as unknown[]) : []) if (typeof id === "string" && (lastDay.get(id) ?? "") < t.day) lastDay.set(id, t.day);
+  const cand = [...new Set(shortDays.flatMap(([d, ts]) => {
     const best = ts.map((t) => (t.result as Res)?.fact).filter((f): f is UplFact => !!f && f.final && f.found >= 0).sort((a, b) => b.found - a.found)[0];
-    return best?.missing ?? [];
+    return (best?.missing ?? []).filter((id) => (lastDay.get(id) ?? d) <= d);
   }))];
   const mark = async () => { if (!dry) for (const t of marked) await prisma.uplTask.update({ where: { id: t.id }, data: { result: { ...((t.result as object) ?? {}), requeuedAt: new Date(now).toISOString() } as Prisma.InputJsonValue } }); };
   const since = Math.min(...marked.map((t) => t.finishedAt?.getTime() ?? now)) - 2 * H;
@@ -43,7 +66,7 @@ export async function autoRequeueSite(siteId: string, username: string, now = Da
   const pubTitles = new Set(pub.map((p) => p.t));
   const items = await prisma.pinRunItem.findMany({ where: { id: { in: cand } }, select: { id: true, title: true, status: true, moderation: true, scheduledAt: true, uploadedAt: true, scheduleFixed: true, wpMediaUrl: true } });
   // uploadedAt пуст — пин уже возвращён в очередь раньше (доливка, ручной скрипт).
-  const lost = items.filter((i) => i.status === "READY" && i.moderation === "APPROVED" && i.wpMediaUrl && i.uploadedAt && !pubTitles.has(normTitle(i.title))).sort((a, b) => (a.scheduledAt?.getTime() ?? 0) - (b.scheduledAt?.getTime() ?? 0));
+  const lost = await liveImages(items.filter((i) => i.status === "READY" && i.moderation === "APPROVED" && i.wpMediaUrl && i.uploadedAt && !pubTitles.has(normTitle(i.title))).sort((a, b) => (a.scheduledAt?.getTime() ?? 0) - (b.scheduledAt?.getTime() ?? 0)));
   const days = shortDays.map(([d]) => d).sort();
   const start = addDays(todayKey(new Date(now), TZ), 1);
   if (lost.length < MIN_LOST) { await mark(); return { lost: 0, days, shift: 0, start }; }

@@ -150,7 +150,7 @@ export async function next(ctx: Ctx, b: Body) {
         await settleRun(run.id);
         continue;
       }
-      if (c.phase === "upload" && !partStep(c) && (await prisma.prjUpload.findUnique({ where: { pinSiteId_day: { pinSiteId: c.pinSiteId, day: c.day } }, select: { id: true } }))) {
+      if (c.phase === "upload" && !partStep(c) && run.source !== "retry" && (await prisma.prjUpload.findUnique({ where: { pinSiteId_day: { pinSiteId: c.pinSiteId, day: c.day } }, select: { id: true } }))) {
         // Уже залито (другим запуском или руками) — второй раз тот же файл не отправляем.
         await prisma.uplTask.update({ where: { id: c.id }, data: { status: "SKIPPED", error: "уже отмечено залитым за этот день", finishedAt: now } });
         await settleRun(run.id);

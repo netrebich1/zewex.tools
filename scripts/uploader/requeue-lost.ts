@@ -17,6 +17,7 @@ import { prisma } from "@/lib/db";
 import { TZ } from "@/lib/pins/runs/stats";
 import { addDays, dayKey, spreadEven, startOfDay, zonedToUtc, DAY_START_MIN, DAY_LAST_MIN } from "@/lib/pins/schedule/math";
 import { fetchCreatedPins, normTitle, type UplFact } from "@/lib/uploader/fact";
+import { liveImages } from "@/lib/uploader/requeue";
 
 const arg = (k: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
 const apply = process.argv.includes("--apply");
@@ -64,8 +65,11 @@ async function main() {
     if (!pub) { console.log(`${site.name}: Pinterest не отдал список пинов — пропускаю`); continue; }
     const pubTitles = new Set(pub.map((p) => p.t));
     const items = await prisma.pinRunItem.findMany({ where: { id: { in: cand } }, select: { id: true, title: true, targetLink: true, status: true, moderation: true, scheduledAt: true, uploadedAt: true, scheduleFixed: true, wpMediaUrl: true } });
-    const lost = items.filter((i) => i.status === "READY" && i.moderation === "APPROVED" && i.wpMediaUrl && !pubTitles.has(normTitle(i.title))).sort((a, b) => (a.scheduledAt?.getTime() ?? 0) - (b.scheduledAt?.getTime() ?? 0));
-    const skipped = cand.length - lost.length;
+    const wanted = items.filter((i) => i.status === "READY" && i.moderation === "APPROVED" && i.wpMediaUrl && !pubTitles.has(normTitle(i.title))).sort((a, b) => (a.scheduledAt?.getTime() ?? 0) - (b.scheduledAt?.getTime() ?? 0));
+    // Картинка удалена с сайта (правило «храним 7 дней») — такой пин Pinterest не создаст, в очередь не возвращаем.
+    const lost = await liveImages(wanted);
+    if (wanted.length !== lost.length) console.log(`${site.name}: без картинки на сайте ${wanted.length - lost.length} — не возвращаю`);
+    const skipped = cand.length - wanted.length;
     if (!lost.length) { console.log(`${site.name}: кандидатов ${cand.length}, все уже есть в Pinterest или сняты`); continue; }
     if (lost.length < min) { console.log(`${site.name}: пропавших ${lost.length} — меньше порога ${min}, не трогаю`); continue; }
     // Будущие незалитые пины с первого дня очереди и пинов в день (не больше 100).
