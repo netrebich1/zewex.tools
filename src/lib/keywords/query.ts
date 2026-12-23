@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { FIELD, FIELDS, filterSpec, type FilterUnit } from "./fields";
-import { MIN_VOLUME, SPRING_TABS, type KwMetrics } from "./types";
+import { EVERGREEN_TABS, MIN_VOLUME, SPRING_TABS, type KwMetrics } from "./types";
 
 export type Tab = "main" | "new";
 export type Params = Record<string, string | undefined>;
@@ -44,8 +44,8 @@ export function keywordWhere(tab: Tab, p: Params, now = new Date()): Prisma.KwKe
   if (p.work === "1") and.push({ workArticles: { gt: 0 } });
   if (p.work === "0") and.push({ workArticles: 0 });
   // Сезонные (hard) по умолчанию скрыты, как в листе Evergreen.
-  // `st` — вкладка пула «Весна» (word | peak | ever): отбор по типу ключа, сезонные при этом не скрываются.
-  const st = SPRING_TABS.find((x) => x.key === p.st);
+  // `st` — вкладка пула «Весна» (word | peak) или Evergreen (new): отбор по типу ключа, сезонные при этом не скрываются.
+  const st = [...SPRING_TABS, ...EVERGREEN_TABS].find((x) => x.key === p.st);
   if (st) and.push({ kwType: st.kwType });
   if (p.season) inList("season", p.season);
   else if (!st) and.push({ season: { not: "hard" } });

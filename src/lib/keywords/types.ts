@@ -38,8 +38,11 @@ export const POOLS = [
 /** Вкладки пула «Весна» (женский пул 2027 от 23.12.2026): значение — KwKeyword.kwType. */
 export const SPRING_TABS = [
   { key: "word", label: "Со словом Spring", kwType: "Spring 2027: со словом Spring", hint: "Spring стоит в заголовке статьи; запрос в Pinterest прежний" },
-  { key: "peak", label: "Без слова Spring · весенний пик", kwType: "Spring 2027: без слова, весенний пик", hint: "По кривой Pinterest Trends спрос весной выше среднего за год на 25 % и больше" },
-  { key: "ever", label: "Вечнозелёные (роста весной нет)", kwType: "Spring 2027: вечнозелёная, роста весной нет", hint: "Весенний прирост меньше 25 % или кривой нет: это не сезонный ключ" },
+  { key: "peak", label: "Без слова Spring · весенний пик", kwType: "Spring 2027: без слова, весенний пик", hint: "По кривой Pinterest Trends спрос весной выше среднего за год на 30 % и больше" },
+] as const;
+/** Вкладка пула Evergreen: темы, которых в пуле не было (весенний прирост меньше 30 % — не сезонные). */
+export const EVERGREEN_TABS = [
+  { key: "new", label: "Новая семантика 2027", kwType: "Evergreen 2027: новая семантика", hint: "Добавлено 23.12.2026: темы из Метрики и добор цвета волос, которых в Evergreen не было; спрос ровный весь год" },
 ] as const;
 export const poolLabel = (k: string) => k.split(",").filter(Boolean).map((x) => POOLS.find((n) => n.key === x)?.label ?? x).join(", ");
 
