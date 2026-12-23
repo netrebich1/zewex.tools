@@ -12,7 +12,8 @@
  *  - расход кластера точный: статья → кластер по collectGrid (GridTags), сумма её запросов;
  *  - доход кластера расчётный: доход сайта за день × доля визитов страниц кластера в визитах сайта за ту же неделю
  *    (PrjUrlHist, недели с понедельника, строка path="*" — весь сайт). Допущение: RPM у всех страниц сайта одинаковый.
- * Чего здесь нет: расходы вне ключей API (люди, прокси, серверы, домены) — они в разделе «Финансы» и к сайтам не привязаны.
+ * Серверы: цена из раздела «Серверы» (Server.costMonth) за каждый месяц, по сайтам пропорционально месту на диске (serverCosts).
+ * Чего здесь нет: люди, прокси, домены — они в разделе «Финансы» и к сайтам не привязаны.
  */
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
@@ -112,6 +113,25 @@ async function revenues(): Promise<FinRev[]> {
   const rows = await prisma.$queryRaw<Array<{ m: string; teamId: string; site: string; source: string; usd: number | null; visits: bigint | number | null }>>`
     SELECT LEFT(day, 7) AS m, teamId, site, source, SUM(revenue) AS usd, SUM(visits) AS visits FROM PrjRevStat WHERE day >= ${`${FIRST_MONTH}-01`} GROUP BY 1, 2, 3, 4`;
   return rows.map((r) => ({ m: r.m, team: r.teamId, site: dom(r.site), src: r.source, usd: r4(Number(r.usd ?? 0)), visits: Number(r.visits ?? 0) })).filter((r) => r.usd > 0);
+}
+
+/**
+ * Хостинг: цена сервера в месяц (Server.costMonth, $) за каждый месяц PinFin, разложенная по его сайтам пропорционально
+ * месту на диске (Server.sites[].gb). Команда — та, что получает доход сайта; нет дохода — команда сервера.
+ * Серверы без цены в расход не попадают (их вписывают в разделе «Серверы»).
+ */
+async function serverCosts(months: string[], revs: FinRev[]): Promise<FinCost[]> {
+  const servers = await prisma.server.findMany({ where: { costMonth: { gt: 0 } }, select: { teamId: true, name: true, host: true, costMonth: true, sites: true } });
+  const teamOf = new Map(revs.map((r) => [r.site, r.team]));
+  const out: FinCost[] = [];
+  for (const s of servers) {
+    const list = (Array.isArray(s.sites) ? (s.sites as Array<{ domain?: string; gb?: number }>) : []).map((x) => ({ site: dom(x.domain ?? ""), gb: Math.max(0, Number(x.gb) || 0) })).filter((x) => x.site);
+    const total = list.reduce((a, x) => a + x.gb, 0);
+    const parts = total > 0 ? list.filter((x) => x.gb > 0).map((x) => ({ site: x.site, frac: x.gb / total })) : list.length ? list.map((x) => ({ site: x.site, frac: 1 / list.length })) : [{ site: "", frac: 1 }];
+    for (const m of months) for (const p of parts)
+      out.push({ m, team: teamOf.get(p.site) ?? s.teamId, site: p.site, tool: "servers", kind: "Серверы", prov: `${s.name} (${s.host})`, cl: "", usd: r4((s.costMonth ?? 0) * p.frac), calls: 0, noPrice: 0, items: 0 });
+  }
+  return out;
 }
 
 const monday = (day: string) => { const d = new Date(`${day}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
@@ -216,9 +236,10 @@ export async function pinfinTick(full = false): Promise<{ months: number; costs:
   const costs: FinCost[] = [];
   for (const m of months) {
     const old = prev?.costs.filter((c) => c.m === m) ?? [];
-    costs.push(...(!fresh.has(m) && prev?.months.includes(m) ? old : await monthCosts(m, tags)));
+    costs.push(...(!fresh.has(m) && prev?.months.includes(m) ? old : await monthCosts(m, tags)).filter((c) => c.tool !== "servers"));
   }
   const revs = await revenues();
+  costs.push(...(await serverCosts(months, revs)));
   const teams = await prisma.team.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } });
   const { cls, histFrom, niches } = await clusterRevs(tags);
   const clTitles: Record<string, string> = { ...CL_FIXED };
