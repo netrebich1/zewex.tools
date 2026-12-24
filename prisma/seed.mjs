@@ -536,6 +536,21 @@ if (discoveryComp) {
     await prisma.compState.create({ data: { id: "main", settings: { enabled: true, countries: ["Украина"], periodDays: 61, minDeals: 1, minClicks: 1, kwLimit: 300, dailyLimit: 0 } } });
   }
 }
+// ───────────────────────────── Fashion генератор (раздел Discovery): статьи под Google на наших опубликованных фото ─────────────────────────────
+// Первая часть — банк тем (FashionTopic). Слот текста заведён заранее, правило слота для команды появится вместе с генерацией.
+const discoveryFashion = await prisma.section.findUnique({ where: { slug: "discovery" } });
+if (discoveryFashion) {
+  const fashionProject = await prisma.project.upsert({
+    where: { slug: "fashion" },
+    update: {},
+    create: { sectionId: discoveryFashion.id, slug: "fashion", name: "Fashion генератор", description: "Статьи под Google на наших опубликованных фото: банк тем по одежде, причёскам, стрижкам, окрашиванию и ногтям — сколько уникальных фото и сколько раз тему можно написать", url: "/discovery/fashion", status: "ACTIVE", order: 5 },
+  });
+  await prisma.slot.upsert({
+    where: { projectId_key: { projectId: fashionProject.id, key: "text_main" } },
+    update: {},
+    create: { projectId: fashionProject.id, key: "text_main", name: "Тексты статей", capability: "CHAT", description: "Написание статей генератора (подключается на этапе запуска написания)", preferProviders: "openrouter" },
+  });
+}
 // ───────────────────────────── Стилист: каталог вещей магазинов, образы и аналоги (команда Zewex) ─────────────────────────────
 const stylistSection = await prisma.section.findUnique({ where: { slug: "stylist" } });
 if (stylistSection) {

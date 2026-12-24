@@ -5165,3 +5165,71 @@ model ServerLog {
 
   @@index([serverId, kind, day])
 }
+
+// ───────────────────────────── Fashion генератор (раздел Discovery, проект `fashion`) ─────────────────────────────
+/// Банк тем: одна строка = тема (ядро ключа) в тематике у команды. teamId = id команды или "all" (все команды вместе).
+/// Считается только по опубликованным статьям и неисключённым фото с адресом в WordPress (src/lib/fashion/bank.ts).
+model FashionTopic {
+  id           String   @id @default(uuid()) @db.Char(36)
+  teamId       String   @db.VarChar(32)
+  /// outfits | hairstyles | haircuts | hair-color | nails
+  vertical     String   @db.VarChar(16)
+  /// Ядро ключа без приставки, года и хвоста «ideas» (splitKeyword из src/lib/copy/keys.ts)
+  core         String   @db.VarChar(191)
+  /// До трёх исходных ключей статей: ["Chic Short Bob 2027", …]
+  examples     Json
+  /// Тема из списка «не пишем» мешапа (SKIP_CORES)
+  skipped      Boolean  @default(false)
+  /// Опубликованных статей-доноров по теме (обычные и мешап)
+  articles     Int      @default(0)
+  /// Уникальных фото по sha256
+  photosAll    Int      @default(0)
+  /// Без фото, которые пришли только из резерва мешапа и ни разу не стояли в обычной статье
+  photosStrict Int      @default(0)
+  /// Строгие фото шириной от 700 px
+  photosBig    Int      @default(0)
+  /// Сколько статей по 20 фото выходит из строгих фото темы без повторов
+  capacity     Int      @default(0)
+  /// Сколько статей по теме уже написано генератором
+  written      Int      @default(0)
+  updatedAt    DateTime @updatedAt
+
+  @@unique([teamId, vertical, core])
+  @@index([teamId, vertical, capacity])
+  @@index([teamId, vertical, photosStrict])
+}
+
+/// Сводка по тематике у команды (teamId = id команды или "all"): уникальные фото считаются по тематике целиком,
+/// поэтому не равны сумме по темам (одно фото стоит в нескольких темах).
+model FashionSummary {
+  teamId         String   @db.VarChar(32)
+  vertical       String   @db.VarChar(16)
+  topics         Int      @default(0)
+  /// Тем, где строгих фото хватает хотя бы на одну статью
+  topicsReady    Int      @default(0)
+  articles       Int      @default(0)
+  mashups        Int      @default(0)
+  photosAll      Int      @default(0)
+  photosStrict   Int      @default(0)
+  photosBig      Int      @default(0)
+  /// Потолок: строгие фото тематики / 20
+  capacity       Int      @default(0)
+  /// Статей по 20 фото, если каждое фото берётся один раз на всю тематику, а статья собирается внутри одной темы
+  capacityTopics Int      @default(0)
+  updatedAt      DateTime @updatedAt
+
+  @@id([teamId, vertical])
+}
+
+/// Состояние пересчёта банка (одна запись id = "main")
+model FashionState {
+  id          String    @id @db.VarChar(16)
+  builtAt     DateTime?
+  buildMs     Int?
+  /// Кнопка «Пересчитать»: воркер пересчитывает банк вне расписания
+  requestedAt DateTime?
+  error       String?   @db.Text
+  /// Итог последнего пересчёта: { articles, placements, photos, skippedArticles: {причина: число}, queries }
+  stats       Json?
+  updatedAt   DateTime  @updatedAt
+}
