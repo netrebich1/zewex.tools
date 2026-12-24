@@ -44,8 +44,8 @@ function Row({ g, today }: { g: MonGroup; today: string }) {
           </details>
         ))}
       </td>
-      <td><Rate r={g.base} days={MON_BASE_DAYS} /></td>
-      <td><Rate r={g.aft} days={MON_AFTER_DAYS} /></td>
+      <td className="whitespace-nowrap"><Rate r={g.base} days={MON_BASE_DAYS} /></td>
+      <td className="whitespace-nowrap"><Rate r={g.aft} days={MON_AFTER_DAYS} /></td>
       <td className={`text-right font-semibold tabular-nums ${tone(g.pct)}`}>{pct(g.pct)}</td>
       <td className={`text-right font-semibold tabular-nums ${tone(g.net)}`}>{g.control ? "—" : pct(g.net)}</td>
       <td className="whitespace-nowrap">{g.control ? "—" : due ? <span className="font-semibold text-warn">пора: {ru(g.checkDay)}</span> : ru(g.checkDay)}</td>
