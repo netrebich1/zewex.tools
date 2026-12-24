@@ -104,7 +104,7 @@ export async function stepPlan(E: Pick<Engine, "cfg" | "t" | "ps" | "know" | "ca
   return { plan: planFix(E, r.json, r.cost), sec: r.sec };
 }
 
-// --- план и ключи одним вызовом (подготовка «db» и «db-cheap», 25.12.2026) ---
+// --- план и ключи одним вызовом (подготовка «db» и «db-cheap», 24.12.2026) ---
 // Модель сразу получает подсказки Google и пишет заголовки секций с хвостами. Правила про ключи перенесены дословно из
 // stepKeys (nKeysMake); изменён только пункт 5: заголовок пишется сразу, а не переписывается из готового.
 const PLAN_SEO_RULES = (key: string, en: string) => `
@@ -249,7 +249,7 @@ export function nLayout(E: Engine, seed: number, target: number, ban: Set<string
   };
   let last = -3; for (let i = 0; i < order.length && tipIdx.size < 6; i++) { if (i - last < 3) continue; if (tryTip(i)) last = i; }
   for (let i = 0; i < order.length && tipIdx.size < 6; i++) { if (tipIdx.has(i) || tipIdx.has(i - 1) || tipIdx.has(i + 1)) continue; tryTip(i); }
-  // Добор до шести (25.12.2026): в узкой теме подходящих образцов мало (мідний колір: ~16 записей банка на всю статью, по 4 на пораду —
+  // Добор до шести (24.12.2026): в узкой теме подходящих образцов мало (мідний колір: ~16 записей банка на всю статью, по 4 на пораду —
   // хватало на четыре порады). Берём лучшие по счёту из оставшихся: без порога cfg.min, а записи без строгих признаков
   // (общие для ниши: відростання, вимивання тону) тоже годятся. Запись с чужим строгим признаком (інша база, інша форма) не берём.
   const looseTip = (i: number) => {

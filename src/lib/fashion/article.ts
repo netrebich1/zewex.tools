@@ -45,14 +45,14 @@ export const PREP: Record<PrepMode, { cards: "vision" | "db"; merged: boolean; m
   db: { cards: "db", merged: true, model: STRONG }, "db-cheap": { cards: "db", merged: true, model: LP }, "db-lp2": { cards: "db", merged: false, model: LP },
 };
 /**
- * Режим подготовки новых статей. Замер 25.12.2026 (4 темы × 2 статьи на режим, три судьи, одна пачка с эталоном, 24 оценки на режим;
+ * Режим подготовки новых статей. Замер 24.12.2026 (4 темы × 2 статьи на режим, три судьи, одна пачка с эталоном, 24 оценки на режим;
  * язык / факты / живость / польза): v1 7,29 / 8,21 / 6,42 / 7,42; vis-cheap 7,08 / 7,71 / 6,17 / 7,12; vis-lp2 6,92 / 7,88 / 6,21 / 7,04;
  * db-cheap (карточки из базы) 6,21 / 5,62 / 4,92 / 6,08 — разбор фото в базе беднее карточки зрения, автор начинает додумывать.
  * По правилу владельца (язык, живость, польза не ниже v1 больше чем на 0,3; факты — на 0,5) проходит только vis-cheap, на границе.
  * Переменная окружения FASHION_PREP_MODE — рубильник без правки кода (например v1).
  */
 export const DEFAULT_PREP_MODE: PrepMode = isPrepMode(process.env.FASHION_PREP_MODE) ? process.env.FASHION_PREP_MODE : "vis-cheap";
-/** Оценка для окна запуска, $: текст статьи (автор, проверка, порады, вставки) и подготовка по режимам — средние замера 25.12.2026 (зрение — на 22 показанных фото). */
+/** Оценка для окна запуска, $: текст статьи (автор, проверка, порады, вставки) и подготовка по режимам — средние замера 24.12.2026 (зрение — на 22 показанных фото). */
 export const ESTIMATE_TEXT_USD = 0.035;
 export const ESTIMATE_PREP_BY_MODE: Record<PrepMode, number> = { v1: 0.0385, "vis-lp2": 0.015, "vis-cheap": 0.013, db: 0.0185, "db-cheap": 0.005, "db-lp2": 0.0055 };
 export const ESTIMATE_PREP_USD = ESTIMATE_PREP_BY_MODE[DEFAULT_PREP_MODE];

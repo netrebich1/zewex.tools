@@ -74,7 +74,7 @@ export default async function FashionTopicPage({ searchParams }: { searchParams:
               </Field>
             </div>
             {me.role === "ADMIN" && (
-              <Field label="Подготовка статьи" hint="Режим по умолчанию выбран по замеру судей 25.12.2026: самый дешёвый, у которого оценки текста не упали. С карточками из базы (без зрения) статья дешевле, но судьи ставят тексту на балл-два ниже.">
+              <Field label="Подготовка статьи" hint="Режим по умолчанию выбран по замеру судей 24.12.2026: самый дешёвый, у которого оценки текста не упали. С карточками из базы (без зрения) статья дешевле, но судьи ставят тексту на балл-два ниже.">
                 <select name="prepMode" defaultValue={DEFAULT_PREP_MODE} className="input">
                   {PREP_MODES.map((m) => <option key={m} value={m}>{PREP_LABEL[m]} — около {cents(ESTIMATE_TEXT_USD + ESTIMATE_PREP_BY_MODE[m])} цента за статью</option>)}
                 </select>
