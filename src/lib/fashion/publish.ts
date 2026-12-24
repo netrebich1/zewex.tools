@@ -1,0 +1,326 @@
+/**
+ * Fashion генератор: выгрузка готовой статьи на сайт (WordPress). Собрана из тех же частей, что публикация «Статей» Pinterest
+ * (src/lib/articles/wp/publish.ts): загрузка в медиатеку `uploadMedia` (pins/wp/client.ts), сжатие `toWpJpeg`, поиск записи по
+ * адресу до создания `lookupPostSlug` и метка статьи `articleMarker` (чужая запись не трогается, дубль не создаётся),
+ * `createPost` / `updatePost`, поиск уже загруженного файла `findMediaBySlug`, рубрики `fetchCategories`, те же ошибки
+ * `PartialUploadError` / `MediaDownError` и те же потолки (2 загрузки одновременно, 90 с на файл).
+ * Что уходит на сайт: 20 фото статьи (скачиваются с сайта-донора в память, на портале не хранятся) с alt и подписью «Джерело»,
+ * обложка-коллаж из трёх фото 16:9 (миниатюра записи), запись: заголовок = H1, содержимое — `articleWpBody` (инлайн-стили).
+ * По умолчанию запись создаётся ЧЕРНОВИКОМ; публикация — отдельное действие. Рубрика — только из существующих рубрик сайта.
+ * Очередь: FashionArticle.pubState queued → working → draft | published | error; одна выгрузка на сайт за раз (worker/fashion.ts).
+ * `uploadPreview` собирает всё, что ушло бы на сайт, без единого запроса к нему.
+ */
+import sharp from "sharp";
+import { Prisma, type FashionArticle } from "@prisma/client";
+import { prisma } from "@/lib/db";
+import { decryptSecret } from "@/lib/crypto";
+import { toWpJpeg } from "@/lib/articles/storage";
+import { cachedCategories, fetchCategories, type WpCategory } from "@/lib/articles/wp/categories";
+import { articleMarker, createPost, findMediaBySlug, lookupPostSlug, pickFreeSlug, updatePost, type WpPostInput, type WpPostResult } from "@/lib/articles/wp/posts";
+import { MEDIA_DOWN_STREAK, MediaDownError, PartialUploadError, UPLOAD_CONCURRENCY, UPLOAD_TIMEOUT_MS } from "@/lib/articles/wp/publish";
+import { WpError, mapLimited, normalizeBaseUrl, safeFilename, uploadMedia, type WpCreds } from "@/lib/pins/wp/client";
+import { slugify } from "@/lib/utils";
+import type { Art, Ph20, Plan20 } from "./engine/core";
+import { readData } from "./article";
+import { articleWpBody, coverKs } from "./html";
+import { isBlockedSite } from "./runs";
+import { refreshRun } from "./runState";
+
+export const PUB_LABEL: Record<string, string> = { queued: "ждёт выгрузки", working: "выгружается", draft: "черновик на сайте", published: "опубликована", error: "ошибка выгрузки" };
+export const PUB_TONE: Record<string, "neutral" | "ok" | "warn" | "danger" | "brand"> = { queued: "neutral", working: "brand", draft: "warn", published: "ok", error: "danger" };
+const LEASE_SECONDS = 20 * 60;
+const MAX_ATTEMPTS = 4;
+const RETRY_MIN = [2, 5, 15];
+const FETCH_TIMEOUT_MS = 30_000;
+const COVER = { width: 1200, height: 675, gap: 3 };
+
+type Media = { id: number; url: string };
+export type WpMedia = { cover?: Media; photos: Record<string, Media> };
+export const readWpMedia = (v: Prisma.JsonValue | null | undefined): WpMedia => {
+  const m = (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Partial<WpMedia>;
+  return { cover: m.cover, photos: m.photos && typeof m.photos === "object" ? m.photos : {} };
+};
+
+type Sec = { k: number; h2?: string; caption?: string; alt?: string };
+
+/* ---------- Сайт ---------- */
+
+export async function fashionSiteCreds(siteId: string): Promise<WpCreds & { name: string }> {
+  const a = await prisma.siteAccess.findUnique({ where: { id: siteId }, select: { name: true, baseUrl: true, username: true, appPasswordEnc: true } });
+  if (!a) throw new Error("Сайт не найден в разделе «Сайты».");
+  if (isBlockedSite(a.name, a.baseUrl)) throw new Error(`Сайт ${a.name} закрыт для генератора (слово владельца).`);
+  if (!a.username || !a.appPasswordEnc) throw new Error(`У сайта «${a.name}» не заполнены логин и Application Password (раздел «Сайты»).`);
+  return { name: a.name, baseUrl: a.baseUrl, username: a.username, appPassword: decryptSecret(a.appPasswordEnc) };
+}
+
+const catCache = new Map<string, { at: number; list: WpCategory[] }>();
+
+/** Рубрики сайта — только чтение: кэш сервиса «Статьи» (ArtSite.wpCategories), иначе запрос к сайту (кэш в памяти 10 минут). */
+export async function siteCategories(siteId: string, opts: { live?: boolean; cacheOnly?: boolean } = {}): Promise<{ list: WpCategory[]; source: "site" | "cache"; error?: string }> {
+  const hit = catCache.get(siteId);
+  if (!opts.live && hit && Date.now() - hit.at < 10 * 60_000) return { list: hit.list, source: "site" };
+  if (!opts.live) {
+    const art = await prisma.artSite.findFirst({ where: { accessId: siteId, wpCategories: { not: Prisma.DbNull } }, select: { wpCategories: true } });
+    const cached = cachedCategories(art?.wpCategories);
+    if (cached.length) return { list: cached, source: "cache" };
+  }
+  if (opts.cacheOnly) return { list: [], source: "cache" };
+  try {
+    const list = await fetchCategories(await fashionSiteCreds(siteId), { signal: AbortSignal.timeout(20_000) });
+    catCache.set(siteId, { at: Date.now(), list });
+    return { list, source: "site" };
+  } catch (e) {
+    return { list: [], source: "site", error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/* ---------- Что уходит на сайт ---------- */
+
+const clip = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n).replace(/\s+\S*$/, "")}…`);
+const mediaName = (slug: string, k: number | string, mark: string) => safeFilename(`${slug.slice(0, 60)}-${k}-${mark.slice(0, 8)}.jpg`, "jpg");
+
+export type UploadPlan = {
+  title: string; slug: string; excerpt: string; focus: string;
+  files: Array<{ k: number; filename: string; from: string; alt: string; caption: string }>;
+  cover: { filename: string; from: string[]; alt: string };
+  content: (urlOf?: (k: number) => string | undefined) => string;
+};
+
+/** План выгрузки статьи: заголовок, адрес, файлы и содержимое записи. К сайту не обращается. */
+export function uploadPlan(a: Pick<FashionArticle, "id" | "vertical" | "title" | "ukKey" | "data" | "wpSlug">): UploadPlan {
+  const data = readData(a.data);
+  const art = data.art as Art | undefined;
+  const photos = (data.photos ?? []) as Ph20[];
+  const plan = data.plan as Plan20 | undefined;
+  if (!art?.w1?.sections?.length || !plan) throw new Error("Статья не дописана: выгружать нечего.");
+  const title = String(art.w2?.h1 || plan.h1_plain || a.title).trim();
+  const slug = a.wpSlug || slugify(title);
+  const ph = new Map(photos.map((p) => [Number(p.k), p]));
+  const secs = art.w1.sections as Sec[];
+  const files = secs.map((s) => {
+    const p = ph.get(Number(s.k));
+    if (!p?.url) throw new Error(`У секции ${s.k} нет фото.`);
+    const credit = p.creditName || p.sourceDomain || "";
+    return { k: Number(s.k), filename: mediaName(slug, s.k, String(p.sha ?? p.id)), from: p.url, alt: clip(String(s.alt || s.caption || title), 200), caption: credit ? `Джерело: ${credit}` : "" };
+  });
+  const cover = { filename: mediaName(slug, "cover", a.id), from: coverKs(art).map((k) => ph.get(k)?.url ?? "").filter(Boolean), alt: clip(title, 200) };
+  return {
+    title, slug, excerpt: clip(String(art.w1.intro ?? "").replace(/\s+/g, " ").trim(), 155), focus: a.ukKey, files, cover,
+    content: (urlOf) => `${articleMarker(a.id)}\n${articleWpBody({ niche: a.vertical, art, photos, plan, urlOf })}`,
+  };
+}
+
+/** Предпросмотр выгрузки: всё, что было бы отправлено (фото — по адресам сайта-донора), без запросов к сайту-получателю. */
+export async function uploadPreview(a: FashionArticle): Promise<{ plan: UploadPlan; site: string; status: string; category: string; content: string }> {
+  const plan = uploadPlan(a);
+  const [site, run] = await Promise.all([
+    a.siteId ? prisma.siteAccess.findUnique({ where: { id: a.siteId }, select: { name: true } }) : null,
+    a.runId ? prisma.fashionRun.findUnique({ where: { id: a.runId }, select: { wpCategoryId: true, wpCategoryName: true } }) : null,
+  ]);
+  return {
+    plan, site: site?.name ?? "сайт не задан (статья без прогона)", status: "draft",
+    category: run?.wpCategoryId ? `${run.wpCategoryName ?? ""} (id ${run.wpCategoryId})` : "не выбрана — WordPress поставит рубрику по умолчанию",
+    content: plan.content(),
+  };
+}
+
+/* ---------- Выгрузка ---------- */
+
+async function download(url: string, signal: AbortSignal): Promise<Buffer> {
+  const res = await fetch(url, { redirect: "follow", headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.any([signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)]) });
+  if (!res.ok) throw new Error(`фото не открылось на сайте-доноре: HTTP ${res.status}`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (!buf.byteLength) throw new Error("фото на сайте-доноре пустое");
+  return buf;
+}
+
+/** Обложка-коллаж: три фото в ряд, 1200×675 (16:9), как обложка в предпросмотре статьи. */
+export async function buildCover(sources: Buffer[]): Promise<Buffer> {
+  const n = sources.length;
+  const w = Math.floor((COVER.width - COVER.gap * (n - 1)) / n);
+  const tiles = await Promise.all(sources.map((src) => sharp(src).rotate().resize({ width: w, height: COVER.height, fit: "cover", position: sharp.strategy.attention }).toBuffer()));
+  return sharp({ create: { width: w * n + COVER.gap * (n - 1), height: COVER.height, channels: 3, background: "#ffffff" } })
+    .composite(tiles.map((input, i) => ({ input, left: i * (w + COVER.gap), top: 0 })))
+    .jpeg({ quality: 85, mozjpeg: true })
+    .toBuffer();
+}
+
+const isAuth = (e: unknown) => e instanceof WpError && (e.status === 401 || e.status === 403);
+
+export type PublishResult = { postId: number; url: string; status: string; created: boolean; uploaded: number; reused: number };
+
+/**
+ * Выгружает одну статью: фото и обложка в медиатеку, затем запись. `target` = draft (по умолчанию) | publish.
+ * Идемпотентно: загруженные файлы запоминаются в wpMedia после каждого ответа сайта, при повторе ищутся по имени файла;
+ * своя запись находится по wpPostId или по метке статьи в тексте. Черновик, уже лежащий на сайте, при публикации только
+ * меняет статус — правки, сделанные в нём руками в WordPress, не затираются.
+ */
+export async function publishOne(a0: FashionArticle, signal: AbortSignal, log: (m: string) => void = () => {}): Promise<PublishResult> {
+  let a = a0;
+  if (a.status !== "done") throw Object.assign(new Error("Статья не дописана."), { fatal: true });
+  if (!a.siteId) throw Object.assign(new Error("У статьи нет сайта: она написана до прогонов."), { fatal: true });
+  const target = a.pubTarget === "publish" ? "publish" : "draft";
+  const creds = await fashionSiteCreds(a.siteId).catch((e) => { throw Object.assign(e as Error, { fatal: true }); });
+  const save = (data: Prisma.FashionArticleUpdateInput) => prisma.fashionArticle.update({ where: { id: a.id }, data }).then((r) => { a = r; });
+
+  // Черновик уже на сайте — публикация меняет только статус записи.
+  if (target === "publish" && a.wpPostId && a.wpStatus === "draft") {
+    const r = await updatePost(creds, a.wpPostId, { status: "publish" }, { signal });
+    await save({ wpUrl: r.url, wpStatus: r.status || "publish", publishedAt: new Date() });
+    return { postId: r.id, url: r.url, status: r.status || "publish", created: false, uploaded: 0, reused: 0 };
+  }
+
+  let plan = uploadPlan(a);
+  if (!a.wpSlug) await save({ wpSlug: plan.slug });
+  let targetId = a.wpPostId;
+  if (!targetId) {
+    const look = await lookupPostSlug(creds, plan.slug, a.id, { signal });
+    if (look.own) {
+      targetId = look.own.id;
+      log(`запись этой статьи уже есть (#${look.own.id}, ${look.own.status}) — обновляем`);
+      await save({ wpPostId: look.own.id, wpUrl: look.own.url || undefined, wpStatus: look.own.status || undefined });
+    } else if (look.foreign) {
+      const free = pickFreeSlug(plan.slug, look.taken);
+      log(`адрес /${plan.slug} занят другой записью #${look.foreign.id} — её не трогаем, берём /${free}`);
+      await save({ wpSlug: free });
+      plan = uploadPlan(a);
+    }
+  }
+
+  // Фото в медиатеку: по два одновременно, каждое сохраняется сразу после ответа сайта.
+  const media = readWpMedia(a.wpMedia);
+  const retrying = a.pubAttempts > 1 || !!a.wpPostId;
+  const todo = plan.files.filter((f) => !media.photos[String(f.k)]);
+  const coverSet = new Set(coverKs(readData(a.data).art as Art));
+  const bytes = new Map<number, Buffer>();
+  let uploaded = 0, reused = 0, failed = 0, serverErrors = 0, down = false;
+  let chain: Promise<unknown> = Promise.resolve();
+  const remember = (k: number | "cover", m: Media) => {
+    if (k === "cover") media.cover = m; else media.photos[String(k)] = m;
+    chain = chain.then(() => save({ wpMedia: media as unknown as Prisma.InputJsonValue }));
+    return chain;
+  };
+  await mapLimited(todo, UPLOAD_CONCURRENCY, async (f) => {
+    if (down || signal.aborted) return;
+    try {
+      if (retrying) {
+        const found = await findMediaBySlug(creds, f.filename.replace(/\.jpg$/, ""), { signal }).catch((e) => { if (isAuth(e)) throw e; return null; });
+        if (found) { await remember(f.k, found); reused++; serverErrors = 0; return; }
+      }
+      const src = await download(f.from, signal);
+      if (coverSet.has(f.k)) bytes.set(f.k, src);
+      const jpeg = await toWpJpeg(src);
+      const r = await uploadMedia(creds, { data: jpeg.bytes, filename: f.filename, mime: "image/jpeg" }, { altText: f.alt, title: f.alt, caption: f.caption }, { signal, timeoutMs: UPLOAD_TIMEOUT_MS, maxRetries: 1 });
+      await remember(f.k, { id: r.id, url: r.url });
+      uploaded++; serverErrors = 0;
+      if (r.warning) log(`фото ${f.k}: ${r.warning}`);
+    } catch (e) {
+      if (isAuth(e) || signal.aborted) throw e;
+      failed++;
+      if (e instanceof WpError && e.status >= 500) { serverErrors++; await new Promise((r) => setTimeout(r, 3_000)); }
+      if (serverErrors >= MEDIA_DOWN_STREAK && uploaded === 0 && reused === 0) down = true;
+      log(`фото ${f.k}: не загружено — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  });
+  await chain;
+  if (down) throw new MediaDownError();
+  // Не все фото на сайте — запись не создаём (в ней были бы адреса чужого сайта); загруженное сохранено, повтор догрузит остальное.
+  if (failed > 0) throw new PartialUploadError(failed, plan.files.length, Object.keys(media.photos).length);
+
+  if (!media.cover) {
+    const coverSlug = plan.cover.filename.replace(/\.jpg$/, "");
+    const found = retrying ? await findMediaBySlug(creds, coverSlug, { signal }).catch((e) => { if (isAuth(e)) throw e; return null; }) : null;
+    if (found) await remember("cover", found);
+    else {
+      const ks = [...coverSet];
+      const srcs: Buffer[] = [];
+      for (const k of ks) srcs.push(bytes.get(k) ?? (await download(plan.files.find((f) => f.k === k)!.from, signal)));
+      const cover = await buildCover(srcs);
+      const r = await uploadMedia(creds, { data: cover, filename: plan.cover.filename, mime: "image/jpeg" }, { altText: plan.cover.alt, title: plan.cover.alt }, { signal, timeoutMs: UPLOAD_TIMEOUT_MS, maxRetries: 1 });
+      await remember("cover", { id: r.id, url: r.url });
+    }
+    await chain;
+  }
+  log(`фото: загружено ${uploaded}, найдено на сайте ${reused}, уже было ${plan.files.length - todo.length}`);
+
+  const run = a.runId ? await prisma.fashionRun.findUnique({ where: { id: a.runId }, select: { wpCategoryId: true } }) : null;
+  const categoryId = a.wpCategoryId ?? run?.wpCategoryId ?? null;
+  const body: WpPostInput = {
+    title: plan.title,
+    content: plan.content((k) => media.photos[String(k)]?.url),
+    slug: plan.slug,
+    status: target,
+    excerpt: plan.excerpt || undefined,
+    ...(categoryId ? { categories: [categoryId] } : {}),
+    ...(media.cover ? { featured_media: media.cover.id } : {}),
+    meta: { _yoast_wpseo_focuskw: plan.focus, ...(plan.excerpt ? { _yoast_wpseo_metadesc: plan.excerpt } : {}) },
+  };
+  let created = false;
+  let result: WpPostResult | null = null;
+  if (targetId) {
+    try {
+      result = await updatePost(creds, targetId, body, { signal });
+    } catch (e) {
+      if (e instanceof WpError && e.status === 404) { log(`запись #${targetId} удалена на сайте — создаём заново`); targetId = null; } else throw e;
+    }
+  }
+  if (!result) { result = await createPost(creds, body, { signal }); created = true; }
+  const status = result.status || target;
+  await save({ wpPostId: result.id, wpUrl: result.url, wpStatus: status, wpSlug: result.slug || plan.slug, wpCategoryId: categoryId, uploadedAt: a.uploadedAt ?? new Date(), publishedAt: status === "publish" ? a.publishedAt ?? new Date() : a.publishedAt });
+  return { postId: result.id, url: result.url, status, created, uploaded, reused };
+}
+
+/** Адрес записи в админке сайта (черновик по обычной ссылке виден только вошедшим). */
+export const wpEditUrl = (baseUrl: string, postId: number) => `${normalizeBaseUrl(baseUrl)}/wp-admin/post.php?post=${postId}&action=edit`;
+
+/* ---------- Очередь выгрузки ---------- */
+
+/** Ставит статьи в очередь выгрузки. draft — готовые статьи без записи на сайте (и с ошибкой); publish — ещё и черновики. */
+export async function queuePublish(where: Prisma.FashionArticleWhereInput, target: "draft" | "publish"): Promise<number> {
+  const states: Prisma.FashionArticleWhereInput = target === "draft"
+    ? { OR: [{ pubState: null }, { pubState: "error" }] }
+    : { OR: [{ pubState: null }, { pubState: { in: ["error", "draft"] } }] };
+  const n = await prisma.fashionArticle.updateMany({ where: { AND: [where, states, { status: "done", siteId: { not: null } }] }, data: { pubState: "queued", pubTarget: target, pubError: null, pubAttempts: 0, pubRetryAt: null } });
+  return n.count;
+}
+
+export async function claimPublish(workerId: string): Promise<FashionArticle | null> {
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT a.id FROM FashionArticle a
+    WHERE a.pubState = 'queued' AND (a.pubRetryAt IS NULL OR a.pubRetryAt <= NOW(3))
+      AND NOT EXISTS (SELECT 1 FROM FashionArticle b WHERE b.siteId = a.siteId AND b.pubState = 'working')
+    ORDER BY a.updatedAt ASC LIMIT 5`;
+  for (const r of rows) {
+    const n = await prisma.$executeRaw`UPDATE FashionArticle SET pubState = 'working', pubWorkerId = ${workerId}, pubAttempts = pubAttempts + 1,
+      pubLeaseUntil = DATE_ADD(NOW(3), INTERVAL ${LEASE_SECONDS} SECOND) WHERE id = ${r.id} AND pubState = 'queued'`;
+    if (n === 1) return prisma.fashionArticle.findUniqueOrThrow({ where: { id: r.id } });
+  }
+  return null;
+}
+
+export async function requeueStalePublish(hostPrefix?: string): Promise<number> {
+  return prisma.$executeRaw`UPDATE FashionArticle SET pubState = 'queued', pubWorkerId = NULL, pubLeaseUntil = NULL
+    WHERE pubState = 'working' AND (pubLeaseUntil < NOW(3) ${hostPrefix ? Prisma.sql`OR pubWorkerId LIKE ${hostPrefix + "-%"}` : Prisma.empty})`;
+}
+
+/** Одна взятая выгрузка: успех → draft | published; сбой — повтор через 2, 5, 15 минут, затем «ошибка выгрузки». */
+export async function processPublish(a: FashionArticle, signal: AbortSignal, log: (m: string) => void = () => {}): Promise<void> {
+  try {
+    const r = await publishOne(a, signal, log);
+    await prisma.fashionArticle.update({ where: { id: a.id }, data: { pubState: r.status === "publish" ? "published" : "draft", pubError: null, pubWorkerId: null, pubLeaseUntil: null, pubRetryAt: null } });
+  } catch (e) {
+    const message = (e instanceof Error ? e.message : String(e)).slice(0, 1500);
+    if (signal.aborted) {
+      await prisma.fashionArticle.update({ where: { id: a.id }, data: { pubState: "queued", pubWorkerId: null, pubLeaseUntil: null, pubAttempts: { decrement: 1 } } });
+    } else {
+      const final = (e as { fatal?: boolean }).fatal || isAuth(e) || a.pubAttempts >= MAX_ATTEMPTS;
+      await prisma.fashionArticle.update({
+        where: { id: a.id },
+        data: final
+          ? { pubState: "error", pubError: message, pubWorkerId: null, pubLeaseUntil: null, pubRetryAt: null }
+          : { pubState: "queued", pubError: `${message} (попытка ${a.pubAttempts} из ${MAX_ATTEMPTS}, повторю)`, pubWorkerId: null, pubLeaseUntil: null, pubRetryAt: new Date(Date.now() + 60_000 * (RETRY_MIN[a.pubAttempts - 1] ?? 15)) },
+      });
+    }
+  }
+  await refreshRun(a.runId).catch(() => undefined);
+}

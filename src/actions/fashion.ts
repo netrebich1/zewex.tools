@@ -1,17 +1,17 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { requireUser, type CurrentUser } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { fashionState, ALL_TEAMS, PHOTOS_PER_ARTICLE } from "@/lib/fashion/bank";
-import { BASE_PATH, articlesPath, topicPath } from "@/lib/fashion/query";
+import { fashionState, ALL_TEAMS } from "@/lib/fashion/bank";
+import { BANK_PATH, BASE_PATH, articlePath, runPath, sitePath } from "@/lib/fashion/query";
 import { isVertical, type Vertical } from "@/lib/fashion/vertical";
 import { ensureTopicConfig, hasEngine } from "@/lib/fashion/topic";
-import { COST_CAP_USD, MAX_PER_LAUNCH, enqueueArticles, isPrepMode, retryArticle, type PrepMode } from "@/lib/fashion/article";
-import { resolveFashionSlot } from "@/lib/fashion/ai";
-import { keyRemaining } from "@/lib/balances";
-import { monthSpendForKey } from "@/lib/run";
+import { isPrepMode, retryArticle, type PrepMode } from "@/lib/fashion/article";
+import { MAX_RUN_TOPICS, canTeam, createRun, resumeRun, runFor, stopRun, teamSite, type RunTopic } from "@/lib/fashion/runs";
+import { queuePublish, siteCategories } from "@/lib/fashion/publish";
 
 export type FormState = { error?: string; ok?: string; link?: { href: string; label: string } };
+const fail = (e: unknown): FormState => ({ error: e instanceof Error ? e.message : String(e) });
 
 /** Кнопка «Пересчитать»: сам пересчёт делает воркер (fashionTick), проверка запроса — раз в минуту. */
 export async function requestFashionRebuild(_p: FormState, _f: FormData): Promise<FormState> {
@@ -20,83 +20,94 @@ export async function requestFashionRebuild(_p: FormState, _f: FormData): Promis
     await fashionState();
     await prisma.fashionState.update({ where: { id: "main" }, data: { requestedAt: new Date() } });
   } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e) };
+    return fail(e);
   }
-  revalidatePath(BASE_PATH);
+  revalidatePath(BANK_PATH);
   return { ok: "Пересчёт запрошен: банк обновится за 1–2 минуты, затем обновите страницу." };
 }
 
-const canTeam = (me: CurrentUser, teamId: string) => me.role === "ADMIN" || me.teamIds.includes(teamId);
+export type KeyRow = { core: string; ukKey: string; hasKnow: boolean; costUsd: number };
 
-/** Тема из формы: команда (не «все»), тематика с перенесённым конвейером и строка банка тем. */
-async function topicFromForm(me: CurrentUser, f: FormData) {
-  const teamId = String(f.get("team") ?? "");
-  const vertical = String(f.get("v") ?? "");
-  const core = String(f.get("core") ?? "").trim();
-  if (!teamId || teamId === ALL_TEAMS) throw new Error("Выберите банк конкретной команды: статья пишется на фото и на ключе API одной команды.");
-  if (!canTeam(me, teamId)) throw new Error("Нет доступа к этой команде.");
-  if (!isVertical(vertical)) throw new Error("Неизвестная тематика.");
-  if (!hasEngine(vertical)) throw new Error("Для одежды написание ещё в работе: её конвейер отличается и пока не перенесён.");
-  const topic = await prisma.fashionTopic.findFirst({ where: { teamId, vertical, core } });
-  if (!topic) throw new Error("Темы нет в банке команды: обновите страницу банка.");
-  const examples = (Array.isArray(topic.examples) ? topic.examples : []).filter((e): e is string => typeof e === "string");
-  return { teamId, vertical: vertical as Vertical, core, topic, examples };
-}
-
-/** Шаг «настройка темы»: подобрать украинский ключ (один вызов модели, около 10 секунд). */
-export async function prepareFashionTopic(_p: FormState, f: FormData): Promise<FormState> {
+/**
+ * Шаг «украинские ключи» нового прогона: для отмеченных тем возвращает ключ из настройки темы, а где настройки ещё нет —
+ * подбирает её (один короткий вызов модели на тему, меньше цента; расход ляжет на прогон как «настройка ключа»).
+ */
+export async function prepareRunKeys(p: { teamId: string; vertical: string; cores: string[] }): Promise<{ rows?: KeyRow[]; error?: string }> {
   const me = await requireUser();
   try {
-    const t = await topicFromForm(me, f);
-    await ensureTopicConfig({ userId: me.id, teamId: t.teamId }, { vertical: t.vertical, core: t.core, examples: t.examples });
-    revalidatePath(topicPath(t.teamId, t.vertical, t.core));
-    return { ok: "Украинский ключ подобран: проверьте его и запускайте." };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e) };
-  }
-}
-
-/** Проверка перед запуском: свой ключ команды для обоих слотов и запас денег на ключе под все статьи в очереди. */
-async function preflight(me: CurrentUser, teamId: string, count: number): Promise<void> {
-  const ctx = { userId: me.id, teamId };
-  const [text, vision] = await Promise.all([resolveFashionSlot(ctx, "text_main"), resolveFashionSlot(ctx, "vision")]);
-  const queued = await prisma.fashionArticle.count({ where: { teamId, status: { in: ["pending", "processing"] } } });
-  const need = (queued + count) * COST_CAP_USD;
-  for (const keyId of new Set([text.binding.apiKey.id, vision.binding.apiKey.id])) {
-    const key = await prisma.apiKey.findUnique({ where: { id: keyId }, select: { id: true, label: true, secretEnc: true, monthlyLimitUsd: true, provider: { select: { id: true, slug: true, baseUrl: true, balanceTokenEnc: true } } } });
-    if (!key) continue;
-    const remaining = await keyRemaining(key).catch(() => null);
-    if (remaining != null && remaining < need) throw new Error(`На ключе «${key.label}» мало денег: остаток $${remaining.toFixed(2)}, а под статьи в очереди с запасом нужно $${need.toFixed(2)} (потолок $${COST_CAP_USD.toFixed(2)} на статью). Пополните OpenRouter или запустите меньше статей.`);
-    if (key.monthlyLimitUsd != null) {
-      const spent = await monthSpendForKey(key.id);
-      if (spent + need > key.monthlyLimitUsd) throw new Error(`Месячный лимит ключа «${key.label}» $${key.monthlyLimitUsd}: уже потрачено $${spent.toFixed(2)}, под запуск с запасом нужно ещё $${need.toFixed(2)}.`);
+    if (!p.teamId || p.teamId === ALL_TEAMS || !canTeam(me, p.teamId)) throw new Error("Нет доступа к этой команде.");
+    if (!isVertical(p.vertical) || !hasEngine(p.vertical)) throw new Error("Для этой тематики написание ещё в работе.");
+    const cores = [...new Set(p.cores.map((c) => String(c).trim()).filter(Boolean))];
+    if (!cores.length) throw new Error("Отметьте хотя бы одну тему.");
+    if (cores.length > MAX_RUN_TOPICS) throw new Error(`В одном прогоне — не больше ${MAX_RUN_TOPICS} тем.`);
+    const bank = await prisma.fashionTopic.findMany({ where: { teamId: p.teamId, vertical: p.vertical, core: { in: cores } } });
+    const rows: KeyRow[] = [];
+    // По три темы одновременно: подбор ключа — один сетевой вызов на тему.
+    for (let i = 0; i < cores.length; i += 3) {
+      const part = await Promise.all(cores.slice(i, i + 3).map(async (core) => {
+        const topic = bank.find((b) => b.core === core);
+        if (!topic) throw new Error(`Темы «${core}» нет в банке команды: обновите страницу.`);
+        const examples = (Array.isArray(topic.examples) ? topic.examples : []).filter((e): e is string => typeof e === "string");
+        const cfg = await ensureTopicConfig({ userId: me.id, teamId: p.teamId }, { vertical: p.vertical as Vertical, core, examples });
+        return { core, ukKey: cfg.ukKey, hasKnow: ((cfg.know as { items?: unknown[] } | null)?.items?.length ?? 0) >= 10, costUsd: cfg.billedUsd == null ? 0 : Math.max(0, cfg.costUsd - cfg.billedUsd) };
+      }));
+      rows.push(...part);
     }
+    return { rows };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
   }
 }
 
-/** Кнопка «Написать статью»: сохранить ключ (если владелец его поправил), проверить деньги и поставить статьи в очередь. */
-export async function launchFashionArticles(_p: FormState, f: FormData): Promise<FormState> {
+/** Запуск прогона: сайт, тематика, темы с числом статей и ключами, потолок расхода. Сумму пользователь подтверждает в окне. */
+export async function launchFashionRun(_p: FormState, f: FormData): Promise<FormState> {
   const me = await requireUser();
   try {
-    const t = await topicFromForm(me, f);
-    const count = Math.floor(Number(f.get("count") ?? 1));
-    if (!(count >= 1 && count <= MAX_PER_LAUNCH)) throw new Error(`За один запуск — от 1 до ${MAX_PER_LAUNCH} статей.`);
-    const ukKey = String(f.get("ukKey") ?? "").replace(/\s+/g, " ").trim().toLowerCase();
-    if (ukKey.length < 2 || ukKey.length > 150) throw new Error("Впишите украинский ключ темы (от 2 до 150 знаков).");
-    const busy = await prisma.fashionArticle.count({ where: { teamId: t.teamId, vertical: t.vertical, core: t.core, status: { in: ["pending", "processing"] } } });
-    const done = await prisma.fashionArticle.count({ where: { teamId: t.teamId, vertical: t.vertical, core: t.core, status: "done" } });
-    const left = Math.floor(t.topic.photosBig / PHOTOS_PER_ARTICLE) - done - busy;
-    if (left < count) throw new Error(`По крупным фото темы можно написать ещё ${Math.max(0, left)} (крупных строгих фото ${t.topic.photosBig}, по ${PHOTOS_PER_ARTICLE} на статью; готово ${done}, в работе ${busy}).`);
-    await preflight(me, t.teamId, count);
-    const cfg = await ensureTopicConfig({ userId: me.id, teamId: t.teamId }, { vertical: t.vertical, core: t.core, examples: t.examples, ukKey });
-    // Режим подготовки выбирает только администратор (поле в форме); у остальных — режим по умолчанию.
+    const teamId = String(f.get("team") ?? "");
+    const vertical = String(f.get("v") ?? "");
+    if (!teamId || teamId === ALL_TEAMS) throw new Error("Выберите команду: прогон пишется на фото и на ключе API одной команды.");
+    if (!isVertical(vertical)) throw new Error("Неизвестная тематика.");
+    let topics: RunTopic[] = [];
+    try {
+      const raw = JSON.parse(String(f.get("topics") ?? "[]")) as unknown;
+      if (Array.isArray(raw)) topics = raw.map((t) => ({ core: String((t as RunTopic).core ?? ""), ukKey: String((t as RunTopic).ukKey ?? ""), count: Math.floor(Number((t as RunTopic).count) || 0) }));
+    } catch {
+      throw new Error("Список тем не прочитан: обновите страницу и отметьте темы заново.");
+    }
+    const cap = Number(String(f.get("cap") ?? "").replace(",", "."));
+    const confirmed = Number(f.get("estimate"));
     const prepMode = me.role === "ADMIN" && isPrepMode(f.get("prepMode")) ? (String(f.get("prepMode")) as PrepMode) : undefined;
-    await enqueueArticles({ teamId: t.teamId, vertical: t.vertical, core: t.core, ukKey: cfg.ukKey, count, userId: me.id, prepMode });
-    revalidatePath(topicPath(t.teamId, t.vertical, t.core));
-    revalidatePath(articlesPath(t.teamId));
-    return { ok: `В очереди статей: ${count}. Одна статья пишется 4–6 минут, статьи одной темы идут по очереди. Страница обновляется сама.`, link: { href: articlesPath(t.teamId), label: "Все статьи команды" } };
+    const run = await createRun(me, { teamId, siteId: String(f.get("site") ?? ""), vertical, lang: String(f.get("lang") ?? "uk"), topics, costCapUsd: Number.isFinite(cap) && cap > 0 ? cap : undefined, confirmedUsd: Number.isFinite(confirmed) && confirmed > 0 ? confirmed : undefined, prepMode });
+    revalidatePath(BASE_PATH);
+    revalidatePath(sitePath(run.teamId, run.siteId));
+    return { ok: `Прогон запущен: статей ${run.total}, оценка $${run.estimateUsd.toFixed(2)}, потолок $${run.costCapUsd.toFixed(2)}. Одна статья пишется 4–6 минут, до трёх одновременно.`, link: { href: runPath(run.id), label: "Открыть прогон" } };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e) };
+    return fail(e);
+  }
+}
+
+export async function stopFashionRun(_p: FormState, f: FormData): Promise<FormState> {
+  const me = await requireUser();
+  const run = await runFor(me, String(f.get("id") ?? ""));
+  if (!run) return { error: "Прогон не найден." };
+  if (!["running", "paused"].includes(run.status)) return { error: "Прогон уже не идёт." };
+  const n = await stopRun(run.id);
+  revalidatePath(runPath(run.id));
+  return { ok: `Прогон остановлен: из очереди снято статей ${n}. Статьи, которые пишутся прямо сейчас, остановятся после текущего шага (до минуты-двух). Готовые статьи остаются.` };
+}
+
+export async function resumeFashionRun(_p: FormState, f: FormData): Promise<FormState> {
+  const me = await requireUser();
+  const run = await runFor(me, String(f.get("id") ?? ""));
+  if (!run) return { error: "Прогон не найден." };
+  try {
+    const cap = Number(String(f.get("cap") ?? "").replace(",", "."));
+    if (Number.isFinite(cap) && cap > Math.max(run.estimateUsd * 3 + 1, run.costCapUsd)) throw new Error(`Потолок $${cap.toFixed(2)} больше трёх оценок прогона ($${run.estimateUsd.toFixed(2)}): проверьте сумму.`);
+    const n = await resumeRun(run.id, Number.isFinite(cap) && cap > 0 ? cap : undefined);
+    revalidatePath(runPath(run.id));
+    return { ok: `Прогон продолжен: в очередь возвращено статей ${n}.` };
+  } catch (e) {
+    return fail(e);
   }
 }
 
@@ -104,10 +115,55 @@ export async function launchFashionArticles(_p: FormState, f: FormData): Promise
 export async function retryFashionArticle(_p: FormState, f: FormData): Promise<FormState> {
   const me = await requireUser();
   const id = String(f.get("id") ?? "");
-  const a = await prisma.fashionArticle.findUnique({ where: { id }, select: { teamId: true, status: true } });
+  const a = await prisma.fashionArticle.findUnique({ where: { id }, select: { teamId: true, status: true, runId: true } });
   if (!a || !canTeam(me, a.teamId)) return { error: "Статья не найдена." };
   if (a.status !== "error") return { error: "Повторить можно только статью с ошибкой." };
   await retryArticle(id);
-  revalidatePath(`${BASE_PATH}/articles/${id}`);
+  revalidatePath(articlePath(id));
+  if (a.runId) revalidatePath(runPath(a.runId));
   return { ok: "Статья снова в очереди: продолжит с шага, на котором встала." };
+}
+
+/** Рубрики сайта для выбора в прогоне (только чтение). `live` — спросить сайт заново, а не кэш. */
+export async function loadRunCategories(_p: FormState, f: FormData): Promise<FormState> {
+  const me = await requireUser();
+  const run = await runFor(me, String(f.get("id") ?? ""));
+  if (!run) return { error: "Прогон не найден." };
+  const r = await siteCategories(run.siteId, { live: true });
+  revalidatePath(runPath(run.id));
+  return r.error ? { error: `Рубрики не прочитаны: ${r.error}` } : { ok: `Рубрик на сайте: ${r.list.length}. Список обновлён.` };
+}
+
+/**
+ * Кнопки прогона «Выгрузить черновики» и «Опубликовать» (и те же кнопки у одной статьи: поле article).
+ * Рубрика — только из существующих рубрик сайта; новые не создаются. Саму выгрузку делает воркер, по одной статье на сайт.
+ */
+export async function uploadFashionRun(_p: FormState, f: FormData): Promise<FormState> {
+  const me = await requireUser();
+  const run = await runFor(me, String(f.get("id") ?? ""));
+  if (!run) return { error: "Прогон не найден." };
+  try {
+    const target = String(f.get("target") ?? "draft") === "publish" ? "publish" : "draft";
+    const site = await teamSite(me, run.teamId, run.siteId);
+    if (!site) throw new Error("Сайт прогона не найден в разделе «Сайты».");
+    if (site.blocked) throw new Error(`Сайт ${site.name} закрыт для генератора (слово владельца).`);
+    if (!site.ready) throw new Error(`У сайта ${site.name} не заполнены логин и Application Password (раздел «Сайты»).`);
+    const cat = String(f.get("category") ?? "");
+    if (cat) {
+      const id = Number(cat);
+      const { list, error } = await siteCategories(run.siteId);
+      const hit = list.find((c) => c.id === id);
+      if (!hit) throw new Error(error ? `Рубрики сайта не прочитаны: ${error}` : "Такой рубрики на сайте нет: обновите список рубрик.");
+      await prisma.fashionRun.update({ where: { id: run.id }, data: { wpCategoryId: hit.id, wpCategoryName: hit.name.slice(0, 190) } });
+    } else if (f.has("category")) {
+      await prisma.fashionRun.update({ where: { id: run.id }, data: { wpCategoryId: null, wpCategoryName: null } });
+    }
+    const one = String(f.get("article") ?? "");
+    const n = await queuePublish({ runId: run.id, ...(one ? { id: one } : {}) }, target);
+    revalidatePath(runPath(run.id));
+    if (!n) return { error: target === "draft" ? "Нет готовых статей без записи на сайте: все уже выгружены или ещё пишутся." : "Нет готовых статей для публикации: все уже опубликованы или ещё пишутся." };
+    return { ok: target === "draft" ? `В очереди на выгрузку черновиками: ${n}. Одна статья — 21 файл и запись, 1–3 минуты; страница обновляется сама.` : `В очереди на публикацию: ${n}. Черновики на сайте станут опубликованными, остальные статьи сначала выгрузятся.` };
+  } catch (e) {
+    return fail(e);
+  }
 }

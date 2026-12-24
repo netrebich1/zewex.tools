@@ -13,7 +13,7 @@ const NETS: [string, string, string][] = [["ezoic", "Ezoic", "#0e6245"], ["adsen
 /** Группа расхода: новые статьи / мешап / блог / пины / прочее. */
 const group = (c: { tool: string; kind: string }) => (c.tool === "pins" ? "pins" : c.tool === "blog" ? "blog" : c.tool === "articles" ? (c.kind === "Мешап" ? "mash" : "art") : "other");
 const GROUPS: [string, string, string][] = [["art", "Новые статьи", "#7c3aed"], ["mash", "Мешап", "#db2777"], ["blog", "Блог", "#0891b2"], ["pins", "Пины", "#c8232c"], ["other", "Прочее", "#78716c"]];
-const TOOL_NAME: Record<string, string> = { news: "Новости (Discover)", domains: "Подбор доменов", deepl: "Перевод DeepL", competitors: "Анализ конкурентов", social: "Соцсети", stylist: "Стилист", "прочее": "Прочее" };
+const TOOL_NAME: Record<string, string> = { fashion: "Статьи под Google", news: "Новости (Discover)", domains: "Подбор доменов", deepl: "Перевод DeepL", competitors: "Анализ конкурентов", social: "Соцсети", stylist: "Стилист", "прочее": "Прочее" };
 const kindName = (k: string) => TOOL_NAME[k] ?? k;
 const sum = <T,>(a: T[], f: (x: T) => number) => a.reduce((s, x) => s + f(x), 0);
 const tone = (n: number) => (n > 0.005 ? "text-ok" : n < -0.005 ? "text-danger" : "text-muted");

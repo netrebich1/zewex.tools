@@ -5282,11 +5282,61 @@ model FashionTopicConfig {
   /// Сырые подсказки Google по ключу — одни на все статьи темы: { key, seeds, tails: [{q, n}] }
   keysRaw     Json?
   costUsd     Float    @default(0)
+  /// Сколько из costUsd уже отнесено на прогоны (FashionRun.topicCostUsd). null — запись создана до прогонов: считается отнесённой целиком.
+  billedUsd   Float?
   createdById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   @@unique([teamId, vertical, core])
+}
+
+/// Прогон генератора: пачка статей для одного сайта (как запуск в «Статьях» Pinterest). Сайт — общая сущность портала SiteAccess
+/// (раздел «Сайты», она же проект CRM). Статьи прогона — FashionArticle.runId; расход прогона = сумма статей + разовые расходы тем.
+model FashionRun {
+  id            String    @id @default(uuid()) @db.Char(36)
+  teamId        String    @db.VarChar(32)
+  /// SiteAccess.id
+  siteId        String    @db.Char(36)
+  /// Имя сайта на момент запуска (домен)
+  siteName      String    @default("") @db.VarChar(191)
+  vertical      String    @db.VarChar(16)
+  /// Язык статей; пока только uk
+  lang          String    @default("uk") @db.VarChar(8)
+  name          String    @default("") @db.VarChar(191)
+  /// running | paused (потолок расхода или ключ) | stopped (кнопкой) | done
+  status        String    @default("running") @db.VarChar(12)
+  pauseReason   String?   @db.Text
+  /// Темы прогона: [{ core, ukKey, count }]
+  topics        Json
+  prepMode      String    @default("") @db.VarChar(12)
+  /// Оценка цены при запуске и потолок расхода на прогон, $
+  estimateUsd   Float     @default(0)
+  costCapUsd    Float     @default(0)
+  /// Расход итогом: статьи + разовые расходы тем
+  costUsd       Float     @default(0)
+  /// Разовые расходы тем: знания темы (knowCostUsd) + настройка украинского ключа (setupCostUsd); подсказки Google бесплатны
+  topicCostUsd  Float     @default(0)
+  knowCostUsd   Float     @default(0)
+  setupCostUsd  Float     @default(0)
+  total         Int       @default(0)
+  done          Int       @default(0)
+  failed        Int       @default(0)
+  /// Выгружено на сайт (черновик или опубликовано) и из них опубликовано
+  uploaded      Int       @default(0)
+  published     Int       @default(0)
+  /// Рубрика сайта для выгрузки (только из существующих)
+  wpCategoryId   Int?
+  wpCategoryName String?  @db.VarChar(191)
+  createdById   String
+  createdAt     DateTime  @default(now())
+  finishedAt    DateTime?
+  updatedAt     DateTime  @updatedAt
+  articles      FashionArticle[]
+
+  @@index([teamId, createdAt])
+  @@index([siteId, createdAt])
+  @@index([status])
 }
 
 /// Статья генератора: одна строка = одна статья и одна задача очереди воркера (worker/fashion.ts).
@@ -5324,18 +5374,46 @@ model FashionArticle {
   finishedAt  DateTime?
   updatedAt   DateTime  @updatedAt
   photos      FashionPhotoUse[]
+  /// Прогон и сайт (SiteAccess.id). Пусто у статей, написанных до прогонов («без сайта»).
+  runId       String?   @db.Char(36)
+  siteId      String?   @db.Char(36)
+  run         FashionRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
+  /// Выгрузка на сайт: null (не выгружалась) | queued | working | draft | published | error
+  pubState    String?   @db.VarChar(12)
+  /// Что просили: draft | publish
+  pubTarget   String?   @db.VarChar(8)
+  pubError    String?   @db.Text
+  pubAttempts Int       @default(0)
+  pubRetryAt  DateTime?
+  pubWorkerId String?
+  pubLeaseUntil DateTime?
+  wpPostId    Int?
+  wpUrl       String?   @db.VarChar(500)
+  wpStatus    String?   @db.VarChar(12)
+  wpSlug      String?   @db.VarChar(200)
+  wpCategoryId Int?
+  /// Загруженные в медиатеку сайта файлы: { cover: {id,url}, photos: { "<k>": {id,url} } }
+  wpMedia     Json?
+  uploadedAt  DateTime?
+  publishedAt DateTime?
 
   @@index([teamId, vertical, core])
   @@index([status, createdAt])
   @@index([teamId, createdAt])
+  @@index([runId])
+  @@index([siteId])
+  @@index([pubState])
 }
 
-/// Фото, занятое статьёй генератора: одно фото (по отпечатку файла) — один раз на команду.
+/// Фото, занятое статьёй генератора: одно фото (по отпечатку файла) — один раз на команду, а значит и один раз на сайт,
+/// и без повторов между сайтами одной команды (решение 24.12.2026: банк считает «статей без повторов» по команде).
 model FashionPhotoUse {
   id         String         @id @default(uuid()) @db.Char(36)
   teamId     String         @db.VarChar(32)
   sha256     String         @db.VarChar(64)
   articleId  String         @db.Char(36)
+  /// Сайт статьи (SiteAccess.id); пусто у статей без сайта
+  siteId     String?        @db.Char(36)
   /// ArtPhoto.id исходного размещения
   artPhotoId String         @db.VarChar(40)
   position   Int            @default(0)

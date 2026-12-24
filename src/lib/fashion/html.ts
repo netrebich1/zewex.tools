@@ -78,6 +78,89 @@ export function articleBody(p: { niche: string; art: Art; photos: Ph20[]; plan: 
   return out.join("\n");
 }
 
+/* ---------- Содержимое записи WordPress ---------- */
+
+/** Цвета блоков для записи на сайте: [фон, полоса слева, цвет подписи] — те же, что в предпросмотре (ARTICLE_CSS). */
+const WP_TONE: Record<string, [string, string, string]> = {
+  tip: ["#faf4ea", "#b08a5b", "#8a6535"], nf: ["#fbeeee", "#c56a6a", "#a24545"], sub: ["#eef6ee", "#6aa372", "#3f7a48"], myth: ["#f2eefb", "#8a74c9", "#5f49a3"],
+  chk: ["#eef4fb", "#5f8fc7", "#3b6aa3"], celeb: ["#fdf0f5", "#cf6f98", "#a8436f"], run: ["#f1f1f1", "#4a4a4a", "#2b2b2b"], care: ["#ecf7f7", "#4fa3a3", "#2e7c7c"],
+  say: ["#eaf3ff", "#3f7fd1", "#2a5ea3"], up: ["#f3f6e9", "#8fa63f", "#5f7320"], exp: ["#fff1e6", "#d98a45", "#a35d1c"], price: ["#fff7dc", "#d1a52c", "#8f6c0a"],
+};
+
+/** Три фото обложки-коллажа: первая, средняя и последняя секции (как в предпросмотре). */
+export function coverKs(art: Art): number[] {
+  const secs = (art.w1?.sections ?? []) as Sec[];
+  if (!secs.length) return [];
+  return [secs[0], secs[Math.floor(secs.length / 2)], secs[secs.length - 1]].map((x) => Number(x.k));
+}
+
+/**
+ * Содержимое записи для WordPress. Отличия от предпросмотра: нет H1 (это заголовок записи) и обложки (она уходит миниатюрой записи),
+ * оформление блоков — инлайн-стилями (тема сайта их не знает; классы zx-* оставлены на будущее), без <style>, <aside>, <section> и
+ * псевдоэлементов: только теги и свойства, которые WordPress сохраняет и в классическом, и в блочном редакторе
+ * (p, h2, figure, img, figcaption, div, ul/ol/li, a, details/summary; style: margin, padding, border, background, color, font-*).
+ * Каждый блок — одной строкой, чтобы wpautop не вставлял лишние абзацы. `urlOf` — адрес фото на сайте (после загрузки в медиатеку).
+ */
+export function articleWpBody(p: { niche: string; art: Art; photos: Ph20[]; plan: Plan20; urlOf?: (k: number) => string | undefined }): string {
+  const ni = NI[p.niche] ?? NI.nails;
+  const ICON: Record<string, [string, string]> = {
+    say_to_master: ["Що сказати майстрові", "say"], upkeep: ["Як носитиметься", "up"], expert: ["Порада експерта", "exp"], tip: [ni[0], "tip"],
+    not_for: ["Кому не підійде", "nf"], substitute: ["Чим замінити", "sub"], myth_reality: ["Міф і правда", "myth"], checklist: [ni[1], "chk"],
+    celeb: ["Хто носив", "celeb"], runway: ["Звідки тренд", "run"], care: ["Догляд", "care"], price: ["Скільки коштує", "price"],
+  };
+  const block = (kind: string, body: string, src = "") => {
+    const [t, c] = ICON[kind] ?? [kind, "tip"];
+    const [bg, line, ink] = WP_TONE[c] ?? WP_TONE.tip;
+    return `<div class="zx-b zx-b-${c}" style="margin:20px 0;padding:16px 20px 16px 22px;border-left:5px solid ${line};border-radius:12px;background:${bg}"><p style="margin:0 0 9px;font-size:12px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:${ink}">${e(t)}</p>${body}${src}</div>`;
+  };
+  const para = (t: unknown) => `<p style="margin:0">${e(t)}</p>`;
+  const small = (html: string) => `<p style="margin:10px 0 0;font-size:13px;color:#6f6a63">${html}</p>`;
+  const ph = new Map(p.photos.map((x) => [Number(x.k), x]));
+  const w1 = p.art.w1 ?? {};
+  const w2 = p.art.w2 ?? {};
+  const secs = (w1.sections ?? []) as Sec[];
+  const out: string[] = [];
+  out.push(`<p class="zx-lead" style="font-size:1.1em;line-height:1.6">${e(w1.intro)}</p>`);
+  out.push(`<details class="zx-toc" style="border:1px solid #e7e1d8;border-radius:12px;padding:12px 18px;margin:22px 0"><summary style="font-weight:600;cursor:pointer">Зміст: ${secs.length} ${ni[2]}</summary><ol style="margin:12px 0 4px">${secs.map((s, i) => `<li><a href="#s${i + 1}">${e(s.h2)}</a></li>`).join("")}</ol></details>`);
+  secs.forEach((s, i) => {
+    const photo = ph.get(Number(s.k));
+    const cap = e(s.caption).replace(/[. ]+$/, "");
+    const name = e(photo?.creditName || photo?.sourceDomain || "");
+    const link = safeUrl(photo?.creditUrl);
+    const src = name ? ` Джерело: ${link ? `<a href="${link}" rel="nofollow noopener" target="_blank">${name}</a>` : name}` : "";
+    const url = safeUrl(p.urlOf?.(Number(s.k)) ?? photo?.url);
+    out.push(`<h2 id="s${i + 1}">${i + 1}. ${e(s.h2)}</h2>`);
+    out.push(`<figure class="zx-photo" style="margin:0 0 18px"><img src="${url}" alt="${e(s.alt || s.caption)}" loading="lazy" style="width:100%;height:auto;border-radius:14px" /><figcaption style="margin-top:8px;font-size:14px;color:#6f6a63">${cap}.${src}</figcaption></figure>`);
+    out.push(`<p>${e(s.p)}</p>`);
+    if (s.tip) out.push(block("tip", para(s.tip)));
+    const x = s.ins;
+    if (x) {
+      let from = "";
+      const f = x.fact;
+      if (f) {
+        if (x.type === "price") from = small(`Джерело цін: ${ni[3]} ${e(f.who)}, ${e(f.when)}`);
+        else from = small(`Джерело: ${safeUrl(f.source_url) ? `<a href="${safeUrl(f.source_url)}" rel="nofollow noopener" target="_blank">${e(f.source_name)}</a>` : e(f.source_name)}`);
+      }
+      const body = x.type === "checklist"
+        ? `${para(x.lead)}<ul style="list-style:none;margin:10px 0 0;padding:0">${(x.items ?? []).map((it) => `<li style="margin:8px 0">☐ ${e(it)}</li>`).join("")}</ul>`
+        : para(x.text);
+      out.push(block(x.type, body, from));
+    }
+  });
+  if (w2.tips_p || w2.tips_list?.length) {
+    out.push(`<h2>${e(p.plan.tips_h2 || "Що варто запам’ятати")}</h2>`);
+    if (w2.tips_p) out.push(`<p>${e(w2.tips_p)}</p>`);
+    if (w2.tips_list?.length) out.push(`<ul>${(w2.tips_list as string[]).map((t) => `<li>${e(t)}</li>`).join("")}</ul>`);
+  }
+  if (w2.outro) out.push(`<p class="zx-outro" style="margin-top:32px;padding-top:20px;border-top:1px solid #e7e1d8">${e(w2.outro)}</p>`);
+  return out.join("\n");
+}
+
+/** Страница «предпросмотр выгрузки»: содержимое записи как есть, на нейтральной странице без наших стилей (как в теме сайта). */
+export function wpPreviewPage(title: string, info: string, body: string): string {
+  return `<!DOCTYPE html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${e(title)}</title></head><body style="font:17px/1.7 system-ui,Arial,sans-serif;color:#222;max-width:760px;margin:0 auto;padding:20px"><div style="font-size:13px;color:#555;background:#f4f4f4;border-radius:10px;padding:12px 16px;margin-bottom:24px">${info}</div><h1>${e(title)}</h1>\n${body}\n</body></html>\n`;
+}
+
 export const ARTICLE_CSS = `
 :root{--ink:#1f1d1a;--mute:#6f6a63;--line:#e7e1d8;--bg:#fffdf9}
 *{box-sizing:border-box}body{font:18px/1.7 Georgia,"Times New Roman",serif;color:var(--ink);background:var(--bg);max-width:780px;margin:0 auto;padding:20px 22px 80px}

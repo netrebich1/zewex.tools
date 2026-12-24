@@ -45,7 +45,7 @@ async function monthCosts(m: string, tags: GridTags): Promise<FinCost[]> {
   const from = new Date(`${m}-01T00:00:00Z`), to = new Date(`${nextMonth(m)}-01T00:00:00Z`);
   const projects = await prisma.project.findMany({ select: { id: true, slug: true } });
   const slugOf = new Map(projects.map((p) => [p.id, p.slug]));
-  const linked = projects.filter((p) => ["articles", "blog", "pins"].includes(p.slug)).map((p) => p.id);
+  const linked = projects.filter((p) => ["articles", "blog", "pins", "fashion"].includes(p.slug)).map((p) => p.id);
   const rows = await prisma.$queryRaw<UseRow[]>`
     SELECT teamId, projectId, providerId, ${linked.length ? Prisma.sql`IF(projectId IN (${Prisma.join(linked)}), refId, NULL)` : Prisma.sql`NULL`} AS refId,
            SUM(costUsd) AS usd, COUNT(*) AS calls, SUM(costUsd IS NULL) AS noPrice
@@ -54,6 +54,12 @@ async function monthCosts(m: string, tags: GridTags): Promise<FinCost[]> {
   const ids = (slug: string) => [...new Set(rows.filter((r) => r.refId && slugOf.get(r.projectId ?? "") === slug).map((r) => r.refId!))];
   const chunked = async <T,>(all: string[], load: (part: string[]) => Promise<T[]>) => { const out: T[] = []; for (let i = 0; i < all.length; i += 5000) out.push(...(await load(all.slice(i, i + 5000)))); return out; };
 
+  // Fashion генератор (статьи под Google): refId = статья (сайт — у её прогона) или настройка темы (разовый расход темы, без сайта).
+  const fashArts = await chunked(ids("fashion"), (part) => prisma.fashionArticle.findMany({ where: { id: { in: part } }, select: { id: true, siteId: true } }));
+  const fashSiteIds = [...new Set(fashArts.map((a) => a.siteId).filter((x): x is string => !!x))];
+  const fashSites = fashSiteIds.length ? await prisma.siteAccess.findMany({ where: { id: { in: fashSiteIds } }, select: { id: true, name: true } }) : [];
+  const fashSiteName = new Map(fashSites.map((s) => [s.id, dom(s.name)]));
+  const fashOf = new Map(fashArts.map((a) => [a.id, a]));
   const [arts, posts, runs, provs, recipes, artSites, blogSites, pinSites] = await Promise.all([
     chunked(ids("articles"), (part) => prisma.article.findMany({ where: { id: { in: part } }, select: { id: true, siteId: true, recipeId: true } })),
     chunked(ids("blog"), (part) => prisma.blogPost.findMany({ where: { id: { in: part } }, select: { id: true, siteId: true } })),
@@ -96,6 +102,10 @@ async function monthCosts(m: string, tags: GridTags): Promise<FinCost[]> {
     } else if (tool === "pins") {
       const p = r.refId ? runOf.get(r.refId) : undefined;
       site = p?.siteId ? siteName.get(p.siteId) ?? "" : ""; kind = "Пины";
+    } else if (tool === "fashion") {
+      const a = r.refId ? fashOf.get(r.refId) : undefined;
+      site = a?.siteId ? fashSiteName.get(a.siteId) ?? "" : "";
+      kind = a ? "Статьи под Google" : "Статьи под Google: настройка тем";
     } else kind = tool;
     const prov = provName.get(r.providerId) ?? "?";
     const parts: [string, number][] = (tool === "pins" && r.refId && runParts.get(r.refId)) || [[cl, 1]];

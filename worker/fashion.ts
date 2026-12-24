@@ -1,50 +1,71 @@
 import { claimArticle, processArticle, requeueStaleArticles } from "@/lib/fashion/article";
+import { claimPublish, processPublish, requeueStalePublish } from "@/lib/fashion/publish";
 import { log } from "./log";
 
 /**
  * Очередь «Fashion генератора» (раздел Discovery): одна задача = одна статья (подбор фото, карточки зрения, план, ключи,
  * автор, порады и вставки — около 15 вызовов моделей, 4–6 минут). Работа сетевая — до FASHION_WORKER_CONCURRENCY статей
- * одновременно; статьи одной темы идут по очереди (см. claimArticle). При остановке воркера статья возвращается в очередь
- * после текущего шага и продолжается со следующего.
+ * одновременно (3: как у соседних сетевых очередей — «Соцсети» 4, пины 4; сервер 2 ядра, выше не поднимать без проверки нагрузки);
+ * статьи одной темы идут по очереди, статьи прогона на паузе не берутся (см. claimArticle). При остановке воркера статья
+ * возвращается в очередь после текущего шага и продолжается со следующего.
+ * Вторая очередь — выгрузка готовых статей на сайт (кнопки «Выгрузить черновики» / «Опубликовать»): одна статья за раз
+ * (FASHION_PUBLISH_CONCURRENCY), внутри — по две загрузки фото одновременно, как у «Статей» Pinterest.
  */
 const CONCURRENCY = Number(process.env.FASHION_WORKER_CONCURRENCY || 3);
+const PUBLISH_CONCURRENCY = Number(process.env.FASHION_PUBLISH_CONCURRENCY || 1);
 const IDLE_MS = 4_000;
 
 const inflight = new Set<Promise<void>>();
+const writing = new Set<Promise<void>>();
+const publishing = new Set<Promise<void>>();
 
 export function fashionInflight(): Set<Promise<void>> {
   return inflight;
 }
 
+function track(p: Promise<void>, group: Set<Promise<void>>): void {
+  inflight.add(p);
+  group.add(p);
+  void p.finally(() => { inflight.delete(p); group.delete(p); });
+}
+
 export async function fashionLoop(workerId: string, shouldStop: () => boolean): Promise<void> {
+  const abort = new AbortController();
   while (!shouldStop()) {
-    if (inflight.size >= CONCURRENCY) {
-      await Promise.race(inflight);
-      continue;
-    }
-    let item = null;
+    let took = false;
     try {
-      item = await claimArticle(workerId);
+      if (writing.size < CONCURRENCY) {
+        const item = await claimArticle(workerId);
+        if (item) {
+          took = true;
+          const id = item.id;
+          track(processArticle(item, shouldStop).catch((e) => log.error(`fashion: article ${id} crashed`, e)), writing);
+        }
+      }
+      if (publishing.size < PUBLISH_CONCURRENCY) {
+        const item = await claimPublish(workerId);
+        if (item) {
+          took = true;
+          const id = item.id;
+          track(processPublish(item, abort.signal, (m) => log.info(`fashion: publish ${id}: ${m}`)).catch((e) => log.error(`fashion: publish ${id} crashed`, e)), publishing);
+        }
+      }
     } catch (e) {
       log.warn("fashion: claim failed", e);
       await sleep(5_000);
       continue;
     }
-    if (!item) {
-      await sleep(IDLE_MS);
-      continue;
-    }
-    const id = item.id;
-    const p = processArticle(item, shouldStop)
-      .catch((e) => log.error(`fashion: article ${id} crashed`, e))
-      .finally(() => inflight.delete(p));
-    inflight.add(p);
+    if (!took) await sleep(IDLE_MS);
   }
+  // Воркер останавливается (деплой): начатая выгрузка прерывается и вернётся в очередь — загруженные фото уже записаны, повтор их не грузит заново.
+  abort.abort(new Error("worker stopping"));
 }
 
 export async function fashionRequeueStale(hostPrefix?: string): Promise<void> {
   const n = await requeueStaleArticles(hostPrefix);
   if (n) log.info(`fashion: requeued ${n} stale article(s)`);
+  const p = await requeueStalePublish(hostPrefix);
+  if (p) log.info(`fashion: requeued ${p} stale upload(s)`);
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

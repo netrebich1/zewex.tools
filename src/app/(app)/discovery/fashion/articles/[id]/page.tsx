@@ -7,11 +7,13 @@ import { Alert, Badge, Card, PageHeader } from "@/components/ui";
 import { AutoRefresh } from "@/components/blog/AutoRefresh";
 import { CopyButton } from "@/components/news/CopyButton";
 import { FashionNav } from "@/components/fashion/FashionNav";
-import { StatusBadge } from "@/components/fashion/ArticlesTable";
+import { PubBadge, StatusBadge } from "@/components/fashion/ArticlesTable";
 import { retryFashionArticle } from "@/actions/fashion";
 import { COST_CAP_USD, PREP_LABEL, STEPS, STEP_LABEL, prepModeOf, readData, readSteps, type StepKey } from "@/lib/fashion/article";
 import { articlePage } from "@/lib/fashion/html";
-import { topicPath } from "@/lib/fashion/query";
+import { COST_GROUPS, groupCosts, usd4 } from "@/lib/fashion/costs";
+import { wpEditUrl } from "@/lib/fashion/publish";
+import { articlesPath, runPath } from "@/lib/fashion/query";
 import type { SeoReport } from "@/lib/fashion/seo";
 import { VERTICAL_LABEL, isVertical } from "@/lib/fashion/vertical";
 import { fmtDate } from "@/lib/utils";
@@ -41,14 +43,17 @@ export default async function FashionArticlePage({ params }: { params: Promise<{
   const { id } = await params;
   const a = await prisma.fashionArticle.findUnique({ where: { id } });
   if (!a || (me.role !== "ADMIN" && !me.teamIds.includes(a.teamId))) notFound();
-  const team = await prisma.team.findUnique({ where: { id: a.teamId }, select: { name: true } });
+  const [team, run, site] = await Promise.all([
+    prisma.team.findUnique({ where: { id: a.teamId }, select: { name: true } }),
+    a.runId ? prisma.fashionRun.findUnique({ where: { id: a.runId }, select: { id: true, name: true, siteName: true } }) : null,
+    a.siteId ? prisma.siteAccess.findUnique({ where: { id: a.siteId }, select: { baseUrl: true } }) : null,
+  ]);
   const steps = readSteps(a.steps);
   const data = readData(a.data);
   const seo = a.seo as unknown as SeoReport | null;
   const busy = a.status === "pending" || a.status === "processing";
   const title = a.title || `«${a.ukKey}», статья ${a.seq}`;
-  const prep = steps.filter((s) => ["photos", "tags", "know", "plan", "keys"].includes(s.step)).reduce((x, s) => x + s.cost, 0);
-  const text = steps.filter((s) => ["draft", "check", "tips", "ins", "blocks"].includes(s.step)).reduce((x, s) => x + s.cost, 0);
+  const groups = groupCosts(steps);
   const sec = steps.reduce((x, s) => x + s.sec, 0);
 
   return (
@@ -57,12 +62,13 @@ export default async function FashionArticlePage({ params }: { params: Promise<{
       <AutoRefresh enabled={busy} everyMs={8_000} />
       <PageHeader
         title={title}
-        subtitle={<>{isVertical(a.vertical) ? VERTICAL_LABEL[a.vertical] : a.vertical} · тема «{a.core}» · ключ «{a.ukKey}» · статья № {a.seq} по теме · команда {team?.name ?? "—"} · создана {fmtDate(a.createdAt)}</>}
-        back={{ href: topicPath(a.teamId, a.vertical, a.core), label: "Тема" }}
+        subtitle={<>{isVertical(a.vertical) ? VERTICAL_LABEL[a.vertical] : a.vertical} · тема «{a.core}» · ключ «{a.ukKey}» · статья № {a.seq} по теме · команда {team?.name ?? "—"} · сайт {run?.siteName ?? "не задан (статья написана до прогонов)"} · создана {fmtDate(a.createdAt)}</>}
+        back={run ? { href: runPath(run.id), label: "Прогон" } : { href: articlesPath(a.teamId, "none"), label: "Статьи без сайта" }}
         actions={a.html ? (
           <>
             <CopyButton text={a.html} label="Скопировать HTML" className="btn-brand" />
             <a href={`/api/fashion/article/${a.id}`} target="_blank" rel="noopener" className="btn-ghost">Открыть на всю вкладку</a>
+            <a href={`/api/fashion/article/${a.id}?wp=1`} target="_blank" rel="noopener" className="btn-ghost">Предпросмотр выгрузки</a>
           </>
         ) : undefined}
       />
@@ -70,11 +76,16 @@ export default async function FashionArticlePage({ params }: { params: Promise<{
       <Card>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[14px]">
           <StatusBadge status={a.status} step={a.step} />
-          <span>Цена: <b className="tabular-nums">${a.costUsd.toFixed(4)}</b> <span className="text-muted">(подготовка ${prep.toFixed(4)} + текст ${text.toFixed(4)}; потолок ${COST_CAP_USD.toFixed(2)})</span></span>
+          <span>Цена: <b className="tabular-nums">{usd4(a.costUsd)}</b> <span className="text-muted">(потолок на статью ${COST_CAP_USD.toFixed(2)})</span></span>
+          <PubBadge row={a} editUrl={a.wpPostId && site ? wpEditUrl(site.baseUrl, a.wpPostId) : undefined} />
           <span className="text-muted">Подготовка: {PREP_LABEL[prepModeOf(data)]}</span>
           {sec > 0 && <span className="text-muted">Время шагов: {Math.floor(sec / 60)} мин {sec % 60} с</span>}
           {a.finishedAt && <span className="text-muted">Закончена {fmtDate(a.finishedAt)}</span>}
         </div>
+        <p className="help mt-3">
+          На что ушло: {COST_GROUPS.filter((g) => groups[g.key] > 0).map((g) => `${g.label} ${usd4(groups[g.key])}`).join(" · ") || "расходов пока нет"}.
+          {a.runId ? " Знания темы — разовый расход темы, он записан на прогон, а не на статью." : ""}
+        </p>
         {a.error && <div className="mt-3"><Alert tone={a.status === "error" || a.status === "stopped" ? "danger" : "warn"}>{a.error}</Alert></div>}
         {a.status === "error" && (
           <ActionForm action={retryFashionArticle} hidden={{ id: a.id }} className="mt-3">

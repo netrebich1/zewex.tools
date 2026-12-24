@@ -1,0 +1,115 @@
+import Link from "next/link";
+import { requireUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { Alert, Card, Empty, PageHeader, sp, type SearchParams } from "@/components/ui";
+import { FashionNav } from "@/components/fashion/FashionNav";
+import { RunWizard, type WizardTopic } from "@/components/fashion/RunWizard";
+import { ALL_TEAMS, PHOTOS_PER_ARTICLE } from "@/lib/fashion/bank";
+import { DEFAULT_PREP_MODE, ESTIMATE_KNOW_USD, ESTIMATE_PREP_BY_MODE, ESTIMATE_TEXT_USD } from "@/lib/fashion/article";
+import { sitePath, teamOptions, teamPath } from "@/lib/fashion/query";
+import { CAP_FACTOR, MAX_RUN_ARTICLES, MAX_RUN_TOPICS, RUN_LANGS, teamSites, topicLeft, topicUsage } from "@/lib/fashion/runs";
+import { hasEngine } from "@/lib/fashion/topic";
+import { VERTICALS, VERTICAL_LABEL, isVertical } from "@/lib/fashion/vertical";
+
+export const dynamic = "force-dynamic";
+const MAX_TOPICS_SHOWN = 2000;
+
+/** Новый прогон: сайт → тематика и язык → темы из банка → украинские ключи → оценка цены → запуск. */
+export default async function NewFashionRunPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const me = await requireUser();
+  const q = await searchParams;
+  const teams = (await teamOptions(me)).filter((t) => t.id !== ALL_TEAMS);
+  const teamId = teams.find((t) => t.id === sp(q, "team"))?.id ?? teams[0]?.id ?? "";
+  const sites = teamId ? (await teamSites(me, teamId)).filter((s) => !s.blocked) : [];
+  const site = sites.find((s) => s.id === sp(q, "site")) ?? null;
+  const v = sp(q, "v");
+  const ready = VERTICALS.filter((x) => hasEngine(x));
+  const vertical = isVertical(v) && hasEngine(v) ? v : ready[0];
+  const lang = RUN_LANGS.find((l) => l.code === sp(q, "lang") && l.ready)?.code ?? "uk";
+
+  let topics: WizardTopic[] = [];
+  if (site && vertical) {
+    const [bank, usage, cfgs] = await Promise.all([
+      prisma.fashionTopic.findMany({ where: { teamId, vertical, photosBig: { gte: PHOTOS_PER_ARTICLE } }, orderBy: [{ photosBig: "desc" }, { core: "asc" }], take: MAX_TOPICS_SHOWN, select: { core: true, photosBig: true, examples: true } }),
+      topicUsage(teamId, vertical, site.id),
+      prisma.fashionTopicConfig.findMany({ where: { teamId, vertical }, select: { core: true, ukKey: true, know: true } }),
+    ]);
+    const cfg = new Map(cfgs.map((c) => [c.core, c]));
+    topics = bank.map((b) => {
+      const use = usage.get(b.core);
+      const c = cfg.get(b.core);
+      return {
+        core: b.core,
+        examples: (Array.isArray(b.examples) ? b.examples : []).filter((e): e is string => typeof e === "string").slice(0, 2),
+        left: topicLeft(b.photosBig, use),
+        site: (use?.site ?? 0) + (use?.siteBusy ?? 0),
+        ukKey: c?.ukKey ?? "",
+        hasKnow: ((c?.know as { items?: unknown[] } | null)?.items?.length ?? 0) >= 10,
+      };
+    }).filter((t) => t.left > 0);
+  }
+
+  return (
+    <>
+      <FashionNav />
+      <PageHeader
+        title="Новый прогон"
+        subtitle="Прогон пишет пачку статей для одного сайта на фото и ключе API его команды. На сайт ничего не уходит, пока вы сами не нажмёте «Выгрузить черновики» в готовом прогоне."
+        back={site ? { href: sitePath(teamId, site.id), label: `Сайт ${site.name}` } : { href: teamPath(teamId), label: "Сайты команды" }}
+      />
+      {teams.length === 0 ? <Empty title="Нет команды с банком тем" /> : (
+        <>
+          <Card title="1. Сайт, тематика, язык">
+            <form method="get" className="flex flex-wrap items-end gap-3">
+              <label className="flex flex-col gap-1 text-[13px]">
+                <span className="text-muted">Команда</span>
+                <select name="team" defaultValue={teamId} className="input !w-auto">
+                  {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-[13px]">
+                <span className="text-muted">Сайт</span>
+                <select name="site" defaultValue={site?.id ?? ""} className="input sm:!w-[240px]">
+                  <option value="">— выберите сайт —</option>
+                  {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-[13px]">
+                <span className="text-muted">Тематика</span>
+                <select name="v" defaultValue={vertical} className="input !w-auto">
+                  {VERTICALS.map((x) => <option key={x} value={x} disabled={!hasEngine(x)}>{VERTICAL_LABEL[x]}{hasEngine(x) ? "" : " — в работе"}</option>)}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-[13px]">
+                <span className="text-muted">Язык статей</span>
+                <select name="lang" defaultValue={lang} className="input !w-auto">
+                  {RUN_LANGS.map((l) => <option key={l.code} value={l.code} disabled={!l.ready}>{l.label}</option>)}
+                </select>
+              </label>
+              <button type="submit" className="btn-primary">Показать темы</button>
+            </form>
+            <p className="help mt-3">
+              Статьи пока пишутся только на украинском: для чешского, испанского и польского конвейер ещё не готов, поэтому эти языки в списке неактивны. У сайта в портале нет поля «язык» — проверьте сами, что сайт украинский.
+              {" "}Сменили команду — нажмите «Показать темы», список сайтов обновится.
+            </p>
+          </Card>
+
+          <div className="mt-4">
+            {!site ? (
+              <Alert tone="neutral">Выберите сайт и нажмите «Показать темы». Список сайтов — на странице <Link href={teamPath(teamId)} className="underline">«Сайты и прогоны»</Link>.</Alert>
+            ) : topics.length === 0 ? (
+              <Empty title="Свободных тем нет" hint="В этой тематике у команды нет тем, на которые хватает свободных крупных фото. Выберите другую тематику или пересчитайте банк тем." />
+            ) : (
+              <RunWizard
+                key={`${teamId}|${site.id}|${vertical}`}
+                teamId={teamId} siteId={site.id} siteName={site.name} vertical={vertical} lang={lang} topics={topics}
+                perArticle={ESTIMATE_TEXT_USD + ESTIMATE_PREP_BY_MODE[DEFAULT_PREP_MODE]} knowUsd={ESTIMATE_KNOW_USD}
+                capFactor={CAP_FACTOR} maxArticles={MAX_RUN_ARTICLES} maxTopics={MAX_RUN_TOPICS} pick={sp(q, "pick")}
+              />
+            )}
+          </div>
+        </>
+      )}
+    </>
+  );
+}

@@ -6,9 +6,14 @@ import { ALL_TEAMS } from "./bank";
 import { VERTICALS, isVertical, type Vertical } from "./vertical";
 
 export const BASE_PATH = "/discovery/fashion";
-/** Страница темы: настройка украинского ключа, запуск написания и статьи темы. */
-export const topicPath = (teamId: string, vertical: string, core: string) => `${BASE_PATH}/topic?${new URLSearchParams({ team: teamId, v: vertical, core }).toString()}`;
-export const articlesPath = (teamId?: string) => `${BASE_PATH}/articles${teamId ? `?team=${encodeURIComponent(teamId)}` : ""}`;
+/** Банк тем: какие темы есть и сколько раз каждую можно написать. */
+export const BANK_PATH = `${BASE_PATH}/bank`;
+export const teamPath = (teamId?: string) => `${BASE_PATH}${teamId ? `?team=${encodeURIComponent(teamId)}` : ""}`;
+export const sitePath = (teamId: string, siteId: string) => `${BASE_PATH}/sites/${siteId}?team=${encodeURIComponent(teamId)}`;
+export const runPath = (id: string) => `${BASE_PATH}/runs/${id}`;
+export const newRunPath = (p: { team: string; site?: string; v?: string; pick?: string }) => `${BASE_PATH}/runs/new?${new URLSearchParams(Object.entries(p).filter(([, v]) => v) as [string, string][]).toString()}`;
+/** Все статьи команды; site = "none" — только статьи без сайта (написаны до прогонов). */
+export const articlesPath = (teamId?: string, site?: string) => `${BASE_PATH}/articles${teamId ? `?team=${encodeURIComponent(teamId)}${site ? `&site=${encodeURIComponent(site)}` : ""}` : ""}`;
 export const articlePath = (id: string) => `${BASE_PATH}/articles/${id}`;
 /** Больше строк в таблицу не отдаём: остальное находится поиском и порогом. */
 export const MAX_ROWS = 1000;

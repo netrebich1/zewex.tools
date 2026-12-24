@@ -13,14 +13,18 @@
  * Состав режима — таблица PREP (карточки, один или два вызова на план и ключи, модель).
  * Защита расхода: потолок на статью (COST_CAP_USD) — при превышении статья останавливается со статусом «stopped».
  * Статьи одной темы у команды идут строго по очереди (по номеру): так они не делят фото, образцы вставок и факты.
- * В WordPress ничего не публикуется: только хранение, предпросмотр и «Скопировать HTML».
+ * Статьи ставит в очередь прогон (runs.ts: createRun): у статьи есть runId и siteId. Перед каждым шагом проверяется прогон
+ * (runState.ts: runGate): остановлен кнопкой — статья снимается; пауза или потолок расхода прогона — статья ждёт в очереди.
+ * Отказ ключа (нет денег, ключ отклонён) ставит прогон на паузу, статья не теряет попытку. Знания темы — разовый расход темы:
+ * у статьи прогона он ложится на прогон, а не на статью. Выгрузка на сайт — отдельно, кнопкой (publish.ts).
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Prisma, type FashionArticle } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { NCFG } from "./engine/cfg";
 import { L6, LP, STRONG, TERRA26, blockCheck26, codeCheck, nDraft, nIns, nLayout, nLayoutStr, nTips, stepKeys, stepKnow, stepPlan, stepPlanKeys, stepTag, type Art, type CallJson, type Engine, type Keys, type KeysRaw, type KnowItem, type NIns, type Ph20, type Plan20 } from "./engine/core";
-import { callJson, spentOf, type AiCtx } from "./ai";
+import { FashionAiError, callJson, spentOf, type AiCtx } from "./ai";
+import { addRunKnowCost, pauseRun, refreshRun, runGate } from "./runState";
 import { bankOf, bankProblem, factsOf, gloss, liveOf } from "./bankFiles";
 import { pickPhotos } from "./photos";
 import { collectSuggestions } from "./suggest";
@@ -58,7 +62,6 @@ export const ESTIMATE_PREP_BY_MODE: Record<PrepMode, number> = { v1: 0.0385, "vi
 export const ESTIMATE_PREP_USD = ESTIMATE_PREP_BY_MODE[DEFAULT_PREP_MODE];
 /** Знания по теме (Terra) — один раз на тему, $. */
 export const ESTIMATE_KNOW_USD = 0.006;
-export const MAX_PER_LAUNCH = 3;
 const LEASE_SECONDS = 15 * 60;
 const MAX_ATTEMPTS = 3;
 
@@ -100,7 +103,9 @@ export async function claimArticle(workerId: string): Promise<FashionArticle | n
   const rows = await prisma.$queryRaw<Array<{ id: string }>>`
     SELECT a.id FROM FashionArticle a
     WHERE a.status = 'pending' AND (a.retryAt IS NULL OR a.retryAt <= NOW(3))
-      AND NOT EXISTS (SELECT 1 FROM FashionArticle b WHERE b.teamId = a.teamId AND b.vertical = a.vertical AND b.core = a.core AND b.seq < a.seq AND b.status IN ('pending', 'processing'))
+      AND (a.runId IS NULL OR EXISTS (SELECT 1 FROM FashionRun r WHERE r.id = a.runId AND r.status = 'running'))
+      AND NOT EXISTS (SELECT 1 FROM FashionArticle b WHERE b.teamId = a.teamId AND b.vertical = a.vertical AND b.core = a.core AND b.seq < a.seq AND b.status IN ('pending', 'processing')
+        AND (b.status = 'processing' OR b.runId IS NULL OR EXISTS (SELECT 1 FROM FashionRun rb WHERE rb.id = b.runId AND rb.status = 'running')))
     ORDER BY a.createdAt ASC, a.seq ASC LIMIT 8`;
   for (const r of rows) {
     const n = await prisma.$executeRaw`UPDATE FashionArticle SET status = 'processing', workerId = ${workerId}, attempts = attempts + 1, startedAt = COALESCE(startedAt, NOW(3)),
@@ -116,18 +121,6 @@ export async function requeueStaleArticles(hostPrefix?: string): Promise<number>
     WHERE status = 'processing' AND (leaseUntil < NOW(3) ${hostPrefix ? Prisma.sql`OR workerId LIKE ${hostPrefix + "-%"}` : Prisma.empty})`;
 }
 
-/** Ставит статьи темы в очередь. Настройка темы (FashionTopicConfig) к этому моменту уже есть. */
-export async function enqueueArticles(p: { teamId: string; vertical: Vertical; core: string; ukKey: string; count: number; userId: string; prepMode?: PrepMode }): Promise<string[]> {
-  const count = Math.max(1, Math.min(MAX_PER_LAUNCH, Math.floor(p.count)));
-  const last = await prisma.fashionArticle.aggregate({ where: { teamId: p.teamId, vertical: p.vertical, core: p.core }, _max: { seq: true } });
-  const ids: string[] = [];
-  for (let i = 1; i <= count; i++) {
-    const row = await prisma.fashionArticle.create({ data: { teamId: p.teamId, vertical: p.vertical, core: p.core, ukKey: p.ukKey, seq: (last._max.seq ?? 0) + i, createdById: p.userId, data: json({ prepMode: p.prepMode ?? DEFAULT_PREP_MODE }) } });
-    ids.push(row.id);
-  }
-  return ids;
-}
-
 /* ---------- Шаги ---------- */
 
 // Знания темы и подсказки Google — одни на тему: считаем по одному разу, даже если две статьи темы дошли до шага вместе.
@@ -139,7 +132,8 @@ function exclusive<T>(key: string, fn: () => Promise<T>): Promise<T> {
 }
 
 type Ctx = { a: FashionArticle; data: ArticleData; topic: TopicConfig; call: CallJson; cfgRowId: string };
-type StepOut = { data?: Partial<ArticleData>; note: string; model: string; extra?: Prisma.FashionArticleUpdateInput };
+/** topicCost — часть расхода шага, которая относится к теме, а не к статье (знания темы): у статьи прогона уходит в разовые расходы прогона. */
+type StepOut = { data?: Partial<ArticleData>; note: string; model: string; extra?: Prisma.FashionArticleUpdateInput; topicCost?: number };
 
 function engine(c: Ctx, know: KnowItem[]): Engine {
   const niche = c.a.vertical;
@@ -201,7 +195,7 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
         commit: async (photos) => {
           saved = photos;
           await prisma.$transaction([
-            prisma.fashionPhotoUse.createMany({ data: photos.map((p) => ({ teamId: a.teamId, sha256: String(p.sha), articleId: a.id, artPhotoId: p.id, position: p.k })) }),
+            prisma.fashionPhotoUse.createMany({ data: photos.map((p) => ({ teamId: a.teamId, siteId: a.siteId, sha256: String(p.sha), articleId: a.id, artPhotoId: p.id, position: p.k })) }),
             prisma.fashionArticle.update({ where: { id: a.id }, data: { data: json({ ...data, topic: c.topic, photos }) } }),
           ]);
         },
@@ -220,8 +214,9 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
         if (have.length >= 10) return { note: `из запаса темы: ${have.length} наблюдений`, model: STRONG };
         const r = await stepKnow({ cfg, t: c.topic, call: c.call });
         if (r.items.length < 10) throw new Error(`знания: модель вернула ${r.items.length} наблюдений`);
-        await prisma.fashionTopicConfig.update({ where: { id: c.cfgRowId }, data: { know: json({ cost: r.cost, items: r.items }), costUsd: { increment: r.cost } } });
-        return { note: `${r.items.length} наблюдений (сохранены для следующих статей темы)`, model: STRONG };
+        // У статьи прогона расход знаний сразу отнесён на прогон (billedUsd растёт вместе с costUsd); у настройки, созданной до прогонов, billedUsd пуст и остаётся пустым.
+        await prisma.$executeRaw`UPDATE FashionTopicConfig SET know = ${JSON.stringify({ cost: r.cost, items: r.items })}, costUsd = costUsd + ${r.cost}, billedUsd = IF(${a.runId ? 1 : 0} = 1 AND billedUsd IS NOT NULL, billedUsd + ${r.cost}, billedUsd), updatedAt = NOW(3) WHERE id = ${c.cfgRowId}`;
+        return { note: `${r.items.length} наблюдений (сохранены для следующих статей темы)${a.runId ? `; $${r.cost.toFixed(4)} — разовый расход темы, записан на прогон` : ""}`, model: STRONG, topicCost: r.cost };
       });
     }
     case "plan": {
@@ -286,6 +281,7 @@ async function finalize(a: FashionArticle, data: ArticleData): Promise<void> {
     data: { status: "done", step: "render", html, seo: json(seo), title: String(art.w2?.h1 ?? a.title).slice(0, 300), finishedAt: new Date(), error: null, workerId: null, leaseUntil: null },
   });
   await syncWritten(a.vertical, a.core, a.teamId).catch(() => undefined);
+  await refreshRun(a.runId).catch(() => undefined);
 }
 
 /** Счётчик «уже написано» в банке тем: готовые статьи темы у команды и у всех команд вместе. */
@@ -308,6 +304,20 @@ export async function processArticle(first: FashionArticle, shouldStop: () => bo
       await finalize(a, data);
       return;
     }
+    if (a.runId) {
+      // Прогон остановлен кнопкой — статья снимается; пауза или потолок расхода — статья ждёт в очереди (её не возьмут, пока прогон не продолжат).
+      const gate = await runGate(a.runId);
+      if (!gate.go) {
+        await prisma.fashionArticle.update({
+          where: { id: a.id },
+          data: gate.kind === "stop"
+            ? { status: "stopped", error: gate.reason, workerId: null, leaseUntil: null, retryAt: null, finishedAt: new Date() }
+            : { status: "pending", workerId: null, leaseUntil: null, attempts: 0, retryAt: null },
+        });
+        await refreshRun(a.runId).catch(() => undefined);
+        return;
+      }
+    }
     const meter = { cost: 0 };
     const started = Date.now();
     const fail = async (status: "error" | "stopped" | "pending", message: string) => {
@@ -320,6 +330,7 @@ export async function processArticle(first: FashionArticle, shouldStop: () => bo
           ...(meter.cost > 0 ? { steps: json([...readSteps(a.steps), { step, label: STEP_LABEL[step], note: `не удалось: ${message.slice(0, 200)}`, model: "", cost: meter.cost, sec: Math.round((Date.now() - started) / 1000) }]) } : {}),
         },
       });
+      await refreshRun(a.runId).catch(() => undefined);
     };
     try {
       const problem = bankProblem(a.vertical, NCFG[a.vertical]?.ins_pract ?? []);
@@ -342,6 +353,10 @@ export async function processArticle(first: FashionArticle, shouldStop: () => bo
       };
       const out = await runStep(step, { a, data, topic, call, cfgRowId: cfgRow.id });
       const next = STEPS[STEPS.indexOf(step) + 1];
+      // Разовый расход темы (знания) у статьи прогона уходит на прогон: в шагах статьи остаётся только её собственный расход.
+      const topicCost = a.runId ? Math.min(meter.cost, out.topicCost ?? 0) : 0;
+      if (a.runId && topicCost > 0) await addRunKnowCost(a.runId, topicCost);
+      meter.cost -= topicCost;
       const log: StepLog = { step, label: STEP_LABEL[step], note: out.note, model: out.model, cost: meter.cost, sec: Math.round((Date.now() - started) / 1000) };
       a = await prisma.fashionArticle.update({
         where: { id: a.id },
@@ -354,8 +369,16 @@ export async function processArticle(first: FashionArticle, shouldStop: () => bo
           leaseUntil: new Date(Date.now() + LEASE_SECONDS * 1000),
         },
       });
+      await refreshRun(a.runId).catch(() => undefined);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
+      if (a.runId && e instanceof FashionAiError && e.fatal) {
+        // Ключ отказал (нет денег, отклонён, нет правила): прогон встаёт на паузу, статья остаётся в очереди и попытку не теряет.
+        await pauseRun(a.runId, `Ключ команды отказал: ${message.slice(0, 400)} Пополните или почините ключ и нажмите «Продолжить».`);
+        await prisma.fashionArticle.update({ where: { id: a.id }, data: { status: "pending", error: `${STEP_LABEL[step]}: ${message}`.slice(0, 2000), costUsd: { increment: meter.cost }, workerId: null, leaseUntil: null, attempts: 0, retryAt: null } });
+        await refreshRun(a.runId).catch(() => undefined);
+        return;
+      }
       if (e instanceof CostCapError) await fail("stopped", message);
       else if ((e as { fatal?: boolean }).fatal || a.attempts >= MAX_ATTEMPTS) await fail("error", `${STEP_LABEL[step]}: ${message}`);
       else await fail("pending", `${STEP_LABEL[step]}: ${message} (попытка ${a.attempts} из ${MAX_ATTEMPTS}, повторю)`);
@@ -372,5 +395,13 @@ export async function processArticle(first: FashionArticle, shouldStop: () => bo
 /** Повтор статьи с ошибкой или остановленной: с того шага, где она встала. Потолок расхода остаётся прежним. */
 export async function retryArticle(id: string): Promise<boolean> {
   const n = await prisma.fashionArticle.updateMany({ where: { id, status: { in: ["error", "stopped"] } }, data: { status: "pending", attempts: 0, retryAt: null, error: null, finishedAt: null } });
+  if (n.count === 1) {
+    // Завершённый прогон снова идёт, пока статья дописывается; остановленный кнопкой прогон остаётся остановленным (его продолжают кнопкой «Продолжить»).
+    const a = await prisma.fashionArticle.findUnique({ where: { id }, select: { runId: true } });
+    if (a?.runId) {
+      await prisma.fashionRun.updateMany({ where: { id: a.runId, status: "done" }, data: { status: "running", finishedAt: null } });
+      await refreshRun(a.runId).catch(() => undefined);
+    }
+  }
   return n.count === 1;
 }

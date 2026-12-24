@@ -121,7 +121,7 @@ export async function ensureTopicConfig(ctx: AiCtx, p: { vertical: Vertical; cor
     cost = built.cost;
     const data = { ukKey: built.config.key, config: built.config as unknown as Prisma.InputJsonValue };
     if (row) return await prisma.fashionTopicConfig.update({ where: { id: row.id }, data: { ...data, keysRaw: Prisma.JsonNull, costUsd: { increment: cost } } });
-    return await prisma.fashionTopicConfig.upsert({ where, update: {}, create: { teamId: ctx.teamId, vertical: p.vertical, core: p.core, ...data, costUsd: cost, createdById: ctx.userId } });
+    return await prisma.fashionTopicConfig.upsert({ where, update: {}, create: { teamId: ctx.teamId, vertical: p.vertical, core: p.core, ...data, costUsd: cost, billedUsd: 0, createdById: ctx.userId } });
   } catch (e) {
     const spent = spentOf(e);
     if (row && spent) await prisma.fashionTopicConfig.update({ where: { id: row.id }, data: { costUsd: { increment: spent } } }).catch(() => {});

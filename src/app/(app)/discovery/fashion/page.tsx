@@ -1,177 +1,124 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { ActionForm } from "@/components/ActionForm";
-import { SubmitButton } from "@/components/ui/SubmitButton";
-import { Alert, Badge, Card, Empty, PageHeader, sp, type SearchParams } from "@/components/ui";
+import { prisma } from "@/lib/db";
+import { Badge, Card, Empty, PageHeader, sp, type SearchParams } from "@/components/ui";
 import { ShowMoreRows } from "@/components/ui/ShowMore";
+import { AutoRefresh } from "@/components/blog/AutoRefresh";
 import { FashionNav } from "@/components/fashion/FashionNav";
-import { requestFashionRebuild } from "@/actions/fashion";
-import { ALL_TEAMS, BIG_WIDTH, PHOTOS_PER_ARTICLE } from "@/lib/fashion/bank";
-import { BASE_PATH, MAX_ROWS, MIN_OPTIONS, SORTS, articlesPath, loadBank, parseFilter, teamOptions, topicPath } from "@/lib/fashion/query";
-import { hasEngine } from "@/lib/fashion/topic";
-import { VERTICAL_LABEL } from "@/lib/fashion/vertical";
-import { fmtDate } from "@/lib/utils";
+import { RunsTable } from "@/components/fashion/RunsTable";
+import { ALL_TEAMS } from "@/lib/fashion/bank";
+import { usd2, usd4 } from "@/lib/fashion/costs";
+import { BANK_PATH, articlesPath, newRunPath, sitePath, teamOptions, teamPath } from "@/lib/fashion/query";
+import { siteStats, teamSites, teamSpend } from "@/lib/fashion/runs";
 
 export const dynamic = "force-dynamic";
 
-const num = (v: number | null | undefined) => (v == null ? "—" : v.toLocaleString("ru-RU"));
-
+/** Главная генератора: вкладки команд → сайты команды (прогоны, статьи, расход) → последние прогоны. */
 export default async function FashionHome({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const me = await requireUser();
   const q = await searchParams;
-  const teams = await teamOptions(me);
-  const filter = parseFilter((k) => sp(q, k), teams);
-  const { state, summary, rows, total, sumCapacity, sumWritten } = await loadBank(filter);
-  const link = (patch: Record<string, string>) => {
-    const p = new URLSearchParams({ team: filter.teamId, v: filter.vertical, sort: filter.sort, min: String(filter.min), ...(filter.q ? { q: filter.q } : {}), ...patch });
-    return `${BASE_PATH}?${p.toString()}`;
-  };
-  const pending = !!state?.requestedAt && (!state.builtAt || state.requestedAt > state.builtAt);
-  const engine = hasEngine(filter.vertical);
-  const oneTeam = filter.teamId !== ALL_TEAMS;
-  const all = summary.reduce((a, s) => ({ topics: a.topics + (s.row?.topics ?? 0), cap: a.cap + (s.row?.capacityTopics ?? 0) }), { topics: 0, cap: 0 });
+  const teams = (await teamOptions(me)).filter((t) => t.id !== ALL_TEAMS);
+  const teamId = teams.find((t) => t.id === sp(q, "team"))?.id ?? teams[0]?.id ?? "";
+  const find = (sp(q, "q") ?? "").trim().toLowerCase().slice(0, 60);
+  const [sites, stats, spend, runs] = teamId
+    ? await Promise.all([teamSites(me, teamId), siteStats(teamId), teamSpend(teamId), prisma.fashionRun.findMany({ where: { teamId }, orderBy: { createdAt: "desc" }, take: 15 })])
+    : [[], new Map(), { total: 0, articles: 0, topics: 0, noSite: 0, noSiteCount: 0 }, []];
+  const visible = new Set(sites.map((s) => s.id));
+  const shownRuns = runs.filter((r) => visible.has(r.siteId));
+  // Сайты с прогонами — первыми (свежие расходы сверху), остальные по алфавиту.
+  const list = sites
+    .filter((s) => !find || s.name.includes(find))
+    .sort((a, b) => (stats.get(b.id)?.runs ?? 0) - (stats.get(a.id)?.runs ?? 0) || (stats.get(b.id)?.costUsd ?? 0) - (stats.get(a.id)?.costUsd ?? 0) || a.name.localeCompare(b.name));
+  const withRuns = list.filter((s) => (stats.get(s.id)?.runs ?? 0) > 0).length;
+  const busy = shownRuns.some((r) => r.status === "running");
 
   return (
     <>
       <FashionNav />
+      <AutoRefresh enabled={busy} everyMs={15_000} />
       <PageHeader
         title="Fashion генератор"
-        subtitle={`Статьи под Google на наших фото, по ${PHOTOS_PER_ARTICLE} фото на статью. В банке только фото, которые прошли проверку при написании и опубликованы на сайтах (включая добор мешапа). Здесь видно, какие темы есть и сколько раз каждую можно написать на непересекающихся фото.`}
-        actions={<Link href={articlesPath(filter.teamId === ALL_TEAMS ? undefined : filter.teamId)} className="btn-ghost">Написанные статьи</Link>}
+        subtitle="Статьи под Google на наших фото. Команда → сайт → прогон → статьи: прогон пишет пачку статей для одного сайта, потом их можно выгрузить на сайт черновиками и опубликовать."
+        actions={<Link href={`${BANK_PATH}${teamId ? `?team=${teamId}` : ""}`} className="btn-ghost">Банк тем</Link>}
       />
+      {teams.length === 0 ? (
+        <Empty title="Нет команды с банком тем" hint="Банк считается по опубликованным статьям сервиса «Статьи». Откройте «Банк тем» и нажмите «Пересчитать»." />
+      ) : (
+        <>
+          <div className="mb-4 flex flex-wrap items-center gap-1.5">
+            <span className="text-[13px] text-muted mr-1">Команда:</span>
+            {teams.map((t) => <Link key={t.id} href={teamPath(t.id)} className={`tab ${t.id === teamId ? "active" : ""}`}>{t.name}</Link>)}
+          </div>
 
-      {state?.error && <div className="mb-4"><Alert tone="danger">Последний пересчёт не удался: {state.error}</Alert></div>}
-
-      <Card>
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          {teams.length > 1 ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[13px] text-muted mr-1">Банк команды:</span>
-              {teams.map((t) => <Link key={t.id} href={link({ team: t.id })} className={`tab ${t.id === filter.teamId ? "active" : ""}`}>{t.name}</Link>)}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="card p-4">
+              <div className="text-[12.5px] font-semibold uppercase tracking-wider text-muted">Расход на статьи под Google</div>
+              <div className="kpi-value tabular-nums mt-2">{usd2(spend.total)}</div>
+              <div className="help">статьи {usd4(spend.articles)} + разовые расходы тем {usd4(spend.topics)}</div>
             </div>
-          ) : <span className="text-[13px] text-muted">Банк команды: <b className="text-ink">{teams[0]?.name ?? "нет команды"}</b></span>}
-          <ActionForm action={requestFashionRebuild} className="">
-            <SubmitButton className="btn-ghost btn-sm" pendingText="Запрашиваю…">Пересчитать</SubmitButton>
-          </ActionForm>
-        </div>
-        <p className="help mt-3">
-          {state?.builtAt ? <>Банк пересчитан {fmtDate(state.builtAt)}{state.buildMs != null && <> за {Math.round(state.buildMs / 1000)} с</>}. Обновляется сам раз в сутки.</> : <>Банк ещё не считался: нажмите «Пересчитать».</>}
-          {pending && <> Идёт пересчёт, обновите страницу через 1–2 минуты.</>}
-          {" "}Всего тем: <b>{num(all.topics)}</b>, статей можно написать: <b>{num(all.cap)}</b>.
-        </p>
-      </Card>
-
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        {summary.map(({ vertical, row }) => (
-          <Link key={vertical} href={link({ v: vertical })} className={`card p-4 block hover:border-ink ${vertical === filter.vertical ? "!border-ink" : ""}`}>
-            <div className="text-[12.5px] font-semibold uppercase tracking-wider text-muted">{VERTICAL_LABEL[vertical]}</div>
-            <div className="kpi-value tabular-nums mt-2">{num(row?.capacityTopics ?? 0)}</div>
-            <div className="help">статей можно написать</div>
-            <div className="mt-3 text-[13px] leading-relaxed">
-              <div>Тем: <b>{num(row?.topics ?? 0)}</b> <span className="text-muted">(от {PHOTOS_PER_ARTICLE} фото: {num(row?.topicsReady ?? 0)})</span></div>
-              <div>Уникальных фото: <b>{num(row?.photosAll ?? 0)}</b></div>
-              <div>Строгих: <b>{num(row?.photosStrict ?? 0)}</b> <span className="text-muted">(крупных {num(row?.photosBig ?? 0)})</span></div>
-              <div className="text-muted">Потолок по фото: {num(row?.capacity ?? 0)}</div>
+            <div className="card p-4">
+              <div className="text-[12.5px] font-semibold uppercase tracking-wider text-muted">Сайтов с прогонами</div>
+              <div className="kpi-value tabular-nums mt-2">{[...stats.keys()].filter((id) => visible.has(id)).length}</div>
+              <div className="help">из {sites.length} сайтов команды</div>
             </div>
-          </Link>
-        ))}
-      </div>
-      <p className="help mt-2">
-        «Статей можно написать» — каждое фото берётся один раз на всю тематику, статья собирается из фото одной темы. «Потолок» — строгие фото тематики, делённые на {PHOTOS_PER_ARTICLE}.
-        «Строгие» — фото, которые стояли хотя бы в одной обычной статье, то есть прошли модерацию; фото, пришедшие только из резерва мешапа, в них не входят.
-      </p>
+            <Link href={articlesPath(teamId, "none")} className="card p-4 block hover:border-ink">
+              <div className="text-[12.5px] font-semibold uppercase tracking-wider text-muted">Статьи без сайта</div>
+              <div className="kpi-value tabular-nums mt-2">{spend.noSiteCount}</div>
+              <div className="help">написаны до прогонов, расход {usd4(spend.noSite)}</div>
+            </Link>
+          </div>
 
-      <div className="mt-4">
-        <Card>
-          <form method="get" className="flex flex-wrap items-end gap-3">
-            <input type="hidden" name="team" value={filter.teamId} />
-            <label className="flex flex-col gap-1 text-[13px]">
-              <span className="text-muted">Тематика</span>
-              <select name="v" defaultValue={filter.vertical} className="input !w-auto">
-                {summary.map((s) => <option key={s.vertical} value={s.vertical}>{VERTICAL_LABEL[s.vertical]}</option>)}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-[13px]">
-              <span className="text-muted">Показывать темы</span>
-              <select name="min" defaultValue={String(filter.min)} className="input !w-auto">
-                {MIN_OPTIONS.map((n) => <option key={n} value={n}>{n === 0 ? "все" : `от ${n} фото`}</option>)}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-[13px]">
-              <span className="text-muted">Сортировка</span>
-              <select name="sort" defaultValue={filter.sort} className="input !w-auto">
-                {Object.entries(SORTS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-[13px]">
-              <span className="text-muted">Поиск по теме</span>
-              <input name="q" defaultValue={filter.q} placeholder="bob, almond, blazer…" className="input sm:!w-[220px]" />
-            </label>
-            <button type="submit" className="btn-primary">Показать</button>
-          </form>
-          <p className="help mt-3">
-            Тем под фильтр: <b>{num(total)}</b>. Если писать каждую тему отдельно, выходит статей: <b>{num(sumCapacity)}</b> (одно фото может стоять в двух темах, поэтому это больше, чем в карточке сверху). Уже написано: <b>{num(sumWritten)}</b>.
-          </p>
-        </Card>
-      </div>
+          <div className="mt-4">
+            <Card title={`Сайты команды${find ? ` — поиск «${find}»` : ""}`} description="Откройте сайт, чтобы увидеть его прогоны и запустить новый. Сайты берутся из раздела «Сайты» портала." actions={
+              <form method="get" className="flex items-center gap-2">
+                <input type="hidden" name="team" value={teamId} />
+                <input name="q" defaultValue={find} placeholder="поиск сайта" className="input sm:!w-[200px]" />
+                <button type="submit" className="btn-ghost btn-sm">Найти</button>
+              </form>
+            }>
+              {list.length === 0 ? <p className="help">Сайтов не найдено.</p> : (
+                <div className="table-wrap">
+                  <table className="table">
+                    <thead>
+                      <tr><th>Сайт</th><th>Прогонов</th><th>Статей готово</th><th className="col-sm">На сайте</th><th>Расход</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                      <ShowMoreRows colSpan={6} initial={Math.max(12, withRuns)} step={100} noun="сайтов" rows={list.map((s) => {
+                        const st = stats.get(s.id);
+                        return (
+                          <tr key={s.id}>
+                            <td>
+                              <Link href={sitePath(teamId, s.id)} className="font-medium hover:underline">{s.name}</Link>
+                              {s.blocked && <span className="ml-2"><Badge tone="danger">закрыт для генератора</Badge></span>}
+                              {st?.active ? <span className="ml-2"><Badge tone="brand">идёт прогон</Badge></span> : null}
+                            </td>
+                            <td className="tabular-nums">{st?.runs ?? "—"}</td>
+                            <td className="tabular-nums">{st ? `${st.done} из ${st.articles}` : "—"}</td>
+                            <td className="col-sm tabular-nums">{st ? <>{st.uploaded} <span className="text-muted">(опубл. {st.published})</span></> : "—"}</td>
+                            <td className="tabular-nums">{st ? usd4(st.costUsd) : "—"}</td>
+                            <td className="whitespace-nowrap">
+                              <Link href={sitePath(teamId, s.id)} className="btn-ghost btn-sm">Открыть</Link>{" "}
+                              {!s.blocked && <Link href={newRunPath({ team: teamId, site: s.id })} className="btn-brand btn-sm">Новый прогон</Link>}
+                            </td>
+                          </tr>
+                        );
+                      })} />
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+          </div>
 
-      <div className="mt-4">
-        {rows.length === 0 ? (
-          <Empty title="Тем под фильтр нет" hint={state?.builtAt ? "Снимите порог по фото, очистите поиск или выберите другую тематику или команду." : "Банк ещё не посчитан: нажмите «Пересчитать» и обновите страницу через 1–2 минуты."} />
-        ) : (
-          <Card title={`${VERTICAL_LABEL[filter.vertical]}: темы${total > rows.length ? ` (показаны первые ${rows.length} из ${total})` : ""}`} description={`Тема — ключ статьи без приставки и года. «Можно написать» — строгие фото темы, делённые на ${PHOTOS_PER_ARTICLE}. Крупные — строгие фото шириной от ${BIG_WIDTH} px: в статью идут только они. ${engine ? "«Написать статью» открывает тему: украинский ключ, число статей, цена." : "Написание для одежды в работе: её конвейер отличается и пока не перенесён."}`}>
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Тема</th>
-                    <th className="col-sm">Статей-доноров</th>
-                    <th className="col-sm">Уникальных фото</th>
-                    <th>Строгих фото</th>
-                    <th className="col-md">Крупных фото</th>
-                    <th>Можно написать статей</th>
-                    <th>Уже написано</th>
-                    <th>Написание</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <ShowMoreRows
-                    colSpan={8}
-                    initial={100}
-                    step={200}
-                    noun="тем"
-                    rows={rows.map((r) => {
-                      const examples = (Array.isArray(r.examples) ? r.examples : []).filter((e): e is string => typeof e === "string").slice(0, 2);
-                      return (
-                        <tr key={r.id}>
-                          <td>
-                            <span className="font-medium">{r.core}</span>
-                            {r.skipped && <span className="ml-2"><Badge tone="warn">в мешапе не пишем</Badge></span>}
-                            <div className="help line-clamp-1">{examples.join(" · ")}</div>
-                          </td>
-                          <td className="col-sm tabular-nums">{num(r.articles)}</td>
-                          <td className="col-sm tabular-nums">{num(r.photosAll)}</td>
-                          <td className="tabular-nums">{num(r.photosStrict)}</td>
-                          <td className="col-md tabular-nums">{num(r.photosBig)}</td>
-                          <td className="tabular-nums font-semibold">{num(r.capacity)}</td>
-                          <td className="tabular-nums">{num(r.written)}</td>
-                          <td>
-                            {!engine ? <button type="button" className="btn-ghost btn-sm opacity-50 cursor-not-allowed" disabled title="Конвейер одежды отличается и ещё не перенесён">в работе</button>
-                              : !oneTeam ? <span className="help">выберите команду</span>
-                              : r.photosBig < PHOTOS_PER_ARTICLE ? <span className="help">мало крупных фото</span>
-                              : <Link href={topicPath(filter.teamId, filter.vertical, r.core)} className="btn-brand btn-sm whitespace-nowrap">Написать статью</Link>}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  />
-                </tbody>
-              </table>
+          {shownRuns.length > 0 && (
+            <div className="mt-4">
+              <Card title="Последние прогоны команды">
+                <RunsTable rows={shownRuns} showSite />
+              </Card>
             </div>
-            {total > MAX_ROWS && <p className="help mt-3">В таблице первые {num(MAX_ROWS)} тем. Остальные находятся поиском или порогом по фото.</p>}
-          </Card>
-        )}
-      </div>
+          )}
+        </>
+      )}
     </>
   );
 }
