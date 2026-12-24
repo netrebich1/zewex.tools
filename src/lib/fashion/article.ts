@@ -1,8 +1,16 @@
 /**
  * Fashion генератор: статья как задача очереди. Одна строка FashionArticle = одна статья; воркер (worker/fashion.ts)
  * берёт её и ведёт по шагам, после каждого шага сохраняет результат и расход — сбой модели повторяет только свой шаг.
- * Шаги: фото (подбор из базы + карточки зрения) → признаки → знания темы → план → ключи (подсказки Google + раскладка) →
+ * Шаги: фото (подбор из базы + карточки) → признаки → знания темы → план → ключи (подсказки Google + раскладка) →
  * автор → проверка словарём → порады → вставки → проверка блоков → вёрстка и SEO-метрики.
+ * Подготовка статьи — три режима (PrepMode, хранится в data.prepMode статьи):
+ *  - "v1": карточки фото пишет модель зрения, план и ключи — два вызова gpt-6.1-terra (как в тестах 24.12.2026);
+ *  - "db": карточки собираются кодом из разбора фото в базе (ArtPhoto.facts + description), план и ключи — один вызов gpt-6.1-terra;
+ *  - "db-cheap": то же, но план и ключи пишет gpt-6-luna-pro (модель автора);
+ *  - "db-lp2": карточки из базы, план и ключи — два отдельных вызова gpt-6-luna-pro с промптами "v1" без изменений;
+ *  - "vis-cheap": карточки зрения, план и ключи — один вызов gpt-6-luna-pro;
+ *  - "vis-lp2": карточки зрения, план и ключи — два отдельных вызова gpt-6-luna-pro с промптами "v1" без изменений.
+ * Состав режима — таблица PREP (карточки, один или два вызова на план и ключи, модель).
  * Защита расхода: потолок на статью (COST_CAP_USD) — при превышении статья останавливается со статусом «stopped».
  * Статьи одной темы у команды идут строго по очереди (по номеру): так они не делят фото, образцы вставок и факты.
  * В WordPress ничего не публикуется: только хранение, предпросмотр и «Скопировать HTML».
@@ -11,7 +19,7 @@
 import { Prisma, type FashionArticle } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { NCFG } from "./engine/cfg";
-import { L6, LP, STRONG, TERRA26, blockCheck26, codeCheck, nDraft, nIns, nLayout, nLayoutStr, nTips, stepKeys, stepKnow, stepPlan, stepTag, type Art, type CallJson, type Engine, type Keys, type KeysRaw, type KnowItem, type NIns, type Ph20, type Plan20 } from "./engine/core";
+import { L6, LP, STRONG, TERRA26, blockCheck26, codeCheck, nDraft, nIns, nLayout, nLayoutStr, nTips, stepKeys, stepKnow, stepPlan, stepPlanKeys, stepTag, type Art, type CallJson, type Engine, type Keys, type KeysRaw, type KnowItem, type NIns, type Ph20, type Plan20 } from "./engine/core";
 import { callJson, spentOf, type AiCtx } from "./ai";
 import { bankOf, bankProblem, factsOf, gloss, liveOf } from "./bankFiles";
 import { pickPhotos } from "./photos";
@@ -24,9 +32,32 @@ import type { Vertical } from "./vertical";
 
 /** Жёсткий потолок расхода на одну статью, $ (вместе с подготовкой фото и темы). */
 export const COST_CAP_USD = Number(process.env.FASHION_COST_CAP_USD || 0.15);
-/** Оценка для окна запуска, $: текст статьи и подготовка (зрение, признаки, знания, план, ключи) — по тестам 24.12.2026. */
-export const ESTIMATE_TEXT_USD = 0.034;
-export const ESTIMATE_PREP_USD = 0.04;
+export const PREP_MODES = ["vis-cheap", "vis-lp2", "v1", "db", "db-cheap", "db-lp2"] as const;
+export type PrepMode = (typeof PREP_MODES)[number];
+export const isPrepMode = (v: unknown): v is PrepMode => (PREP_MODES as readonly string[]).includes(String(v));
+export const PREP_LABEL: Record<PrepMode, string> = {
+  v1: "зрение + план и ключи отдельно (Terra)", "vis-cheap": "зрение + план с ключами (luna-pro)", "vis-lp2": "зрение + план и ключи отдельно (luna-pro)",
+  db: "карточки из базы + план с ключами (Terra) — текст хуже", "db-cheap": "карточки из базы + план с ключами (luna-pro) — текст хуже", "db-lp2": "карточки из базы + план и ключи отдельно (luna-pro) — текст хуже",
+};
+/** Из чего состоит режим: откуда карточки фото, план и ключи одним вызовом или двумя, какой моделью. */
+export const PREP: Record<PrepMode, { cards: "vision" | "db"; merged: boolean; model: string }> = {
+  v1: { cards: "vision", merged: false, model: STRONG }, "vis-lp2": { cards: "vision", merged: false, model: LP }, "vis-cheap": { cards: "vision", merged: true, model: LP },
+  db: { cards: "db", merged: true, model: STRONG }, "db-cheap": { cards: "db", merged: true, model: LP }, "db-lp2": { cards: "db", merged: false, model: LP },
+};
+/**
+ * Режим подготовки новых статей. Замер 25.12.2026 (4 темы × 2 статьи на режим, три судьи, одна пачка с эталоном, 24 оценки на режим;
+ * язык / факты / живость / польза): v1 7,29 / 8,21 / 6,42 / 7,42; vis-cheap 7,08 / 7,71 / 6,17 / 7,12; vis-lp2 6,92 / 7,88 / 6,21 / 7,04;
+ * db-cheap (карточки из базы) 6,21 / 5,62 / 4,92 / 6,08 — разбор фото в базе беднее карточки зрения, автор начинает додумывать.
+ * По правилу владельца (язык, живость, польза не ниже v1 больше чем на 0,3; факты — на 0,5) проходит только vis-cheap, на границе.
+ * Переменная окружения FASHION_PREP_MODE — рубильник без правки кода (например v1).
+ */
+export const DEFAULT_PREP_MODE: PrepMode = isPrepMode(process.env.FASHION_PREP_MODE) ? process.env.FASHION_PREP_MODE : "vis-cheap";
+/** Оценка для окна запуска, $: текст статьи (автор, проверка, порады, вставки) и подготовка по режимам — средние замера 25.12.2026 (зрение — на 22 показанных фото). */
+export const ESTIMATE_TEXT_USD = 0.035;
+export const ESTIMATE_PREP_BY_MODE: Record<PrepMode, number> = { v1: 0.0385, "vis-lp2": 0.015, "vis-cheap": 0.013, db: 0.0185, "db-cheap": 0.005, "db-lp2": 0.0055 };
+export const ESTIMATE_PREP_USD = ESTIMATE_PREP_BY_MODE[DEFAULT_PREP_MODE];
+/** Знания по теме (Terra) — один раз на тему, $. */
+export const ESTIMATE_KNOW_USD = 0.006;
 export const MAX_PER_LAUNCH = 3;
 const LEASE_SECONDS = 15 * 60;
 const MAX_ATTEMPTS = 3;
@@ -34,7 +65,7 @@ const MAX_ATTEMPTS = 3;
 export const STEPS = ["photos", "tags", "know", "plan", "keys", "draft", "check", "tips", "ins", "blocks", "render"] as const;
 export type StepKey = (typeof STEPS)[number];
 export const STEP_LABEL: Record<StepKey, string> = {
-  photos: "Фото и карточки (зрение)",
+  photos: "Фото и карточки",
   tags: "Признаки фото",
   know: "Знания по теме",
   plan: "План и заголовки",
@@ -50,7 +81,7 @@ export const STATUS_LABEL: Record<string, string> = { pending: "В очеред�
 
 export type StepLog = { step: StepKey; label: string; note: string; model: string; cost: number; sec: number };
 type LayoutSaved = { tipIdx: number[]; refs: Record<number, any[]>; bt: Record<number, any>; plan: Record<number, NIns>; str: string };
-export type ArticleData = { topic?: TopicConfig; photos?: Ph20[]; tags?: any[]; plan?: Plan20; keys?: Keys; layout?: LayoutSaved; art?: Art };
+export type ArticleData = { prepMode?: PrepMode; topic?: TopicConfig; photos?: Ph20[]; tags?: any[]; plan?: Plan20; keys?: Keys; layout?: LayoutSaved; art?: Art };
 
 class CostCapError extends Error {
   readonly stop = true;
@@ -58,6 +89,8 @@ class CostCapError extends Error {
 
 const json = (v: unknown) => v as Prisma.InputJsonValue;
 export const readData = (v: Prisma.JsonValue | null | undefined): ArticleData => (v && typeof v === "object" && !Array.isArray(v) ? (v as unknown as ArticleData) : {});
+/** Режим подготовки статьи; у статей, написанных до появления режимов, поля нет — они шли по "v1". */
+export const prepModeOf = (data: ArticleData): PrepMode => (isPrepMode(data.prepMode) ? data.prepMode : "v1");
 export const readSteps = (v: Prisma.JsonValue | null | undefined): StepLog[] => (Array.isArray(v) ? (v as unknown as StepLog[]) : []);
 
 /* ---------- Очередь ---------- */
@@ -84,12 +117,12 @@ export async function requeueStaleArticles(hostPrefix?: string): Promise<number>
 }
 
 /** Ставит статьи темы в очередь. Настройка темы (FashionTopicConfig) к этому моменту уже есть. */
-export async function enqueueArticles(p: { teamId: string; vertical: Vertical; core: string; ukKey: string; count: number; userId: string }): Promise<string[]> {
+export async function enqueueArticles(p: { teamId: string; vertical: Vertical; core: string; ukKey: string; count: number; userId: string; prepMode?: PrepMode }): Promise<string[]> {
   const count = Math.max(1, Math.min(MAX_PER_LAUNCH, Math.floor(p.count)));
   const last = await prisma.fashionArticle.aggregate({ where: { teamId: p.teamId, vertical: p.vertical, core: p.core }, _max: { seq: true } });
   const ids: string[] = [];
   for (let i = 1; i <= count; i++) {
-    const row = await prisma.fashionArticle.create({ data: { teamId: p.teamId, vertical: p.vertical, core: p.core, ukKey: p.ukKey, seq: (last._max.seq ?? 0) + i, createdById: p.userId } });
+    const row = await prisma.fashionArticle.create({ data: { teamId: p.teamId, vertical: p.vertical, core: p.core, ukKey: p.ukKey, seq: (last._max.seq ?? 0) + i, createdById: p.userId, data: json({ prepMode: p.prepMode ?? DEFAULT_PREP_MODE }) } });
     ids.push(row.id);
   }
   return ids;
@@ -139,16 +172,32 @@ async function banOf(a: FashionArticle): Promise<Set<string>> {
 
 const lastNote = (art: Art) => art.steps[art.steps.length - 1]?.step ?? "";
 
+/** Сырые подсказки Google по ключу темы: собираются один раз на тему (FashionTopicConfig.keysRaw), дальше берутся из запаса. */
+function suggestionsOf(c: Ctx): Promise<KeysRaw> {
+  return exclusive(`keys:${c.cfgRowId}`, async () => {
+    const row = await prisma.fashionTopicConfig.findUnique({ where: { id: c.cfgRowId }, select: { keysRaw: true } });
+    const have = row?.keysRaw as unknown as KeysRaw | null;
+    if (have?.tails?.length) return have;
+    const got = await collectSuggestions(c.topic.seeds?.length ? c.topic.seeds : [c.topic.key]);
+    if (got.tails.length < 5) throw new Error(`подсказки Google: получено ${got.tails.length} — мало, повторю позже`);
+    await prisma.fashionTopicConfig.update({ where: { id: c.cfgRowId }, data: { keysRaw: json(got) } });
+    return got;
+  });
+}
+const tailNote = (raw: KeysRaw, keys: Keys) => `подсказок ${raw.tails.length}, отобрано хвостов ${keys.clean?.length ?? 0}, фото с хвостом ${Object.values(keys.by ?? {}).filter((x) => Array.isArray(x) && x.length).length}`;
+
 async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
   const { a, data } = c;
   const vertical = a.vertical as Vertical;
   const cfg = NCFG[vertical];
+  const mode = prepModeOf(data);
+  const prep = PREP[mode];
   switch (step) {
     case "photos": {
       if (data.photos?.length === PHOTOS_PER_ARTICLE) return { note: "фото уже подобраны", model: L6 };
       let saved: Ph20[] = [];
       const r = await pickPhotos({
-        teamId: a.teamId, vertical, core: a.core, cfg, t: c.topic, seq: a.seq, call: c.call,
+        teamId: a.teamId, vertical, core: a.core, cfg, t: c.topic, seq: a.seq, call: c.call, cards: prep.cards,
         commit: async (photos) => {
           saved = photos;
           await prisma.$transaction([
@@ -157,6 +206,7 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
           ]);
         },
       });
+      if (prep.cards === "db") return { data: { topic: c.topic, photos: saved }, note: `карточки из базы (без зрения): свободных фото темы ${r.pool}, просмотрено ${r.checked}, без разбора ${r.noData}, адрес не открылся ${r.rejected}, взято ${saved.length}`, model: "" };
       return { data: { topic: c.topic, photos: saved }, note: `свободных фото темы ${r.pool}, показано модели ${r.checked}, отклонено ${r.rejected}, взято ${saved.length}`, model: L6 };
     }
     case "tags": {
@@ -175,24 +225,27 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
       });
     }
     case "plan": {
-      const r = await stepPlan({ cfg, t: c.topic, ps: data.photos ?? [], know: await knowOf(c), call: c.call });
+      if (prep.merged) {
+        // План и ключи одним вызовом: подсказки Google берутся из запаса темы, заголовки секций сразу пишутся с хвостами.
+        const raw = await suggestionsOf(c);
+        const model = prep.model;
+        const r = await stepPlanKeys({ cfg, t: c.topic, ps: data.photos ?? [], know: await knowOf(c), call: c.call }, raw, model);
+        if (!String(r.plan.h1_plain ?? "").trim()) throw new Error("план: нет заголовка статьи");
+        if (!r.keys.main) r.keys.main = c.topic.key;
+        return { data: { plan: r.plan, keys: r.keys }, note: `заголовок: ${r.plan.h1_plain}; ${tailNote(raw, r.keys)}`, model, extra: { title: String(r.plan.h1_plain).slice(0, 300) } };
+      }
+      const planModel = prep.model;
+      const r = await stepPlan({ cfg, t: c.topic, ps: data.photos ?? [], know: await knowOf(c), call: c.call }, planModel);
       if (!String(r.plan.h1_plain ?? "").trim()) throw new Error("план: нет заголовка статьи");
-      return { data: { plan: r.plan }, note: `заголовок: ${r.plan.h1_plain}`, model: STRONG, extra: { title: String(r.plan.h1_plain).slice(0, 300) } };
+      return { data: { plan: r.plan }, note: `заголовок: ${r.plan.h1_plain}`, model: planModel, extra: { title: String(r.plan.h1_plain).slice(0, 300) } };
     }
     case "keys": {
-      const raw = await exclusive(`keys:${c.cfgRowId}`, async () => {
-        const row = await prisma.fashionTopicConfig.findUnique({ where: { id: c.cfgRowId }, select: { keysRaw: true } });
-        const have = row?.keysRaw as unknown as KeysRaw | null;
-        if (have?.tails?.length) return have;
-        const got = await collectSuggestions(c.topic.seeds?.length ? c.topic.seeds : [c.topic.key]);
-        if (got.tails.length < 5) throw new Error(`подсказки Google: получено ${got.tails.length} — мало, повторю позже`);
-        await prisma.fashionTopicConfig.update({ where: { id: c.cfgRowId }, data: { keysRaw: json(got) } });
-        return got;
-      });
-      const r = await stepKeys({ t: c.topic, ps: data.photos ?? [], plan: data.plan as Plan20, call: c.call }, raw);
+      if (prep.merged && data.keys) return { note: "ключи и хвосты получены вместе с планом", model: "" };
+      const keysModel = prep.model;
+      const raw = await suggestionsOf(c);
+      const r = await stepKeys({ t: c.topic, ps: data.photos ?? [], plan: data.plan as Plan20, call: c.call }, raw, keysModel);
       if (!String(r.keys.main ?? "").trim()) r.keys.main = c.topic.key;
-      const withTail = Object.values(r.keys.by ?? {}).filter((x) => Array.isArray(x) && x.length).length;
-      return { data: { keys: r.keys }, note: `подсказок ${raw.tails.length}, отобрано хвостов ${r.keys.clean?.length ?? 0}, фото с хвостом ${withTail}`, model: TERRA26 };
+      return { data: { keys: r.keys }, note: tailNote(raw, r.keys), model: keysModel };
     }
     case "draft": {
       const art = await nDraft(engine(c, await knowOf(c)), a.seq);

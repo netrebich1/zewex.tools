@@ -4,8 +4,13 @@
  * есть адрес в WordPress, а сам файл стоял хотя бы в одной обычной (не мешап) опубликованной статье женских сценариев.
  * Дополнительно: ширина от 700 px, один файл (sha256) один раз, файл ещё не занят этим генератором у команды (FashionPhotoUse)
  * и не отклонён для этой темы раньше (FashionPhotoSkip).
- * Кандидатов берём с запасом и показываем модели зрения (карточка ниши с полями on_topic / problem, как в nPick): в статью идут
- * первые 20 подтверждённых. Картинки не скачиваются: модель получает адрес фото на сайте (wpUrl), перед этим адрес проверяется.
+ * Карточка фото — два способа (параметр cards):
+ *  - "vision" (по умолчанию): кандидатов показываем модели зрения (карточка ниши с полями on_topic / problem, как в nPick),
+ *    в статью идут первые 20 подтверждённых.
+ *  - "db" (режимы подготовки «db…», выключены): карточка собирается кодом из ArtPhoto.facts и description, модель не вызывается.
+ *    Проверки только кодом: ширина, один файл один раз, адрес открывается; фото без facts и без описания пропускается.
+ *    Замер 25.12.2026: разбор в базе беднее карточки зрения, оценки судей у текста ниже на 1–2,6 балла — поэтому не по умолчанию.
+ * Картинки не скачиваются: проверяется (и для зрения передаётся) адрес фото на сайте (wpUrl).
  */
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
@@ -16,11 +21,58 @@ import type { NCfg, NTopic } from "./engine/cfg";
 import { L6, type CallJson, type Ph20 } from "./engine/core";
 
 /** Сколько кандидатов показываем модели зрения в первой порции и всего на статью. */
-const FIRST_BATCH = PHOTOS_PER_ARTICLE + 8;
+// Запас первой порции: по замеру 25.12.2026 зрение отклонило 2 фото из 224 показанных, поэтому +2 (было +8: восемь карточек на статью писались зря).
+const FIRST_BATCH = PHOTOS_PER_ARTICLE + 2;
 const MAX_CHECKED = 70;
 const VISION_CONCURRENCY = 6;
 
-export type Candidate = { id: string; sha: string; url: string; articleId: string; sourceDomain: string; creditName: string; creditUrl: string; aiScore: number; sig: string; own: boolean };
+export type Candidate = { id: string; sha: string; url: string; articleId: string; sourceDomain: string; creditName: string; creditUrl: string; aiScore: number; sig: string; own: boolean; facts: Record<string, unknown>; description: string };
+
+/* ---------- Карточка фото из базы (без модели) ---------- */
+
+const EMPTY_VALUE = /^(n\/?a|none|unknown|not (visible|shown|applicable|specified)|null|-+)$/i;
+function val(v: unknown): string {
+  const s = (Array.isArray(v) ? v.map(String).join(", ") : typeof v === "string" || typeof v === "number" ? String(v) : "").replace(/\s+/g, " ").trim();
+  return EMPTY_VALUE.test(s) ? "" : s;
+}
+const parts = (list: Array<[string, unknown]>) => list.map(([name, v]) => [name, val(v)] as const).filter(([, v]) => v).map(([name, v]) => (name ? `${name}: ${v}` : v)).join("; ");
+
+/** Чего в разборе базы нет: автор видит это в карточке и не выдумывает (поле not_visible, как в карточке зрения). */
+const NOT_IN_DB: Record<string, string[]> = {
+  nails: ["application technique or product type (gel, acrylic, press-on)", "exact tip width and the smile line shape unless stated above", "cuticle line, side walls, thickness at the free edge", "rings, sleeves, what the hand holds, skin tone", "the side profile of the nails"],
+  hairstyles: ["how the style is fastened (pins, elastic, clip, ribbon) unless stated above", "how the ends are tucked, flyaways, exact height on the head unless stated above", "hair thickness unless stated above", "clothes, earrings, accessories", "products and tools used"],
+  haircuts: ["where the layers start and how thick the ends are unless stated above", "the line at the nape and how the ends lie on the neck", "hair thickness unless stated above", "face shape, clothes, accessories", "products and tools used"],
+  "hair-color": ["root colour and where the lightening starts unless stated above", "how wide the lighter pieces are and where exactly they sit unless stated above", "natural colour, number of sessions, products", "lighting of the shot (the tone may look warmer or cooler in life)", "how the ends look (dry or glossy) unless stated above"],
+};
+
+/**
+ * Карточка ниши из разбора базы: ArtPhoto.facts (ногти: shape_length, colors, decor, finish, standout, craft, framing; волосы: cut, length,
+ * bangs, colour, parting, styling, texture, standout, framing) + description. Оценочные поля базы (difficulty, occasion) не берём:
+ * это не то, что видно. Пустая карточка (нет ни facts, ни описания) — null.
+ */
+export function dbCard(vertical: string, facts: Record<string, unknown>, description: string): Record<string, unknown> | null {
+  const f = facts ?? {};
+  const details = [val(f.standout), val(f.craft)].filter(Boolean);
+  let card: Record<string, unknown>;
+  if (vertical === "nails") card = { shape_length: val(f.shape_length), colours: val(f.colors), design: val(f.decor), finish: val(f.finish), details, shot: val(f.framing) };
+  else if (vertical === "hairstyles") card = { style: val(f.styling), hair: parts([["length", f.length], ["texture", f.texture], ["colour", f.colour], ["cut", f.cut]]), front: parts([["parting", f.parting], ["fringe", f.bangs]]), details, view: val(f.framing) };
+  else if (vertical === "haircuts") card = { cut: parts([["", f.cut], ["length", f.length]]), fringe: val(f.bangs), hair: parts([["texture", f.texture], ["colour", f.colour]]), styling: parts([["", f.styling], ["parting", f.parting]]), details, view: val(f.framing) };
+  else card = { colour: val(f.colour), hair: parts([["length", f.length], ["cut", f.cut], ["texture", f.texture], ["fringe", f.bangs]]), styling: parts([["", f.styling], ["parting", f.parting]]), details, view: val(f.framing) };
+  const desc = String(description ?? "").replace(/\s+/g, " ").trim();
+  if (desc) card.description = desc;
+  const filled = Object.values(card).filter((v) => (Array.isArray(v) ? v.length : v)).length;
+  if (!filled) return null;
+  card.not_visible = NOT_IN_DB[vertical] ?? [];
+  return card;
+}
+/** ArtPhoto.facts как объект: сырой запрос к MariaDB отдаёт JSON-колонку строкой (Prisma-запрос — объектом). */
+export function factsObj(v: unknown): Record<string, unknown> {
+  let x = v;
+  if (typeof x === "string") { try { x = JSON.parse(x); } catch { return {}; } }
+  return x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : {};
+}
+/** Насколько полон разбор фото в базе: среди размещений одного файла берём самое полное. */
+export const richness = (facts: unknown, description: unknown) => String(description ?? "").trim().length + Object.values(factsObj(facts)).filter((v) => val(v)).length * 40;
 
 const stripTags = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 
@@ -54,17 +106,21 @@ export async function topicCandidates(p: { teamId: string; vertical: Vertical; c
     if (splitKeyword(a.keyword).core !== p.core) continue;
     mine.set(a.id, Number(a.mashup) === 1);
   }
-  type Row = { id: string; articleId: string; sha256: string; wpUrl: string; caption: string; sourceDomain: string; sourcePageUrl: string; facts: unknown; aiScore: number | null };
+  type Row = { id: string; articleId: string; sha256: string; wpUrl: string; caption: string; sourceDomain: string; sourcePageUrl: string; facts: unknown; description: string | null; aiScore: number | null };
   const bySha = new Map<string, Row & { own: boolean }>();
+  // Самый полный разбор файла среди всех его размещений в статьях темы (размещение для адреса и подписи выбирается отдельно).
+  const richest = new Map<string, { facts: unknown; description: string | null; n: number }>();
   const ids = [...mine.keys()];
   for (let i = 0; i < ids.length; i += 1000) {
     const rows = await prisma.$queryRaw<Row[]>(Prisma.sql`
-      SELECT id, articleId, sha256, wpUrl, caption, sourceDomain, sourcePageUrl, facts, aiScore FROM ArtPhoto
+      SELECT id, articleId, sha256, wpUrl, caption, sourceDomain, sourcePageUrl, facts, description, aiScore FROM ArtPhoto
       WHERE articleId IN (${Prisma.join(ids.slice(i, i + 1000))}) AND excluded = 0 AND wpUrl IS NOT NULL AND wpUrl <> '' AND sha256 IS NOT NULL AND width >= ${BIG_WIDTH}
       ORDER BY id`);
     for (const r of rows) {
       const own = mine.get(r.articleId) === false; // стояло в обычной статье этой же темы — проверку прошло
       const prev = bySha.get(r.sha256);
+      const n = richness(r.facts, r.description);
+      if (n > (richest.get(r.sha256)?.n ?? -1)) richest.set(r.sha256, { facts: r.facts, description: r.description, n });
       if (!prev || (own && !prev.own) || (own === prev.own && (r.aiScore ?? 0) > (prev.aiScore ?? 0))) bySha.set(r.sha256, { ...r, own });
     }
   }
@@ -96,11 +152,12 @@ export async function topicCandidates(p: { teamId: string; vertical: Vertical; c
   const pool: Candidate[] = [];
   for (const r of bySha.values()) {
     if (busy.has(r.sha256) || (!r.own && !strict.has(r.sha256))) continue;
-    const f = (r.facts && typeof r.facts === "object" ? r.facts : {}) as Record<string, unknown>;
+    const best = richest.get(r.sha256);
+    const f = factsObj(best?.facts);
     if (framingNot && framingNot.test(String(f.framing ?? ""))) continue;
     const sig = p.cfg.sig_keys.map((k) => String(f[k] ?? "").toLowerCase().split(/[ ,]/).slice(0, 2).join(" ")).join("|");
     const credit = creditOf(r.caption, r.sourceDomain, r.sourcePageUrl);
-    pool.push({ id: r.id, sha: r.sha256, url: r.wpUrl, articleId: r.articleId, sourceDomain: r.sourceDomain, creditName: credit.name, creditUrl: credit.url, aiScore: r.aiScore ?? 0, sig: sig.replace(/\|/g, "").trim() ? sig : "", own: r.own });
+    pool.push({ id: r.id, sha: r.sha256, url: r.wpUrl, articleId: r.articleId, sourceDomain: r.sourceDomain, creditName: credit.name, creditUrl: credit.url, aiScore: r.aiScore ?? 0, sig: sig.replace(/\|/g, "").trim() ? sig : "", own: r.own, facts: f, description: String(best?.description ?? "") });
   }
   // Порядок: оценка проверки от 9 — вперёд, внутри — перемешано (у каждой статьи темы свой порядок).
   pool.sort((a, b) => Number(b.aiScore >= 9) - Number(a.aiScore >= 9) || hash(`${a.sha}|${p.seq}`) - hash(`${b.sha}|${p.seq}`));
@@ -146,16 +203,41 @@ function exclusive<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-export type PickResult = { photos: Ph20[]; checked: number; rejected: number; pool: number };
+export type PickResult = { photos: Ph20[]; checked: number; rejected: number; pool: number; noData: number };
+export type CardSource = "db" | "vision";
 
 /**
  * Подбирает 20 фото и закрепляет их за статьёй (`commit` выполняется под той же блокировкой, что и подбор).
  * Ошибка «мало фото» — если подтверждённых меньше 20.
  */
-export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: string; cfg: NCfg; t: NTopic; seq: number; call: CallJson; commit: (photos: Ph20[]) => Promise<void> }): Promise<PickResult> {
+export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: string; cfg: NCfg; t: NTopic; seq: number; call: CallJson; cards: CardSource; commit: (photos: Ph20[]) => Promise<void> }): Promise<PickResult> {
   return exclusive(p.teamId, async () => {
     const { list, articles, total } = await topicCandidates(p);
     if (list.length < PHOTOS_PER_ARTICLE) throw new Error(`Мало свободных фото по теме: ${list.length} из нужных ${PHOTOS_PER_ARTICLE} (статей-доноров ${articles}, фото от ${BIG_WIDTH} px всего ${total}; остальные уже заняты, отклонены или не прошли строгую проверку).`);
+    if (p.cards === "db") {
+      // Карточки из базы: модель не вызывается. Идём по кандидатам в их порядке, пока не наберём 20 с разбором и открывающимся адресом.
+      const picked: Array<Candidate & { card: Record<string, unknown> }> = [];
+      const gone: Array<{ sha256: string; reason: string }> = [];
+      let seen = 0, noData = 0, badUrl = 0;
+      while (picked.length < PHOTOS_PER_ARTICLE && seen < list.length) {
+        const batch = list.slice(seen, seen + (PHOTOS_PER_ARTICLE - picked.length) + 4);
+        seen += batch.length;
+        const ok = new Map<string, Record<string, unknown>>();
+        await mapLimit(batch, VISION_CONCURRENCY, async (c) => {
+          const card = dbCard(p.vertical, c.facts, c.description);
+          if (!card) { noData++; return; }
+          const st = await urlState(c.url);
+          if (st === "ok") ok.set(c.sha, card);
+          else { badUrl++; if (st === "gone") gone.push({ sha256: c.sha, reason: "фото не открывается на сайте (404)" }); }
+        });
+        for (const c of batch) { const card = ok.get(c.sha); if (card && picked.length < PHOTOS_PER_ARTICLE) picked.push({ ...c, card }); }
+      }
+      if (gone.length) await prisma.fashionPhotoSkip.createMany({ data: gone.map((s) => ({ teamId: p.teamId, vertical: p.vertical, core: p.core, ...s })), skipDuplicates: true });
+      if (picked.length < PHOTOS_PER_ARTICLE) throw new Error(`Набралось ${picked.length} фото из ${seen} просмотренных, нужно ${PHOTOS_PER_ARTICLE} (без разбора в базе: ${noData}, адрес не открылся: ${badUrl}).`);
+      const photos: Ph20[] = picked.map((g, i) => ({ k: i + 1, id: g.id, sha: g.sha, url: g.url, sourceDomain: g.sourceDomain, creditName: g.creditName, creditUrl: g.creditUrl, card: g.card, visionCost: 0 }));
+      await p.commit(photos);
+      return { photos, checked: seen, rejected: badUrl, pool: list.length, noData };
+    }
     const good: Array<Candidate & { card: Record<string, unknown>; visionCost: number }> = [];
     const skips: Array<{ sha256: string; reason: string }> = [];
     let checked = 0, rejected = 0, visionErrors = 0, lastError = "";
@@ -200,6 +282,6 @@ export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: 
     if (good.length < PHOTOS_PER_ARTICLE) throw new Error(`Модель зрения подтвердила ${good.length} фото из ${checked} показанных, нужно ${PHOTOS_PER_ARTICLE} (не по теме или с помехой: ${rejected}${visionErrors ? `, ошибок зрения: ${visionErrors} — ${lastError.slice(0, 160)}` : ""}).`);
     const photos: Ph20[] = good.map((g, i) => ({ k: i + 1, id: g.id, sha: g.sha, url: g.url, sourceDomain: g.sourceDomain, creditName: g.creditName, creditUrl: g.creditUrl, card: g.card, visionCost: g.visionCost }));
     await p.commit(photos);
-    return { photos, checked, rejected, pool: list.length };
+    return { photos, checked, rejected, pool: list.length, noData: 0 };
   });
 }

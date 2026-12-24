@@ -9,7 +9,7 @@ import { CopyButton } from "@/components/news/CopyButton";
 import { FashionNav } from "@/components/fashion/FashionNav";
 import { StatusBadge } from "@/components/fashion/ArticlesTable";
 import { retryFashionArticle } from "@/actions/fashion";
-import { COST_CAP_USD, STEPS, STEP_LABEL, readData, readSteps, type StepKey } from "@/lib/fashion/article";
+import { COST_CAP_USD, PREP_LABEL, STEPS, STEP_LABEL, prepModeOf, readData, readSteps, type StepKey } from "@/lib/fashion/article";
 import { articlePage } from "@/lib/fashion/html";
 import { topicPath } from "@/lib/fashion/query";
 import type { SeoReport } from "@/lib/fashion/seo";
@@ -71,6 +71,7 @@ export default async function FashionArticlePage({ params }: { params: Promise<{
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[14px]">
           <StatusBadge status={a.status} step={a.step} />
           <span>Цена: <b className="tabular-nums">${a.costUsd.toFixed(4)}</b> <span className="text-muted">(подготовка ${prep.toFixed(4)} + текст ${text.toFixed(4)}; потолок ${COST_CAP_USD.toFixed(2)})</span></span>
+          <span className="text-muted">Подготовка: {PREP_LABEL[prepModeOf(data)]}</span>
           {sec > 0 && <span className="text-muted">Время шагов: {Math.floor(sec / 60)} мин {sec % 60} с</span>}
           {a.finishedAt && <span className="text-muted">Закончена {fmtDate(a.finishedAt)}</span>}
         </div>

@@ -6,7 +6,7 @@ import { fashionState, ALL_TEAMS, PHOTOS_PER_ARTICLE } from "@/lib/fashion/bank"
 import { BASE_PATH, articlesPath, topicPath } from "@/lib/fashion/query";
 import { isVertical, type Vertical } from "@/lib/fashion/vertical";
 import { ensureTopicConfig, hasEngine } from "@/lib/fashion/topic";
-import { COST_CAP_USD, MAX_PER_LAUNCH, enqueueArticles, retryArticle } from "@/lib/fashion/article";
+import { COST_CAP_USD, MAX_PER_LAUNCH, enqueueArticles, isPrepMode, retryArticle, type PrepMode } from "@/lib/fashion/article";
 import { resolveFashionSlot } from "@/lib/fashion/ai";
 import { keyRemaining } from "@/lib/balances";
 import { monthSpendForKey } from "@/lib/run";
@@ -89,7 +89,9 @@ export async function launchFashionArticles(_p: FormState, f: FormData): Promise
     if (left < count) throw new Error(`По крупным фото темы можно написать ещё ${Math.max(0, left)} (крупных строгих фото ${t.topic.photosBig}, по ${PHOTOS_PER_ARTICLE} на статью; готово ${done}, в работе ${busy}).`);
     await preflight(me, t.teamId, count);
     const cfg = await ensureTopicConfig({ userId: me.id, teamId: t.teamId }, { vertical: t.vertical, core: t.core, examples: t.examples, ukKey });
-    await enqueueArticles({ teamId: t.teamId, vertical: t.vertical, core: t.core, ukKey: cfg.ukKey, count, userId: me.id });
+    // Режим подготовки выбирает только администратор (поле в форме); у остальных — режим по умолчанию.
+    const prepMode = me.role === "ADMIN" && isPrepMode(f.get("prepMode")) ? (String(f.get("prepMode")) as PrepMode) : undefined;
+    await enqueueArticles({ teamId: t.teamId, vertical: t.vertical, core: t.core, ukKey: cfg.ukKey, count, userId: me.id, prepMode });
     revalidatePath(topicPath(t.teamId, t.vertical, t.core));
     revalidatePath(articlesPath(t.teamId));
     return { ok: `В очереди статей: ${count}. Одна статья пишется 4–6 минут, статьи одной темы идут по очереди. Страница обновляется сама.`, link: { href: articlesPath(t.teamId), label: "Все статьи команды" } };

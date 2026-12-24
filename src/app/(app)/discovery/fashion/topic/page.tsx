@@ -10,7 +10,7 @@ import { ArticlesTable } from "@/components/fashion/ArticlesTable";
 import { launchFashionArticles, prepareFashionTopic } from "@/actions/fashion";
 import { ALL_TEAMS, BIG_WIDTH, PHOTOS_PER_ARTICLE } from "@/lib/fashion/bank";
 import { BASE_PATH } from "@/lib/fashion/query";
-import { COST_CAP_USD, ESTIMATE_PREP_USD, ESTIMATE_TEXT_USD, MAX_PER_LAUNCH } from "@/lib/fashion/article";
+import { COST_CAP_USD, DEFAULT_PREP_MODE, ESTIMATE_KNOW_USD, ESTIMATE_PREP_BY_MODE, ESTIMATE_TEXT_USD, MAX_PER_LAUNCH, PREP_LABEL, PREP_MODES } from "@/lib/fashion/article";
 import { hasEngine, readTopicConfig } from "@/lib/fashion/topic";
 import { VERTICAL_LABEL, isVertical } from "@/lib/fashion/vertical";
 
@@ -39,7 +39,8 @@ export default async function FashionTopicPage({ searchParams }: { searchParams:
   const left = Math.max(0, Math.floor(topic.photosBig / PHOTOS_PER_ARTICLE) - done - busy);
   const hidden = { team: teamId, v: vertical, core };
   const examples = (Array.isArray(topic.examples) ? topic.examples : []).filter((e): e is string => typeof e === "string");
-  const first = ESTIMATE_TEXT_USD + ESTIMATE_PREP_USD;
+  const first = ESTIMATE_TEXT_USD + ESTIMATE_PREP_BY_MODE[DEFAULT_PREP_MODE];
+  const cents = (usd: number) => (usd * 100).toFixed(1).replace(".", ",");
 
   return (
     <>
@@ -72,9 +73,16 @@ export default async function FashionTopicPage({ searchParams }: { searchParams:
                 </select>
               </Field>
             </div>
+            {me.role === "ADMIN" && (
+              <Field label="Подготовка статьи" hint="Режим по умолчанию выбран по замеру судей 25.12.2026: самый дешёвый, у которого оценки текста не упали. С карточками из базы (без зрения) статья дешевле, но судьи ставят тексту на балл-два ниже.">
+                <select name="prepMode" defaultValue={DEFAULT_PREP_MODE} className="input">
+                  {PREP_MODES.map((m) => <option key={m} value={m}>{PREP_LABEL[m]} — около {cents(ESTIMATE_TEXT_USD + ESTIMATE_PREP_BY_MODE[m])} цента за статью</option>)}
+                </select>
+              </Field>
+            )}
             <p className="help">
-              Оценка по тестам: текст ≈ ${ESTIMATE_TEXT_USD.toFixed(3)} + подготовка (карточки фото, признаки, план, ключи) ≈ ${ESTIMATE_PREP_USD.toFixed(2)} — около <b>${first.toFixed(2)}</b> за статью, три статьи ≈ ${(first * 3).toFixed(2)}.
-              Знания по теме считаются один раз на тему, поэтому вторая и третья статьи чуть дешевле. Жёсткий потолок — ${COST_CAP_USD.toFixed(2)} на статью: при превышении статья останавливается.
+              Оценка по замеру: текст (автор, проверка, порады, вставки) ≈ ${ESTIMATE_TEXT_USD.toFixed(3)} + подготовка (карточки фото, признаки, план и ключи) ≈ ${ESTIMATE_PREP_BY_MODE[DEFAULT_PREP_MODE].toFixed(3)} — около <b>{cents(first)} цента</b> за статью, три статьи ≈ ${(first * 3).toFixed(2)}.
+              Знания по теме (≈ ${ESTIMATE_KNOW_USD.toFixed(3)}) считаются один раз на тему и ложатся на первую статью. Жёсткий потолок — ${COST_CAP_USD.toFixed(2)} на статью: при превышении статья останавливается.
               Деньги списываются только с ключа OpenRouter команды {team.name}.
             </p>
             <div className="text-[13px] text-muted">
