@@ -11,6 +11,9 @@
  *  - "vis-cheap": карточки зрения, план и ключи — один вызов gpt-6-luna-pro;
  *  - "vis-lp2": карточки зрения, план и ключи — два отдельных вызова gpt-6-luna-pro с промптами "v1" без изменений.
  * Состав режима — таблица PREP (карточки, один или два вызова на план и ключи, модель).
+ * С 25.12.2026 в режимах со слитым планом заголовки секций пишет отдельный короткий вызов (шаг «keys», engine: stepHeads):
+ * раскладку хвостов по карточкам и конструкции заголовков назначает код. Шаг «check» кроме словаря ловит повторы бытовых
+ * ситуаций, названия ходов в тексте и первое лицо; шаг «blocks» в конце доводит число упоминаний главного ключа до 4–8 (keyFix).
  * Защита расхода: потолок на статью (COST_CAP_USD) — при превышении статья останавливается со статусом «stopped».
  * Статьи одной темы у команды идут строго по очереди (по номеру): так они не делят фото, образцы вставок и факты.
  * Статьи ставит в очередь прогон (runs.ts: createRun): у статьи есть runId и siteId. Перед каждым шагом проверяется прогон
@@ -22,7 +25,7 @@
 import { Prisma, type FashionArticle } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { NCFG } from "./engine/cfg";
-import { L6, LP, STRONG, TERRA26, blockCheck26, codeCheck, nDraft, nIns, nLayout, nLayoutStr, nTips, stepKeys, stepKnow, stepPlan, stepPlanKeys, stepTag, type Art, type CallJson, type Engine, type Keys, type KeysRaw, type KnowItem, type NIns, type Ph20, type Plan20 } from "./engine/core";
+import { L6, LP, STRONG, TERRA26, blockCheck26, codeCheck, keyFix, nDraft, nIns, nLayout, nLayoutStr, nTips, stepHeads, stepKeys, stepKnow, stepPlan, stepPlanKeys, stepTag, type Art, type CallJson, type Engine, type Keys, type KeysRaw, type KnowItem, type NIns, type Ph20, type Plan20 } from "./engine/core";
 import { FashionAiError, callJson, spentOf, type AiCtx } from "./ai";
 import { addRunKnowCost, pauseRun, refreshRun, runGate } from "./runState";
 import { bankOf, bankProblem, factsOf, gloss, liveOf } from "./bankFiles";
@@ -56,12 +59,21 @@ export const PREP: Record<PrepMode, { cards: "vision" | "db"; merged: boolean; m
  * Переменная окружения FASHION_PREP_MODE — рубильник без правки кода (например v1).
  */
 export const DEFAULT_PREP_MODE: PrepMode = isPrepMode(process.env.FASHION_PREP_MODE) ? process.env.FASHION_PREP_MODE : "vis-cheap";
-/** Оценка для окна запуска, $: текст статьи (автор, проверка, порады, вставки) и подготовка по режимам — средние замера 24.12.2026 (зрение — на 22 показанных фото). */
-export const ESTIMATE_TEXT_USD = 0.035;
-export const ESTIMATE_PREP_BY_MODE: Record<PrepMode, number> = { v1: 0.0385, "vis-lp2": 0.015, "vis-cheap": 0.013, db: 0.0185, "db-cheap": 0.005, "db-lp2": 0.0055 };
+/**
+ * Оценка для окна запуска, $: текст статьи (автор, проверки, порады, вставки) и подготовка по режимам (зрение — на 22 показанных фото).
+ * Замер 25.12.2026 после правок заголовков, повторов, ярлыков ходов и главного ключа (4 темы × 2 статьи, те же фото и план, что у «до»):
+ * статья $0,0490 → $0,0529. Прибавка: шаг заголовков +$0,0012 (в подготовке слитых режимов), проверки с адресной правкой и доводкой
+ * ключа $0,0004 → $0,0027, автор $0,0093 → $0,0098 (длиннее задание). Судьи (три судьи, одна пачка с эталоном, 24 оценки на вариант;
+ * язык / факты / живость / польза): до 6,79 / 7,50 / 6,00 / 7,08, после 6,79 / 7,83 / 6,04 / 7,08. Три первых варианта правок судьи
+ * ставили ниже «до» (живость до −1,2): запрет повторов без меню сцен сушил текст, а заголовки уезжали к чужим карточкам.
+ */
+export const ESTIMATE_TEXT_USD = 0.0375;
+export const ESTIMATE_PREP_BY_MODE: Record<PrepMode, number> = { v1: 0.0385, "vis-lp2": 0.015, "vis-cheap": 0.0145, db: 0.02, "db-cheap": 0.0065, "db-lp2": 0.0055 };
 export const ESTIMATE_PREP_USD = ESTIMATE_PREP_BY_MODE[DEFAULT_PREP_MODE];
 /** Знания по теме (Terra) — один раз на тему, $. */
 export const ESTIMATE_KNOW_USD = 0.006;
+/** Отдельный шаг заголовков секций в режимах со слитым планом; FASHION_HEADS=off — вернуть заголовки плана (рубильник без правки кода). */
+const HEADS_ON = process.env.FASHION_HEADS !== "off";
 const LEASE_SECONDS = 15 * 60;
 const MAX_ATTEMPTS = 3;
 
@@ -72,12 +84,12 @@ export const STEP_LABEL: Record<StepKey, string> = {
   tags: "Признаки фото",
   know: "Знания по теме",
   plan: "План и заголовки",
-  keys: "Ключи и хвосты",
+  keys: "Заголовки с хвостами",
   draft: "Автор",
-  check: "Проверка словарём",
+  check: "Проверка словарём и повторов",
   tips: "Порады",
   ins: "Вставки",
-  blocks: "Проверка блоков",
+  blocks: "Проверка блоков и главного ключа",
   render: "Вёрстка",
 };
 export const STATUS_LABEL: Record<string, string> = { pending: "В очереди", processing: "Пишется", done: "Готова", error: "Ошибка", stopped: "Остановлена" };
@@ -235,7 +247,12 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
       return { data: { plan: r.plan }, note: `заголовок: ${r.plan.h1_plain}`, model: planModel, extra: { title: String(r.plan.h1_plain).slice(0, 300) } };
     }
     case "keys": {
-      if (prep.merged && data.keys) return { note: "ключи и хвосты получены вместе с планом", model: "" };
+      if (prep.merged && data.keys) {
+        // Ключи и хвосты уже получены вместе с планом; заголовки секций пишет отдельный короткий вызов по раскладке кода.
+        if (!HEADS_ON) return { note: "ключи и хвосты получены вместе с планом", model: "" };
+        const h = await stepHeads({ cfg, t: c.topic, ps: data.photos ?? [], plan: data.plan as Plan20, call: c.call }, data.keys, LP, a.seq);
+        return { data: { keys: { ...data.keys, h2: h.h2 } }, note: h.note, model: LP };
+      }
       const keysModel = prep.model;
       const raw = await suggestionsOf(c);
       const r = await stepKeys({ t: c.topic, ps: data.photos ?? [], plan: data.plan as Plan20, call: c.call }, raw, keysModel);
@@ -264,8 +281,10 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
     }
     case "blocks": {
       const before = (data.art as Art).steps.length;
-      const art = await blockCheck26(engine(c, []), data.art as Art);
-      return { data: { art }, note: art.steps.length > before ? lastNote(art) : "блоков для проверки нет", model: LP };
+      const checked = await blockCheck26(engine(c, []), data.art as Art);
+      const blocksNote = checked.steps.length > before ? lastNote(checked) : "блоков для проверки нет";
+      const art = await keyFix(engine(c, []), checked);
+      return { data: { art }, note: `${blocksNote}; ${lastNote(art)}`, model: LP };
     }
     case "render":
       return { note: "", model: "" };

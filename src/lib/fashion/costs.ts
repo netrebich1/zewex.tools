@@ -6,9 +6,9 @@ export type StepCost = { step: string; cost: number };
 
 export const COST_GROUPS = [
   { key: "photos", label: "Фото (разбор)", steps: ["photos", "tags"] },
-  { key: "plan", label: "План и ключи", steps: ["plan", "keys"] },
+  { key: "plan", label: "План, ключи и заголовки", steps: ["plan", "keys"] },
   { key: "draft", label: "Текст автора", steps: ["draft"] },
-  { key: "check", label: "Проверка языка", steps: ["check", "blocks"] },
+  { key: "check", label: "Проверка языка, повторов и ключа", steps: ["check", "blocks"] },
   { key: "tips", label: "Порады", steps: ["tips"] },
   { key: "ins", label: "Вставки", steps: ["ins"] },
   // У статей без прогона (написаны до 25.12.2026) знания темы лежат в шагах первой статьи темы; у статей прогона — в разовых расходах прогона.

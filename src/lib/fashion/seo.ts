@@ -6,7 +6,7 @@
 import type { Art, Keys } from "./engine/core";
 
 const STOP = new Set(["на", "з", "із", "зі", "у", "в", "і", "й", "та", "для", "до", "як", "що", "за", "по", "під", "над", "при"]);
-const tok = (s: unknown): string[] => String(s ?? "").toLowerCase().replace(/-/g, " ").match(/[a-zа-яіїєґ'ʼ’]+/g) ?? [];
+export const tok = (s: unknown): string[] => String(s ?? "").toLowerCase().replace(/-/g, " ").match(/[a-zа-яіїєґ'ʼ’]+/g) ?? [];
 
 function eq(a: string, b: string): boolean {
   let n = 0;
@@ -18,7 +18,7 @@ function eq(a: string, b: string): boolean {
 }
 
 /** Сколько раз фраза встречается в тексте (слова фразы по порядку, в окне win слов). */
-function has(phrase: string, toks: string[], win = 7): number {
+export function has(phrase: string, toks: string[], win = 7): number {
   const ps = tok(phrase).filter((w) => !STOP.has(w));
   if (!ps.length) return 0;
   let n = 0, i = 0;
@@ -42,6 +42,12 @@ function has(phrase: string, toks: string[], win = 7): number {
     i++;
   }
   return n;
+}
+
+/** Заголовок содержит фразу: все её слова в любом порядке, с учётом падежа («френч квадрат» ↔ «Френч на квадратних нігтях»). */
+function inHeading(phrase: string, heading: unknown): boolean {
+  const hs = tok(heading), ps = tok(phrase).filter((w) => !STOP.has(w));
+  return ps.length > 0 && ps.every((w) => hs.some((x) => eq(x, w)));
 }
 
 type Sec = { h2?: string; p?: string; alt?: string; caption?: string; tip?: unknown; ins?: { type?: string; text?: string; lead?: string; items?: string[] } };
@@ -79,7 +85,8 @@ export function seoReport(art: Art, keys: Keys | null, mainFallback: string): Se
     inFirst100: !!main && has(main, tok(art.w1?.intro).slice(0, 100)) > 0,
     mainCount,
     per150: Math.round((mainCount / Math.max(T.length, 1)) * 150 * 100) / 100,
-    h2WithTail: secs.filter((s) => [...clean, main].some((t) => t && has(t, tok(s.h2)) > 0)).length,
+    // С 25.12.2026 порядок слов хвоста в заголовке не важен: в читаемой форме прилагательное встаёт перед существительным.
+    h2WithTail: secs.filter((s) => [...clean, main].some((t) => t && inHeading(t, s.h2))).length,
     sections: secs.length,
     tailsUsed: clean.filter((t) => has(t, T) > 0).length,
     tailsTotal: clean.length,
