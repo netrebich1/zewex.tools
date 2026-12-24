@@ -5233,3 +5233,127 @@ model FashionState {
   stats       Json?
   updatedAt   DateTime  @updatedAt
 }
+
+/// «CRM Pinterest → Тесты»: журнал тестов по монетизации (просьба владельца 24.12.2026). Одна запись = одна правка рекламы на сайте:
+/// что сделали, было / стало, как проверено, как откатить. network: ezoic | adsense | control (контрольный сайт — рекламу не меняли).
+/// База (30 дней до правки) замораживается при заведении: PrjRevStat хранит дни не вечно. «После» считается на лету и замораживается
+/// командой freeze (scripts/projects/mon-tests.ts). Суммы в USD, визиты — по счёту Ezoic.
+model PrjMonTest {
+  id         String   @id @default(uuid()) @db.Char(36)
+  /// Номер в журнале (тот же, что во вкладке «Тесты по монетизации» таблицы Pinterest CRM); контрольные — с 901
+  num        Int      @unique
+  day        String   @db.VarChar(10)
+  site       String   @db.VarChar(190)
+  network    String   @db.VarChar(12)
+  title      String   @db.Text
+  before     String?  @db.Text
+  after      String?  @db.Text
+  verify     String?  @db.Text
+  rollback   String?  @db.Text
+  checkDay   String?  @db.VarChar(10)
+  result     String?  @db.Text
+  baseDays   Int?
+  baseVisits Int?
+  baseEz     Float?
+  baseAds    Float?
+  aftDays    Int?
+  aftVisits  Int?
+  aftEz      Float?
+  aftAds     Float?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([site, day])
+}
+
+/// Настройка темы для написания (вторая часть инструмента): украинский ключ и конфиг темы для движка.
+/// Отдельно от FashionTopic, потому что банк тем при пересчёте пересоздаётся; связь — по (teamId, vertical, core).
+model FashionTopicConfig {
+  id          String   @id @default(uuid()) @db.Char(36)
+  teamId      String   @db.VarChar(32)
+  vertical    String   @db.VarChar(16)
+  core        String   @db.VarChar(191)
+  /// Украинский главный ключ: предложен моделью, владелец может поправить перед запуском
+  ukKey       String   @db.VarChar(191)
+  /// Конфиг темы движка (NTopic): key, key_cap, en, implied, h1_tail, know_about, know_about_uk, hard + seeds (варианты запроса для подсказок)
+  config      Json
+  /// Знания по теме (nKnow) — одни на все статьи темы: { cost, items: [{id, text}] }
+  know        Json?
+  /// Сырые подсказки Google по ключу — одни на все статьи темы: { key, seeds, tails: [{q, n}] }
+  keysRaw     Json?
+  costUsd     Float    @default(0)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([teamId, vertical, core])
+}
+
+/// Статья генератора: одна строка = одна статья и одна задача очереди воркера (worker/fashion.ts).
+model FashionArticle {
+  id          String    @id @default(uuid()) @db.Char(36)
+  teamId      String    @db.VarChar(32)
+  vertical    String    @db.VarChar(16)
+  core        String    @db.VarChar(191)
+  ukKey       String    @db.VarChar(191)
+  /// Номер статьи по теме у команды (1, 2, 3…): от него зависят раскладка порад и вставок и «ходы» абзацев
+  seq         Int       @default(1)
+  /// pending | processing | done | error | stopped (остановлена по потолку расхода)
+  status      String    @default("pending") @db.VarChar(12)
+  /// Шаг, на котором статья сейчас (или на котором остановилась): photos | tags | know | plan | keys | draft | check | tips | ins | blocks | render
+  step        String    @default("photos") @db.VarChar(12)
+  /// Журнал шагов: [{ step, label, model, cost, sec }]
+  steps       Json?
+  costUsd     Float     @default(0)
+  title       String    @default("") @db.VarChar(300)
+  /// Рабочие данные конвейера: { topic, photos, tags, plan, keys, layout, art }
+  data        Json?
+  html        String?   @db.LongText
+  /// SEO-метрики готовой статьи (src/lib/fashion/seo.ts)
+  seo         Json?
+  error       String?   @db.Text
+  attempts    Int       @default(0)
+  retryAt     DateTime?
+  workerId    String?
+  leaseUntil  DateTime?
+  createdById String
+  createdAt   DateTime  @default(now())
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  updatedAt   DateTime  @updatedAt
+  photos      FashionPhotoUse[]
+
+  @@index([teamId, vertical, core])
+  @@index([status, createdAt])
+  @@index([teamId, createdAt])
+}
+
+/// Фото, занятое статьёй генератора: одно фото (по отпечатку файла) — один раз на команду.
+model FashionPhotoUse {
+  id         String         @id @default(uuid()) @db.Char(36)
+  teamId     String         @db.VarChar(32)
+  sha256     String         @db.VarChar(64)
+  articleId  String         @db.Char(36)
+  /// ArtPhoto.id исходного размещения
+  artPhotoId String         @db.VarChar(40)
+  position   Int            @default(0)
+  createdAt  DateTime       @default(now())
+  article    FashionArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, sha256])
+  @@index([articleId])
+}
+
+/// Фото, которое модель зрения не подтвердила для темы (не по теме, коллаж, текст поверх) или которое не открылось:
+/// в следующих статьях этой темы его не предлагаем.
+model FashionPhotoSkip {
+  id        String   @id @default(uuid()) @db.Char(36)
+  teamId    String   @db.VarChar(32)
+  vertical  String   @db.VarChar(16)
+  core      String   @db.VarChar(191)
+  sha256    String   @db.VarChar(64)
+  reason    String   @default("") @db.VarChar(300)
+  createdAt DateTime @default(now())
+
+  @@unique([teamId, vertical, core, sha256])
+}
