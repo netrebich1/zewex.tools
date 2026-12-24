@@ -16,6 +16,15 @@ export const PROJECT_SLUG = "fashion";
 export type FashionSlot = "text_main" | "vision";
 export type AiCtx = { userId: string; teamId: string; refId?: string };
 
+/**
+ * Тариф OpenAI flex через OpenRouter (25.12.2026): та же модель и тот же ответ, цена вдвое ниже обычной. По счетам провайдера
+ * на пробных вызовах: gpt-6.1-terra $0,00300 → $0,00151, gpt-6-luna-pro $0,00078 → $0,00036, gpt-6-luna с фото $0,00024 → $0,00012;
+ * время ответа то же. Если flex занят, OpenRouter в том же запросе уходит на обычный тариф (как у Gemini в adapters.ts).
+ * FASHION_FLEX=off — рубильник без правки кода: все вызовы снова идут по обычному тарифу.
+ */
+export const FLEX_ON = process.env.FASHION_FLEX !== "off";
+const FLEX_ROUTE = { order: ["openai/flex", "openai"], allow_fallbacks: true };
+
 /** Одновременных запросов инструмента на один ключ (в тестах — 6 статей разом, у каждой по одному запросу). */
 const KEY_CONCURRENCY = 8;
 const TIMEOUT_MS = 300_000;
@@ -75,7 +84,7 @@ export async function callJson(ctx: AiCtx, model: string, system: string, user: 
         userId: ctx.userId,
         projectSlug: PROJECT_SLUG,
         slotKey: slot,
-        payload: { messages, temperature, max_tokens: maxTokens, response_format: { type: "json_object" }, reasoning: { effort: "none" } },
+        payload: { messages, temperature, max_tokens: maxTokens, response_format: { type: "json_object" }, reasoning: { effort: "none" }, ...(FLEX_ON && model.startsWith("openai/") ? { provider: FLEX_ROUTE } : {}) },
         model: `openrouter:${model}`,
         timeoutMs: TIMEOUT_MS,
         meta: { teamId: ctx.teamId, refId: ctx.refId },

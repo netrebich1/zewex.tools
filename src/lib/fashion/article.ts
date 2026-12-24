@@ -25,8 +25,8 @@
 import { Prisma, type FashionArticle } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { NCFG } from "./engine/cfg";
-import { L6, LP, STRONG, TERRA26, blockCheck26, codeCheck, keyFix, nDraft, nIns, nLayout, nLayoutStr, nTips, stepHeads, stepKeys, stepKnow, stepPlan, stepPlanKeys, stepTag, type Art, type CallJson, type Engine, type Keys, type KeysRaw, type KnowItem, type NIns, type Ph20, type Plan20 } from "./engine/core";
-import { FashionAiError, callJson, spentOf, type AiCtx } from "./ai";
+import { BLOCKS_SLIM, BLOCKS_V1, L6, LP, STRONG, TERRA26, blockCheck26, codeCheck, keyFix, nDraft, nIns, nLayout, nLayoutStr, nTips, stepHeads, stepKeys, stepKnow, stepPlan, stepPlanKeys, stepTag, type Art, type CallJson, type Engine, type Keys, type KeysRaw, type KnowItem, type NIns, type Ph20, type Plan20 } from "./engine/core";
+import { FLEX_ON, FashionAiError, callJson, spentOf, type AiCtx } from "./ai";
 import { addRunKnowCost, pauseRun, refreshRun, runGate } from "./runState";
 import { bankOf, bankProblem, factsOf, gloss, liveOf } from "./bankFiles";
 import { pickPhotos } from "./photos";
@@ -66,12 +66,26 @@ export const DEFAULT_PREP_MODE: PrepMode = isPrepMode(process.env.FASHION_PREP_M
  * ключа $0,0004 → $0,0027, автор $0,0093 → $0,0098 (длиннее задание). Судьи (три судьи, одна пачка с эталоном, 24 оценки на вариант;
  * язык / факты / живость / польза): до 6,79 / 7,50 / 6,00 / 7,08, после 6,79 / 7,83 / 6,04 / 7,08. Три первых варианта правок судьи
  * ставили ниже «до» (живость до −1,2): запрет повторов без меню сцен сушил текст, а заголовки уезжали к чужим карточкам.
+ *
+ * Замер «до 4 центов» 25.12.2026 (те же 4 темы × 2 статьи, те же фото и план): статья $0,0529 → $0,0250. Что дало: тариф OpenAI flex
+ * (все вызовы вдвое дешевле, см. FLEX_ON в ai.ts) и «сжатые» порады и вставки (BLOCKS_SLIM в engine/core.ts: вход сильной модели
+ * 14,9 → 11,5 тыс. токенов). По шагам: фото $0,0110 → $0,0055, план, ключи и заголовки $0,0055 → $0,0029, автор $0,0098 → $0,0049,
+ * проверки $0,0027 → $0,0014, порады $0,0131 → $0,0053, вставки $0,0109 → $0,0051. Судьи (три судьи, одна пачка с эталоном, 24 оценки
+ * на вариант; язык / факты / живость / польза): было 6,75 / 7,92 / 5,12 / 6,58, стало 6,67 / 7,54 / 5,50 / 6,96.
+ * Отклонено судьями: порады и вставки дешёвой моделью (польза и факты −0,6…−2,0), разбор фото в низком разрешении (карточка хуже
+ * в 8 случаях из 10 в трёх нишах из четырёх). Без flex (FASHION_FLEX=off) статья стоит около $0,049 — оценка ниже это учитывает.
  */
-export const ESTIMATE_TEXT_USD = 0.0375;
-export const ESTIMATE_PREP_BY_MODE: Record<PrepMode, number> = { v1: 0.0385, "vis-lp2": 0.015, "vis-cheap": 0.0145, db: 0.02, "db-cheap": 0.0065, "db-lp2": 0.0055 };
+const FX = FLEX_ON ? 1 : 2;
+export const ESTIMATE_TEXT_USD = 0.0175 * FX;
+export const ESTIMATE_PREP_BY_MODE: Record<PrepMode, number> = { v1: 0.0195 * FX, "vis-lp2": 0.0075 * FX, "vis-cheap": 0.0085 * FX, db: 0.01 * FX, "db-cheap": 0.0035 * FX, "db-lp2": 0.003 * FX };
 export const ESTIMATE_PREP_USD = ESTIMATE_PREP_BY_MODE[DEFAULT_PREP_MODE];
 /** Знания по теме (Terra) — один раз на тему, $. */
-export const ESTIMATE_KNOW_USD = 0.006;
+export const ESTIMATE_KNOW_USD = 0.003 * FX;
+/**
+ * Порады и вставки: сколько образцов банка и какой план статьи получает сильная модель. По умолчанию «сжато» (2 образца на блок,
+ * уже написанные порады в плане статьи — началом); FASHION_BLOCKS=v1 — как до 25.12.2026 (4 образца, порады целиком).
+ */
+const BLOCKS = process.env.FASHION_BLOCKS === "v1" ? BLOCKS_V1 : BLOCKS_SLIM;
 /** Отдельный шаг заголовков секций в режимах со слитым планом; FASHION_HEADS=off — вернуть заголовки плана (рубильник без правки кода). */
 const HEADS_ON = process.env.FASHION_HEADS !== "off";
 const LEASE_SECONDS = 15 * 60;
@@ -269,14 +283,14 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
     }
     case "tips": {
       const E = engine(c, []);
-      const L = nLayout(E, a.seq * 17 + 3, 6, await banOf(a));
+      const L = nLayout(E, a.seq * 17 + 3, 6, await banOf(a), BLOCKS.refs);
       const layout: LayoutSaved = { tipIdx: [...L.tipIdx], refs: L.refs, bt: L.bt, plan: L.plan, str: nLayoutStr(E, L) };
       const used = { ex: Object.values(L.plan).flatMap((x) => x.ex.map((b) => String(b.id))), facts: Object.values(L.plan).filter((x) => !x.ex.length).map((x) => String(x.item.id)) };
-      const art = await nTips(E, data.art as Art, L.bt, L.refs);
+      const art = await nTips(E, data.art as Art, L.bt, L.refs, BLOCKS);
       return { data: { art, layout }, note: lastNote(art), model: TERRA26, extra: { usedBank: json(used) } };
     }
     case "ins": {
-      const art = await nIns(engine(c, []), data.art as Art, data.layout?.plan ?? {});
+      const art = await nIns(engine(c, []), data.art as Art, data.layout?.plan ?? {}, BLOCKS);
       return { data: { art }, note: lastNote(art), model: TERRA26 };
     }
     case "blocks": {

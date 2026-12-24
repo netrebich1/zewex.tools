@@ -397,14 +397,14 @@ export function nScore(E: Pick<Engine, "cfg" | "t">, b: any, tg: any, strict: st
   return miss || !hard || s < cfg.min ? 0 : s;
 }
 export type NIns = { type: string; item: any; ex: any[] };
-export function nLayout(E: Engine, seed: number, target: number, ban: Set<string>): { tipIdx: Set<number>; refs: Record<number, any[]>; bt: Record<number, any>; plan: Record<number, NIns> } {
+export function nLayout(E: Engine, seed: number, target: number, ban: Set<string>, nRefs = 4): { tipIdx: Set<number>; refs: Record<number, any[]>; bt: Record<number, any>; plan: Record<number, NIns> } {
   const cfg = E.cfg; const order = E.plan.order; const tags = E.tags; const tOf = (k: number) => tags.find((x) => Number(x.k) === k) ?? {};
   const used = new Set<string>(ban); const moveN: Record<string, number> = {};
-  // порады: шесть на статью, по четыре примера банка на каждую
+  // порады: шесть на статью, по nRefs примеров банка на каждую (в бою два, см. BLOCKS_SLIM)
   const tipsBank = E.bank("tips"); const tipIdx = new Set<number>(); const refs: Record<number, any[]> = {}; const bt: Record<number, any> = {};
   const tryTip = (i: number) => {
     const tg = tOf(order[i]);
-    const sc = tipsBank.filter((b) => !used.has(b.id) && (moveN[b.move] ?? 0) < 2).map((b, j) => ({ b, s: nScore(E, b, tg, cfg.strict) + rnd26(seed, i * 500 + j) * 0.9 })).filter((x) => x.s >= cfg.min).sort((a, b) => b.s - a.s).slice(0, 4).map((x) => x.b);
+    const sc = tipsBank.filter((b) => !used.has(b.id) && (moveN[b.move] ?? 0) < 2).map((b, j) => ({ b, s: nScore(E, b, tg, cfg.strict) + rnd26(seed, i * 500 + j) * 0.9 })).filter((x) => x.s >= cfg.min).sort((a, b) => b.s - a.s).slice(0, nRefs).map((x) => x.b);
     if (sc.length < 2) return false;
     for (const b of sc) used.add(b.id); moveN[sc[0].move] = (moveN[sc[0].move] ?? 0) + 1;
     tipIdx.add(i); refs[order[i]] = sc; bt[order[i]] = sc[0]; return true;
@@ -426,7 +426,7 @@ export function nLayout(E: Engine, seed: number, target: number, ban: Set<string
       }
       const ok = strictTags ? strictHit > 0 : true;
       return { b, s: ok ? s + (strictTags ? 0 : 0.5) + rnd26(seed, i * 500 + j) * 0.9 : -1 };
-    }).filter((x) => x.s >= 0).sort((a, b) => b.s - a.s).slice(0, 4).map((x) => x.b);
+    }).filter((x) => x.s >= 0).sort((a, b) => b.s - a.s).slice(0, nRefs).map((x) => x.b);
     if (sc.length < 2) return false;
     for (const b of sc) used.add(b.id); moveN[sc[0].move] = (moveN[sc[0].move] ?? 0) + 1;
     tipIdx.add(i); refs[order[i]] = sc; bt[order[i]] = sc[0]; return true;
@@ -460,7 +460,7 @@ export function nLayout(E: Engine, seed: number, target: number, ban: Set<string
       const bb = best as { i: number; s: number; item: any }; let ex: any[] = [];
       if (isP) {
         const tg = tOf(order[bb.i]);
-        ex = banks[ty].filter((b) => !used.has(b.id)).map((b, j) => ({ b, s: nScore(E, b, tg, cfg.strict) + rnd26(seed, j) * 0.9 })).filter((x) => x.s >= cfg.min).sort((a, b) => b.s - a.s).slice(0, 4).map((x) => x.b);
+        ex = banks[ty].filter((b) => !used.has(b.id)).map((b, j) => ({ b, s: nScore(E, b, tg, cfg.strict) + rnd26(seed, j) * 0.9 })).filter((x) => x.s >= cfg.min).sort((a, b) => b.s - a.s).slice(0, nRefs).map((x) => x.b);
         if (ex.length < 2) continue;
         for (const b of ex) { used.add(b.id); ban.add(b.id); }
       } else { used.add(bb.item.id); ban.add(bb.item.id); }
@@ -471,30 +471,42 @@ export function nLayout(E: Engine, seed: number, target: number, ban: Set<string
 }
 export const nLayoutStr = (E: Pick<Engine, "plan">, L: ReturnType<typeof nLayout>) => E.plan.order.map((_k, i) => (L.tipIdx.has(i) ? "TIP" : L.plan[i] ? `${L.plan[i].type}:${L.plan[i].item.id}` : "·")).join(" | ");
 
-export async function nTips(E: Engine, a0: Art, bt: Record<number, any>, refs: Record<number, any[]>): Promise<Art> {
+/**
+ * Сколько материала получает сильная модель на порады и вставки. Замер «до 4 центов» 25.12.2026 (8 статей, три судьи по блокам,
+ * два круга, оценки язык / факты / живость / польза): «как было» (4 образца банка на блок, порады в плане статьи целиком) —
+ * порады 7,2 / 8,2 / 6,5 / 6,5, вставки из практики 8,0 / 7,9 / 6,8 / 6,7; «сжато» (2 образца, порады в плане началом) —
+ * порады 7,9 / 8,4 / 7,2 / 7,0, вставки из практики 8,0 / 8,2 / 7,0 / 6,7. Вход модели 14,9 → 11,5 тыс. токенов на статью.
+ * Дешёвая модель (gpt-6-luna-pro, gpt-5.6-luna) на этих шагах судьями отклонена: польза и верность фактам ниже на 0,6–2 балла.
+ */
+export type BlockOpts = { refs: number; slim: boolean };
+export const BLOCKS_V1: BlockOpts = { refs: 4, slim: false };
+export const BLOCKS_SLIM: BlockOpts = { refs: 2, slim: true };
+const headWords = (t: string, n: number) => { const w = String(t ?? "").split(/\s+/).filter(Boolean); return w.length > n ? `${w.slice(0, n).join(" ")}…` : w.join(" "); };
+
+export async function nTips(E: Engine, a0: Art, bt: Record<number, any>, refs: Record<number, any[]>, o: BlockOpts = BLOCKS_V1): Promise<Art> {
   const cfg = E.cfg; const a = clone(a0); const ps = E.ps; const secs: any[] = a.w1.sections;
   const target = secs.map((s, i) => ({ s, i })).filter((x) => bt[x.s.k]); if (!target.length) return a;
   const outline = `ВСТУП: ${a.w1.intro}\n\nСЕКЦІЇ СТАТТІ ПО ПОРЯДКУ:\n${secs.map((s, i) => `${i + 1}. ${s.h2}`).join("\n")}`;
-  const body = target.map((x) => `### s${x.i + 1} «${x.s.h2}»\nКАРТКА:\n${card20(ps, x.s.k)}\nАБЗАЦ РЕДАКТОРКИ: ${x.s.p}\n${(refs[x.s.k] ?? []).map((b) => `ЗРАЗОК (${b.trick}): ${b.text}`).join("\n")}`).join("\n\n");
+  const body = target.map((x) => `### s${x.i + 1} «${x.s.h2}»\nКАРТКА:\n${card20(ps, x.s.k)}\nАБЗАЦ РЕДАКТОРКИ: ${x.s.p}\n${(refs[x.s.k] ?? []).slice(0, o.refs).map((b) => `ЗРАЗОК (${b.trick}): ${b.text}`).join("\n")}`).join("\n\n");
   const user = `${outline}\n\n${cfg.units_upper}, ДО ЯКИХ ПОТРІБНА ПОРАДА:\n\n${body}\n\nТільки JSON: {"tips":[{"id":"s1","tip":""}]} – ${target.length} записів.`;
   const r = await E.call(TERRA26, cfg.tips_sys, user, 1900, 0.8); let n = 0;
   for (const t of (r.json?.tips ?? []) as any[]) { const s = secs[Number(String(t.id).replace("s", "")) - 1]; if (s && t.tip) { s.tip = String(t.tip); n++; } }
   a.cost += r.cost; a.sec += r.sec; a.steps.push({ step: `порады сильной моделью (${n} из ${target.length})`, model: TERRA26, cost: r.cost, sec: r.sec });
   return a;
 }
-export async function nIns(E: Engine, a0: Art, plan: Record<number, NIns>): Promise<Art> {
+export async function nIns(E: Engine, a0: Art, plan: Record<number, NIns>, o: BlockOpts = BLOCKS_V1): Promise<Art> {
   const cfg = E.cfg; const a = clone(a0); const ps = E.ps; const secs: any[] = a.w1.sections;
   const idx = Object.keys(plan).map(Number).filter((i) => secs[i]).sort((x, y) => x - y); if (!idx.length) return a;
-  const outline = `ВСТУП: ${a.w1.intro}\n\nСЕКЦІЇ СТАТТІ ПО ПОРЯДКУ:\n${secs.map((s, i) => `${i + 1}. ${s.h2}${s.tip ? `\n   (уже є порада: ${s.tip})` : ""}`).join("\n")}`;
+  const outline = `ВСТУП: ${a.w1.intro}\n\nСЕКЦІЇ СТАТТІ ПО ПОРЯДКУ:\n${secs.map((s, i) => `${i + 1}. ${s.h2}${s.tip ? `\n   (уже є порада: ${o.slim ? headWords(s.tip, 14) : s.tip})` : ""}`).join("\n")}`;
   const body = idx.map((i) => {
     const p = plan[i], s = secs[i]; const f = p.item;
     const src = cfg.ins_pract.includes(p.type)
-      ? p.ex.map((b) => `ЗРАЗОК: ${b.format === "checklist" ? `${b.lead} | ${(b.items ?? []).join(" | ")}` : b.text}`).join("\n")
+      ? p.ex.slice(0, o.refs).map((b) => `ЗРАЗОК: ${b.format === "checklist" ? `${b.lead} | ${(b.items ?? []).join(" | ")}` : b.text}`).join("\n")
       : `ФАКТ: ${f.claim_uk}\nджерело: ${srcName26(f)}${f.type === "price" ? `; салон: ${f.who}` : f.type === "expert" ? `; експерт: ${f.who}` : ""}; коли: ${f.when}`;
     return `### s${i + 1} «${s.h2}» – ТИП: ${p.type} «${cfg.ins_names[p.type]}»\nКАРТКА:\n${card20(ps, s.k)}\nАБЗАЦ: ${s.p}\n${src}`;
   }).join("\n\n");
   const user = `${outline}\n\n${cfg.units_upper}, ДО ЯКИХ ПОТРІБНА ВСТАВКА:\n\n${body}\n\nТільки JSON: {"ins":[{"id":"s1","text":"","lead":"","items":[]}]} – ${idx.length} записів; для checklist заповни lead та items, для решти – text.`;
-  const r = await E.call(TERRA26, cfg.ins_sys, user, 2800, 0.8);
+  const r = await E.call(TERRA26, o.refs === 4 ? cfg.ins_sys : cfg.ins_sys.replace("чотири записи редакційного банку", "записи редакційного банку"), user, 2800, 0.8);
   const g = E.gloss; const rules: Array<{ re: string; to: string }> = [...(g.items as GlossItem[]).filter((x) => x.mode === "replace"), ...g.euphony.rules];
   const fix = (t0: string) => { let s = String(t0 ?? ""); for (const ru of rules) s = s.replace(new RegExp(ru.re, "g"), (...m) => ru.to.replace(/\$(\d)/g, (_x, d) => m[Number(d)] ?? "")); return s.trim(); };
   let n = 0; const kinds: string[] = [];
@@ -579,6 +591,9 @@ function autoFix(E: Pick<Engine, "gloss">, a0: Art): { a: Art; n: number } {
   return { a, n };
 }
 const NEW_KINDS = ["sit", "label", "first"];
+// Модель иногда возвращает в «new» и соседнее предложение: после замены оно стоит в тексте дважды подряд (замер 25.12.2026:
+// в двух статьях из восьми судьи нашли дословный повтор пары предложений). Второй экземпляр убираем.
+const dropTwin = (t: string): string => { const ss = sentences(t); const out = ss.filter((x, i) => x.length < 25 || ss.indexOf(x) === i); return out.length === ss.length ? t : out.join(" "); };
 export async function codeCheck(E: Engine, a0: Art, baseSits: Record<string, number> = {}): Promise<Art> {
   const { a, n: nAuto } = autoFix(E, a0); const units = unitsOf(a); const ps = E.ps;
   const flags0 = scanArt(E, a, baseSits); const paras0 = new Set(flags0.map((f) => f.i)).size;
@@ -595,7 +610,7 @@ export async function codeCheck(E: Engine, a0: Art, baseSits: Record<string, num
     for (const f of (r.json?.fixes ?? []) as Array<{ id: string; old: string; new: string }>) {
       if (!f?.old || !f?.new) continue;
       const i = units.findIndex((u) => u.id === String(f.id)); const u = units[i];
-      if (u && u.get().includes(f.old)) { u.set(u.get().replace(f.old, f.new)); nFix++; touched.add(i); }
+      if (u && u.get().includes(f.old)) { u.set(dropTwin(u.get().replace(f.old, f.new))); nFix++; touched.add(i); }
     }
   }
   const leftF = scanArt(E, a, baseSits); const k0 = kinds(flags0), k1 = kinds(leftF);
