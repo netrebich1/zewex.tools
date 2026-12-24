@@ -6,6 +6,10 @@ import { ALL_TEAMS } from "./bank";
 import { VERTICALS, isVertical, type Vertical } from "./vertical";
 
 export const BASE_PATH = "/discovery/fashion";
+/** Страница темы: настройка украинского ключа, запуск написания и статьи темы. */
+export const topicPath = (teamId: string, vertical: string, core: string) => `${BASE_PATH}/topic?${new URLSearchParams({ team: teamId, v: vertical, core }).toString()}`;
+export const articlesPath = (teamId?: string) => `${BASE_PATH}/articles${teamId ? `?team=${encodeURIComponent(teamId)}` : ""}`;
+export const articlePath = (id: string) => `${BASE_PATH}/articles/${id}`;
 /** Больше строк в таблицу не отдаём: остальное находится поиском и порогом. */
 export const MAX_ROWS = 1000;
 

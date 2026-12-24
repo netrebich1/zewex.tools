@@ -1,0 +1,116 @@
+/**
+ * Fashion генератор: вёрстка готовой статьи (перенос тестового art11.py). Обложка-коллаж из трёх фото, H1, вступление,
+ * оглавление, секции (фото, подпись и «Джерело», абзац, блок порады и блок вставки с названиями ниши), блок порад, заключение.
+ * Фото стоят по адресу на сайте (не внутри файла). `articleBody` — то, что копируется кнопкой «Скопировать HTML»;
+ * `articlePage` — отдельная страница предпросмотра со стилями.
+ */
+import type { Art, Ph20, Plan20 } from "./engine/core";
+
+/** Названия блоков по нишам: порада, проверка, «чего» в оглавлении, чей прайс в источнике цен. */
+const NI: Record<string, [string, string, string, string]> = {
+  nails: ["Порада майстрині", "Перевірте в салоні", "дизайнів", "прайс салону"],
+  hairstyles: ["Порада стилістки", "Перевірте перед виходом", "зачісок", "прайс салону"],
+  haircuts: ["Порада перукарки", "Перевірте в кріслі", "стрижок", "прайс салону"],
+  "hair-color": ["Порада колористки", "Перевірте в салоні", "варіантів", "прайс салону"],
+};
+
+const e = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+const safeUrl = (u: unknown) => (/^https?:\/\//i.test(String(u ?? "")) ? e(u) : "");
+
+type Fact = { who?: string; when?: string; source_url?: string; source_name?: string };
+type Ins = { type: string; text?: string; lead?: string; items?: string[]; fact?: Fact };
+type Sec = { k: number; h2?: string; caption?: string; alt?: string; p?: string; tip?: string; ins?: Ins };
+
+export function articleBody(p: { niche: string; art: Art; photos: Ph20[]; plan: Plan20 }): string {
+  const ni = NI[p.niche] ?? NI.nails;
+  const ICON: Record<string, [string, string]> = {
+    say_to_master: ["Що сказати майстрові", "say"], upkeep: ["Як носитиметься", "up"], expert: ["Порада експерта", "exp"], tip: [ni[0], "tip"],
+    not_for: ["Кому не підійде", "nf"], substitute: ["Чим замінити", "sub"], myth_reality: ["Міф і правда", "myth"], checklist: [ni[1], "chk"],
+    celeb: ["Хто носив", "celeb"], runway: ["Звідки тренд", "run"], care: ["Догляд", "care"], price: ["Скільки коштує", "price"],
+  };
+  const block = (kind: string, body: string, src = "") => {
+    const [t, c] = ICON[kind] ?? [kind, "tip"];
+    return `<aside class="b b-${c}"><div class="bl">${e(t)}</div>${body}${src}</aside>`;
+  };
+  const ph = new Map(p.photos.map((x) => [Number(x.k), x]));
+  const w1 = p.art.w1 ?? {};
+  const w2 = p.art.w2 ?? {};
+  const secs = (w1.sections ?? []) as Sec[];
+  const h1 = w2.h1 || p.plan.h1_plain || p.plan.h1_angle || "";
+  const out: string[] = [];
+  if (secs.length) {
+    const cover = [secs[0], secs[Math.floor(secs.length / 2)], secs[secs.length - 1]].map((s) => safeUrl(ph.get(Number(s.k))?.url));
+    out.push(`<div class="cover">${cover.map((u) => `<div style="background-image:url('${u}')"></div>`).join("")}</div>`);
+  }
+  out.push(`<h1>${e(h1)}</h1>`);
+  out.push(`<p class="lead">${e(w1.intro)}</p>`);
+  out.push(`<details class="toc"><summary>Зміст: ${secs.length} ${ni[2]}</summary><ol>${secs.map((s, i) => `<li><a href="#s${i + 1}">${e(s.h2)}</a></li>`).join("")}</ol></details>`);
+  secs.forEach((s, i) => {
+    const photo = ph.get(Number(s.k));
+    const cap = e(s.caption).replace(/[. ]+$/, "");
+    const name = e(photo?.creditName || photo?.sourceDomain || "");
+    const link = safeUrl(photo?.creditUrl);
+    const src = name ? ` <span class="src">Джерело: ${link ? `<a href="${link}" rel="nofollow noopener" target="_blank">${name}</a>` : name}</span>` : "";
+    out.push(`<section id="s${i + 1}"><h2><span class="n">${i + 1}</span>${e(s.h2)}</h2>`);
+    out.push(`<figure><img loading="lazy" src="${safeUrl(photo?.url)}" alt="${e(s.alt || s.caption)}"><figcaption>${cap}.${src}</figcaption></figure>`);
+    out.push(`<p>${e(s.p)}</p>`);
+    if (s.tip) out.push(block("tip", `<p>${e(s.tip)}</p>`));
+    const x = s.ins;
+    if (x) {
+      let from = "";
+      const f = x.fact;
+      if (f) {
+        if (x.type === "price") from = `<div class="bs">Джерело цін: ${ni[3]} ${e(f.who)}, ${e(f.when)}</div>`;
+        else from = `<div class="bs">Джерело: ${safeUrl(f.source_url) ? `<a href="${safeUrl(f.source_url)}" rel="nofollow noopener" target="_blank">${e(f.source_name)}</a>` : e(f.source_name)}</div>`;
+      }
+      const body = x.type === "checklist" ? `<p>${e(x.lead)}</p><ul class="cl">${(x.items ?? []).map((it) => `<li>${e(it)}</li>`).join("")}</ul>` : `<p>${e(x.text)}</p>`;
+      out.push(block(x.type, body, from));
+    }
+    out.push("</section>");
+  });
+  if (w2.tips_p || w2.tips_list?.length) {
+    out.push(`<section><h2>${e(p.plan.tips_h2 || "Що варто запам’ятати")}</h2>`);
+    if (w2.tips_p) out.push(`<p>${e(w2.tips_p)}</p>`);
+    if (w2.tips_list?.length) out.push(`<ul class="sum">${(w2.tips_list as string[]).map((t) => `<li>${e(t)}</li>`).join("")}</ul>`);
+    out.push("</section>");
+  }
+  if (w2.outro) out.push(`<p class="outro">${e(w2.outro)}</p>`);
+  return out.join("\n");
+}
+
+export const ARTICLE_CSS = `
+:root{--ink:#1f1d1a;--mute:#6f6a63;--line:#e7e1d8;--bg:#fffdf9}
+*{box-sizing:border-box}body{font:18px/1.7 Georgia,"Times New Roman",serif;color:var(--ink);background:var(--bg);max-width:780px;margin:0 auto;padding:20px 22px 80px}
+.cover{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;aspect-ratio:16/9;border-radius:14px;overflow:hidden}.cover div{background-size:cover;background-position:center 20%}
+h1{font-size:38px;line-height:1.15;margin:26px 0 14px;letter-spacing:-.01em}
+.lead{font-size:20px;line-height:1.6;color:#33302b}
+.toc{font:15px/1.5 system-ui,Arial,sans-serif;border:1px solid var(--line);border-radius:12px;padding:12px 18px;margin:22px 0;background:#fff}.toc summary{cursor:pointer;font-weight:600}.toc ol{columns:2;column-gap:28px;margin:12px 0 4px;padding-left:22px}.toc a{color:#5b4630;text-decoration:none}.toc li{break-inside:avoid;margin-bottom:4px}
+section{margin-top:52px}
+h2{font-size:26px;line-height:1.25;margin:0 0 16px;display:flex;gap:14px;align-items:baseline}
+h2 .n{font:600 15px/1 system-ui,Arial,sans-serif;color:#fff;background:#b08a5b;border-radius:99px;min-width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;transform:translateY(-3px);flex:none}
+figure{margin:0 0 18px}img{width:100%;height:auto;border-radius:14px;display:block;background:#f1ece4}
+figcaption{font:14px/1.45 system-ui,Arial,sans-serif;color:var(--mute);margin-top:8px}.src{white-space:nowrap;opacity:.85}.src a{color:inherit}
+.b{margin:20px 0;padding:16px 20px 16px 22px;border-radius:12px;border-left:5px solid;font-size:17px;line-height:1.62}
+.b p{margin:0}.bl{font:700 12px/1 system-ui,Arial,sans-serif;letter-spacing:.09em;text-transform:uppercase;margin-bottom:9px}
+.bs{font:13px/1.4 system-ui,Arial,sans-serif;color:var(--mute);margin-top:10px}.bs a{color:inherit}
+.b-tip{background:#faf4ea;border-color:#b08a5b}.b-tip .bl{color:#8a6535}
+.b-nf{background:#fbeeee;border-color:#c56a6a}.b-nf .bl{color:#a24545}
+.b-sub{background:#eef6ee;border-color:#6aa372}.b-sub .bl{color:#3f7a48}
+.b-myth{background:#f2eefb;border-color:#8a74c9}.b-myth .bl{color:#5f49a3}
+.b-chk{background:#eef4fb;border-color:#5f8fc7}.b-chk .bl{color:#3b6aa3}
+.b-celeb{background:#fdf0f5;border-color:#cf6f98}.b-celeb .bl{color:#a8436f}
+.b-run{background:#f1f1f1;border-color:#4a4a4a}.b-run .bl{color:#2b2b2b}
+.b-care{background:#ecf7f7;border-color:#4fa3a3}.b-care .bl{color:#2e7c7c}
+.b-say{background:#eaf3ff;border-color:#3f7fd1}.b-say .bl{color:#2a5ea3}
+.b-up{background:#f3f6e9;border-color:#8fa63f}.b-up .bl{color:#5f7320}
+.b-exp{background:#fff1e6;border-color:#d98a45}.b-exp .bl{color:#a35d1c}
+.b-price{background:#fff7dc;border-color:#d1a52c}.b-price .bl{color:#8f6c0a}
+.cl{list-style:none;margin:10px 0 0;padding:0}.cl li{position:relative;padding-left:30px;margin:8px 0}.cl li:before{content:"";position:absolute;left:0;top:5px;width:17px;height:17px;border:2px solid #5f8fc7;border-radius:5px;background:#fff}
+.sum{padding-left:22px}.sum li{margin:8px 0}.outro{margin-top:40px;padding-top:24px;border-top:1px solid var(--line);font-size:19px}
+@media(max-width:560px){body{font-size:17px;padding:14px}h1{font-size:29px}h2{font-size:22px}.toc ol{columns:1}}
+`;
+
+/** Страница предпросмотра: тело статьи + стили. noindex и no-referrer: страница служебная, сайты-источники фото не должны видеть адрес портала. */
+export function articlePage(title: string, body: string): string {
+  return `<!DOCTYPE html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${e(title)}</title><style>${ARTICLE_CSS}</style></head><body>\n${body}\n</body></html>\n`;
+}

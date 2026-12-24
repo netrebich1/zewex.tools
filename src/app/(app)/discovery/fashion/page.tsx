@@ -6,8 +6,9 @@ import { Alert, Badge, Card, Empty, PageHeader, sp, type SearchParams } from "@/
 import { ShowMoreRows } from "@/components/ui/ShowMore";
 import { FashionNav } from "@/components/fashion/FashionNav";
 import { requestFashionRebuild } from "@/actions/fashion";
-import { BIG_WIDTH, PHOTOS_PER_ARTICLE } from "@/lib/fashion/bank";
-import { BASE_PATH, MAX_ROWS, MIN_OPTIONS, SORTS, loadBank, parseFilter, teamOptions } from "@/lib/fashion/query";
+import { ALL_TEAMS, BIG_WIDTH, PHOTOS_PER_ARTICLE } from "@/lib/fashion/bank";
+import { BASE_PATH, MAX_ROWS, MIN_OPTIONS, SORTS, articlesPath, loadBank, parseFilter, teamOptions, topicPath } from "@/lib/fashion/query";
+import { hasEngine } from "@/lib/fashion/topic";
 import { VERTICAL_LABEL } from "@/lib/fashion/vertical";
 import { fmtDate } from "@/lib/utils";
 
@@ -26,6 +27,8 @@ export default async function FashionHome({ searchParams }: { searchParams: Prom
     return `${BASE_PATH}?${p.toString()}`;
   };
   const pending = !!state?.requestedAt && (!state.builtAt || state.requestedAt > state.builtAt);
+  const engine = hasEngine(filter.vertical);
+  const oneTeam = filter.teamId !== ALL_TEAMS;
   const all = summary.reduce((a, s) => ({ topics: a.topics + (s.row?.topics ?? 0), cap: a.cap + (s.row?.capacityTopics ?? 0) }), { topics: 0, cap: 0 });
 
   return (
@@ -34,7 +37,7 @@ export default async function FashionHome({ searchParams }: { searchParams: Prom
       <PageHeader
         title="Fashion генератор"
         subtitle={`Статьи под Google на наших фото, по ${PHOTOS_PER_ARTICLE} фото на статью. В банке только фото, которые прошли проверку при написании и опубликованы на сайтах (включая добор мешапа). Здесь видно, какие темы есть и сколько раз каждую можно написать на непересекающихся фото.`}
-        actions={<button type="button" className="btn-brand opacity-50 cursor-not-allowed" disabled title="Появится в следующей части">Запуск написания — следующая часть</button>}
+        actions={<Link href={articlesPath(filter.teamId === ALL_TEAMS ? undefined : filter.teamId)} className="btn-ghost">Написанные статьи</Link>}
       />
 
       {state?.error && <div className="mb-4"><Alert tone="danger">Последний пересчёт не удался: {state.error}</Alert></div>}
@@ -116,7 +119,7 @@ export default async function FashionHome({ searchParams }: { searchParams: Prom
         {rows.length === 0 ? (
           <Empty title="Тем под фильтр нет" hint={state?.builtAt ? "Снимите порог по фото, очистите поиск или выберите другую тематику или команду." : "Банк ещё не посчитан: нажмите «Пересчитать» и обновите страницу через 1–2 минуты."} />
         ) : (
-          <Card title={`${VERTICAL_LABEL[filter.vertical]}: темы${total > rows.length ? ` (показаны первые ${rows.length} из ${total})` : ""}`} description={`Тема — ключ статьи без приставки и года. «Можно написать» — строгие фото темы, делённые на ${PHOTOS_PER_ARTICLE}. Крупные — строгие фото шириной от ${BIG_WIDTH} px.`}>
+          <Card title={`${VERTICAL_LABEL[filter.vertical]}: темы${total > rows.length ? ` (показаны первые ${rows.length} из ${total})` : ""}`} description={`Тема — ключ статьи без приставки и года. «Можно написать» — строгие фото темы, делённые на ${PHOTOS_PER_ARTICLE}. Крупные — строгие фото шириной от ${BIG_WIDTH} px: в статью идут только они. ${engine ? "«Написать статью» открывает тему: украинский ключ, число статей, цена." : "Написание для одежды в работе: её конвейер отличается и пока не перенесён."}`}>
             <div className="table-wrap">
               <table className="table">
                 <thead>
@@ -128,11 +131,12 @@ export default async function FashionHome({ searchParams }: { searchParams: Prom
                     <th className="col-md">Крупных фото</th>
                     <th>Можно написать статей</th>
                     <th>Уже написано</th>
+                    <th>Написание</th>
                   </tr>
                 </thead>
                 <tbody>
                   <ShowMoreRows
-                    colSpan={7}
+                    colSpan={8}
                     initial={100}
                     step={200}
                     noun="тем"
@@ -151,6 +155,12 @@ export default async function FashionHome({ searchParams }: { searchParams: Prom
                           <td className="col-md tabular-nums">{num(r.photosBig)}</td>
                           <td className="tabular-nums font-semibold">{num(r.capacity)}</td>
                           <td className="tabular-nums">{num(r.written)}</td>
+                          <td>
+                            {!engine ? <button type="button" className="btn-ghost btn-sm opacity-50 cursor-not-allowed" disabled title="Конвейер одежды отличается и ещё не перенесён">в работе</button>
+                              : !oneTeam ? <span className="help">выберите команду</span>
+                              : r.photosBig < PHOTOS_PER_ARTICLE ? <span className="help">мало крупных фото</span>
+                              : <Link href={topicPath(filter.teamId, filter.vertical, r.core)} className="btn-brand btn-sm whitespace-nowrap">Написать статью</Link>}
+                          </td>
                         </tr>
                       );
                     })}

@@ -550,6 +550,28 @@ if (discoveryFashion) {
     update: {},
     create: { projectId: fashionProject.id, key: "text_main", name: "Тексты статей", capability: "CHAT", description: "Написание статей генератора (подключается на этапе запуска написания)", preferProviders: "openrouter" },
   });
+  // Написание статей (24.12.2026): слот зрения и правила обоих слотов для каждой команды, у которой есть свой ключ OpenRouter.
+  // Модель в правиле — запасная: движок сам задаёт модель каждого шага (src/lib/fashion/engine/core.ts). Готовые правила не трогаем.
+  const fashionText = await prisma.slot.findUnique({ where: { projectId_key: { projectId: fashionProject.id, key: "text_main" } } });
+  const fashionVision = await prisma.slot.upsert({
+    where: { projectId_key: { projectId: fashionProject.id, key: "vision" } },
+    update: {},
+    create: { projectId: fashionProject.id, key: "vision", name: "Карточки фото (зрение)", capability: "CHAT", description: "Модель смотрит каждое фото статьи и описывает, что на нём видно; фото не по теме отсеиваются (openai/gpt-6-luna)", preferProviders: "openrouter" },
+  });
+  const orFashion = await prisma.provider.findUnique({ where: { slug: "openrouter" } });
+  if (orFashion && fashionText) {
+    for (const team of await prisma.team.findMany({ select: { id: true, name: true } })) {
+      const key = await prisma.apiKey.findFirst({ where: { teamId: team.id, providerId: orFashion.id, status: "ACTIVE" }, orderBy: { createdAt: "asc" } });
+      if (!key) continue;
+      for (const [slot, modelId] of [[fashionText, "openai/gpt-6-luna-pro"], [fashionVision, "openai/gpt-6-luna"]]) {
+        if (await prisma.binding.findFirst({ where: { scope: "TEAM_PROJECT", slotId: slot.id, teamId: team.id } })) continue;
+        const model = await prisma.model.findUnique({ where: { providerId_modelId: { providerId: orFashion.id, modelId } } });
+        if (!model) continue;
+        await prisma.binding.create({ data: { scope: "TEAM_PROJECT", slotId: slot.id, teamId: team.id, providerId: orFashion.id, modelId: model.id, apiKeyId: key.id } });
+        console.log(`fashion: rule ${slot.key} → ${team.name} / ${modelId}`);
+      }
+    }
+  }
 }
 // ───────────────────────────── Стилист: каталог вещей магазинов, образы и аналоги (команда Zewex) ─────────────────────────────
 const stylistSection = await prisma.section.findUnique({ where: { slug: "stylist" } });

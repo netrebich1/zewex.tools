@@ -112,6 +112,14 @@ export async function rebuildFashionBank(): Promise<{ topics: number; ms: number
     return { all: set.size, strict: s, big: b };
   };
 
+  // «Уже написано»: готовые статьи генератора по теме — у команды и у всех команд вместе (строки банка пересоздаются, счётчик берётся заново).
+  const written = new Map<string, number>();
+  for (const g of await prisma.fashionArticle.groupBy({ by: ["teamId", "vertical", "core"], where: { status: "done" }, _count: { _all: true } })) {
+    for (const teamId of [g.teamId, ALL_TEAMS]) {
+      const k = `${teamId}|${g.vertical}|${g.core}`;
+      written.set(k, (written.get(k) ?? 0) + g._count._all);
+    }
+  }
   const topicRows: Prisma.FashionTopicCreateManyInput[] = [];
   const byTotal = new Map<string, Array<{ strictCount: number; photos: Set<number> }>>();
   const ready = new Map<string, number>();
@@ -127,6 +135,7 @@ export async function rebuildFashionBank(): Promise<{ topics: number; ms: number
       id: randomUUID(), teamId: t.teamId, vertical: t.vertical, core: t.core,
       examples: [...t.examples.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 3).map((e) => e[0]),
       skipped: isSkipped(t.core), articles: t.articles, photosAll: c.all, photosStrict: c.strict, photosBig: c.big, capacity,
+      written: written.get(`${tk}|${t.core}`) ?? 0,
     });
   }
 
@@ -151,7 +160,6 @@ export async function rebuildFashionBank(): Promise<{ topics: number; ms: number
   }
   for (const v of VERTICALS) if (!totals.has(`${ALL_TEAMS}|${v}`)) summaryRows.push({ teamId: ALL_TEAMS, vertical: v });
 
-  // «Уже написано» появится вместе с генерацией: счётчик будет пересчитываться здесь из таблицы написанных статей.
   const ops: Prisma.PrismaPromise<unknown>[] = [prisma.fashionTopic.deleteMany({}), prisma.fashionSummary.deleteMany({})];
   for (let i = 0; i < topicRows.length; i += 500) ops.push(prisma.fashionTopic.createMany({ data: topicRows.slice(i, i + 500) }));
   ops.push(prisma.fashionSummary.createMany({ data: summaryRows }));

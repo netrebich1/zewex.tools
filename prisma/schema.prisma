@@ -5311,6 +5311,8 @@ model FashionArticle {
   html        String?   @db.LongText
   /// SEO-метрики готовой статьи (src/lib/fashion/seo.ts)
   seo         Json?
+  /// Что статья заняла из банков: id образцов вставок и id фактов — следующие статьи их не повторяют
+  usedBank    Json?
   error       String?   @db.Text
   attempts    Int       @default(0)
   retryAt     DateTime?

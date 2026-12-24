@@ -1,0 +1,205 @@
+/**
+ * Fashion генератор: подбор 20 фото под статью из базы сервиса «Статьи» (вместо тестового nPick). Статьи только читаются.
+ * Берём фото темы и команды по «строгому» правилу банка (bank.ts): статья опубликована (publishedAt и wpUrl), фото не исключено,
+ * есть адрес в WordPress, а сам файл стоял хотя бы в одной обычной (не мешап) опубликованной статье женских сценариев.
+ * Дополнительно: ширина от 700 px, один файл (sha256) один раз, файл ещё не занят этим генератором у команды (FashionPhotoUse)
+ * и не отклонён для этой темы раньше (FashionPhotoSkip).
+ * Кандидатов берём с запасом и показываем модели зрения (карточка ниши с полями on_topic / problem, как в nPick): в статью идут
+ * первые 20 подтверждённых. Картинки не скачиваются: модель получает адрес фото на сайте (wpUrl), перед этим адрес проверяется.
+ */
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/db";
+import { splitKeyword } from "@/lib/copy/keys";
+import { BIG_WIDTH, PHOTOS_PER_ARTICLE } from "./bank";
+import { SCENARIO_NUMBERS, verticalOf, type Vertical } from "./vertical";
+import type { NCfg, NTopic } from "./engine/cfg";
+import { L6, type CallJson, type Ph20 } from "./engine/core";
+
+/** Сколько кандидатов показываем модели зрения в первой порции и всего на статью. */
+const FIRST_BATCH = PHOTOS_PER_ARTICLE + 8;
+const MAX_CHECKED = 70;
+const VISION_CONCURRENCY = 6;
+
+export type Candidate = { id: string; sha: string; url: string; articleId: string; sourceDomain: string; creditName: string; creditUrl: string; aiScore: number; sig: string; own: boolean };
+
+const stripTags = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+
+/** «Джерело» под фото — как на сайтах: из подписи фото (ссылка и название источника), иначе домен источника. */
+export function creditOf(caption: string, sourceDomain: string, sourcePageUrl: string): { name: string; url: string } {
+  const a = /<a\s[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i.exec(caption ?? "");
+  if (a && /^https?:\/\//i.test(a[1]) && stripTags(a[2])) return { name: stripTags(a[2]).slice(0, 120), url: a[1].slice(0, 1000) };
+  const plain = stripTags(caption ?? "").replace(/^(photo credit|image credit|courtesy of|source|credit|via|photo by|photo)\s*:?\s*/i, "").trim();
+  const name = (plain && plain.length <= 80 ? plain : "") || sourceDomain || "";
+  return { name, url: /^https?:\/\//i.test(sourcePageUrl ?? "") ? sourcePageUrl.slice(0, 1000) : "" };
+}
+
+/** Детерминированная «случайность» для порядка кандидатов (номер статьи меняет порядок). */
+function hash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0) / 4294967296;
+}
+
+/** Все свободные фото темы у команды, уже в порядке показа модели зрения: сначала разные статьи, разные признаки и разные источники. */
+export async function topicCandidates(p: { teamId: string; vertical: Vertical; core: string; cfg: NCfg; seq: number }): Promise<{ list: Candidate[]; articles: number; total: number }> {
+  const arts = await prisma.$queryRaw<Array<{ id: string; keyword: string; number: number | null; mashup: bigint | number }>>(Prisma.sql`
+    SELECT a.id, a.keyword, r.number, (c.articleId IS NOT NULL OR r.forCopy = 1) AS mashup
+    FROM Article a
+    JOIN ArtRecipe r ON r.id = a.recipeId
+    LEFT JOIN CopyArticle c ON c.articleId = a.id
+    WHERE a.teamId = ${p.teamId} AND a.publishedAt IS NOT NULL AND a.wpUrl IS NOT NULL AND r.number IN (${Prisma.join(SCENARIO_NUMBERS)})`);
+  const mine = new Map<string, boolean>();
+  for (const a of arts) {
+    if (verticalOf(a.number, a.keyword).vertical !== p.vertical) continue;
+    if (splitKeyword(a.keyword).core !== p.core) continue;
+    mine.set(a.id, Number(a.mashup) === 1);
+  }
+  type Row = { id: string; articleId: string; sha256: string; wpUrl: string; caption: string; sourceDomain: string; sourcePageUrl: string; facts: unknown; aiScore: number | null };
+  const bySha = new Map<string, Row & { own: boolean }>();
+  const ids = [...mine.keys()];
+  for (let i = 0; i < ids.length; i += 1000) {
+    const rows = await prisma.$queryRaw<Row[]>(Prisma.sql`
+      SELECT id, articleId, sha256, wpUrl, caption, sourceDomain, sourcePageUrl, facts, aiScore FROM ArtPhoto
+      WHERE articleId IN (${Prisma.join(ids.slice(i, i + 1000))}) AND excluded = 0 AND wpUrl IS NOT NULL AND wpUrl <> '' AND sha256 IS NOT NULL AND width >= ${BIG_WIDTH}
+      ORDER BY id`);
+    for (const r of rows) {
+      const own = mine.get(r.articleId) === false; // стояло в обычной статье этой же темы — проверку прошло
+      const prev = bySha.get(r.sha256);
+      if (!prev || (own && !prev.own) || (own === prev.own && (r.aiScore ?? 0) > (prev.aiScore ?? 0))) bySha.set(r.sha256, { ...r, own });
+    }
+  }
+  const total = bySha.size;
+  // Строгое правило для фото, которые в этой теме стоят только в мешапе: файл должен стоять в любой обычной опубликованной статье.
+  const toCheck = [...bySha.values()].filter((r) => !r.own).map((r) => r.sha256);
+  const strict = new Set<string>();
+  for (let i = 0; i < toCheck.length; i += 500) {
+    const rows = await prisma.$queryRaw<Array<{ s: string }>>(Prisma.sql`
+      SELECT DISTINCT p.sha256 s FROM ArtPhoto p
+      JOIN Article a ON a.id = p.articleId
+      JOIN ArtRecipe r ON r.id = a.recipeId
+      LEFT JOIN CopyArticle c ON c.articleId = a.id
+      WHERE p.sha256 IN (${Prisma.join(toCheck.slice(i, i + 500))}) AND p.excluded = 0 AND p.wpUrl IS NOT NULL AND p.wpUrl <> ''
+        AND a.publishedAt IS NOT NULL AND a.wpUrl IS NOT NULL AND r.number IN (${Prisma.join(SCENARIO_NUMBERS)}) AND c.articleId IS NULL AND r.forCopy = 0`);
+    for (const r of rows) strict.add(r.s);
+  }
+  const shas = [...bySha.keys()];
+  const busy = new Set<string>();
+  for (let i = 0; i < shas.length; i += 1000) {
+    const part = shas.slice(i, i + 1000);
+    const [used, skipped] = await Promise.all([
+      prisma.fashionPhotoUse.findMany({ where: { teamId: p.teamId, sha256: { in: part } }, select: { sha256: true } }),
+      prisma.fashionPhotoSkip.findMany({ where: { teamId: p.teamId, vertical: p.vertical, core: p.core, sha256: { in: part } }, select: { sha256: true } }),
+    ]);
+    for (const r of [...used, ...skipped]) busy.add(r.sha256);
+  }
+  const framingNot = p.cfg.framing_not ? new RegExp(p.cfg.framing_not, "i") : null;
+  const pool: Candidate[] = [];
+  for (const r of bySha.values()) {
+    if (busy.has(r.sha256) || (!r.own && !strict.has(r.sha256))) continue;
+    const f = (r.facts && typeof r.facts === "object" ? r.facts : {}) as Record<string, unknown>;
+    if (framingNot && framingNot.test(String(f.framing ?? ""))) continue;
+    const sig = p.cfg.sig_keys.map((k) => String(f[k] ?? "").toLowerCase().split(/[ ,]/).slice(0, 2).join(" ")).join("|");
+    const credit = creditOf(r.caption, r.sourceDomain, r.sourcePageUrl);
+    pool.push({ id: r.id, sha: r.sha256, url: r.wpUrl, articleId: r.articleId, sourceDomain: r.sourceDomain, creditName: credit.name, creditUrl: credit.url, aiScore: r.aiScore ?? 0, sig: sig.replace(/\|/g, "").trim() ? sig : "", own: r.own });
+  }
+  // Порядок: оценка проверки от 9 — вперёд, внутри — перемешано (у каждой статьи темы свой порядок).
+  pool.sort((a, b) => Number(b.aiScore >= 9) - Number(a.aiScore >= 9) || hash(`${a.sha}|${p.seq}`) - hash(`${b.sha}|${p.seq}`));
+  const out: Candidate[] = [];
+  const taken = new Set<string>(), seenArt = new Set<string>(), seenSig = new Set<string>(), seenDom = new Set<string>();
+  for (const pass of [{ art: true, sig: true, dom: true }, { art: true, sig: true, dom: false }, { art: true, sig: false, dom: false }, { art: false, sig: false, dom: false }]) {
+    for (const c of pool) {
+      if (taken.has(c.sha)) continue;
+      if (pass.art && seenArt.has(c.articleId)) continue;
+      if (pass.sig && c.sig && seenSig.has(c.sig)) continue;
+      if (pass.dom && c.sourceDomain && seenDom.has(c.sourceDomain)) continue;
+      taken.add(c.sha); seenArt.add(c.articleId); if (c.sig) seenSig.add(c.sig); if (c.sourceDomain) seenDom.add(c.sourceDomain);
+      out.push(c);
+    }
+  }
+  return { list: out, articles: mine.size, total };
+}
+
+/** Открывается ли фото по адресу: 4xx/5xx — пропускаем; 404 и 410 — пропускаем насовсем. */
+async function urlState(url: string): Promise<"ok" | "gone" | "bad"> {
+  try {
+    const res = await fetch(url, { method: "HEAD", redirect: "follow", signal: AbortSignal.timeout(12_000), headers: { "User-Agent": "Mozilla/5.0" } });
+    if (res.status === 404 || res.status === 410) return "gone";
+    if (res.status === 405 || res.status === 501) return "ok";
+    return res.status >= 400 ? "bad" : "ok";
+  } catch {
+    return "bad";
+  }
+}
+
+async function mapLimit<T>(items: T[], limit: number, fn: (x: T) => Promise<void>): Promise<void> {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (i < items.length) await fn(items[i++]);
+  }));
+}
+
+// Подбор фото — по одному на команду за раз: две статьи одной темы не должны взять одни и те же фото.
+const chains = new Map<string, Promise<unknown>>();
+function exclusive<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const run = (chains.get(key) ?? Promise.resolve()).then(fn, fn);
+  chains.set(key, run.catch(() => undefined));
+  return run;
+}
+
+export type PickResult = { photos: Ph20[]; checked: number; rejected: number; pool: number };
+
+/**
+ * Подбирает 20 фото и закрепляет их за статьёй (`commit` выполняется под той же блокировкой, что и подбор).
+ * Ошибка «мало фото» — если подтверждённых меньше 20.
+ */
+export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: string; cfg: NCfg; t: NTopic; seq: number; call: CallJson; commit: (photos: Ph20[]) => Promise<void> }): Promise<PickResult> {
+  return exclusive(p.teamId, async () => {
+    const { list, articles, total } = await topicCandidates(p);
+    if (list.length < PHOTOS_PER_ARTICLE) throw new Error(`Мало свободных фото по теме: ${list.length} из нужных ${PHOTOS_PER_ARTICLE} (статей-доноров ${articles}, фото от ${BIG_WIDTH} px всего ${total}; остальные уже заняты, отклонены или не прошли строгую проверку).`);
+    const good: Array<Candidate & { card: Record<string, unknown>; visionCost: number }> = [];
+    const skips: Array<{ sha256: string; reason: string }> = [];
+    let checked = 0, rejected = 0, visionErrors = 0, lastError = "";
+    while (good.length < PHOTOS_PER_ARTICLE && checked < Math.min(list.length, MAX_CHECKED)) {
+      const need = PHOTOS_PER_ARTICLE - good.length;
+      const batch = list.slice(checked, Math.min(list.length, MAX_CHECKED, checked + (checked === 0 ? FIRST_BATCH : need + 4)));
+      checked += batch.length;
+      const cards = new Map<string, { card: Record<string, unknown>; cost: number }>();
+      await mapLimit(batch, VISION_CONCURRENCY, async (c) => {
+        const st = await urlState(c.url);
+        if (st !== "ok") {
+          if (st === "gone") skips.push({ sha256: c.sha, reason: "фото не открывается на сайте (404)" });
+          return;
+        }
+        try {
+          const r = await p.call(L6, "", [{ type: "text", text: p.cfg.card_prompt(p.t) }, { type: "image_url", image_url: { url: c.url, detail: "high" } }], 900, 0.2, false, "vision");
+          cards.set(c.sha, { card: r.json as Record<string, unknown>, cost: r.cost });
+        } catch (e) {
+          if ((e as { fatal?: boolean; stop?: boolean }).fatal || (e as { stop?: boolean }).stop) throw e;
+          visionErrors++;
+          lastError = e instanceof Error ? e.message : String(e);
+        }
+      });
+      for (const c of batch) {
+        const v = cards.get(c.sha);
+        if (!v) continue;
+        const problem = String(v.card.problem ?? "").trim();
+        if (v.card.on_topic === false || problem) {
+          rejected++;
+          skips.push({ sha256: c.sha, reason: (problem || "не по теме").slice(0, 300) });
+          continue;
+        }
+        if (good.length < PHOTOS_PER_ARTICLE) {
+          const card = { ...v.card };
+          delete card.on_topic;
+          delete card.problem;
+          good.push({ ...c, card, visionCost: v.cost });
+        }
+      }
+    }
+    if (skips.length) await prisma.fashionPhotoSkip.createMany({ data: skips.map((s) => ({ teamId: p.teamId, vertical: p.vertical, core: p.core, ...s })), skipDuplicates: true });
+    if (good.length < PHOTOS_PER_ARTICLE) throw new Error(`Модель зрения подтвердила ${good.length} фото из ${checked} показанных, нужно ${PHOTOS_PER_ARTICLE} (не по теме или с помехой: ${rejected}${visionErrors ? `, ошибок зрения: ${visionErrors} — ${lastError.slice(0, 160)}` : ""}).`);
+    const photos: Ph20[] = good.map((g, i) => ({ k: i + 1, id: g.id, sha: g.sha, url: g.url, sourceDomain: g.sourceDomain, creditName: g.creditName, creditUrl: g.creditUrl, card: g.card, visionCost: g.visionCost }));
+    await p.commit(photos);
+    return { photos, checked, rejected, pool: list.length };
+  });
+}
