@@ -55,7 +55,12 @@ export async function ensureLinks(a0: FashionArticle, log: (m: string) => void =
   const alive = new Map(targets.map((t) => [t.id, t]));
   const have = linksOf(a0);
   // ссылки на статьи, которых на сайте больше нет, убираем; адрес живой цели обновляем (мог смениться при повторной выгрузке)
-  const kept = have.filter((l) => alive.has(l.toId)).map((l) => ({ ...l, url: alive.get(l.toId)!.wpUrl }));
+  const kept0 = have.filter((l) => alive.has(l.toId)).map((l) => ({ ...l, url: alive.get(l.toId)!.wpUrl }));
+  const closeOf = (t: { vertical: string; core: string }) => (t.vertical === a0.vertical ? (t.core === a0.core ? 3 : 2.4) : HAIR.has(t.vertical) && HAIR.has(a0.vertical) ? 1.6 : 0.6);
+  // Ссылки на далёкие темы (ногти ↔ одежда), поставленные, пока близких статей на сайте не было, снимаются, как только близких
+  // набралось на норму: второй проход заменит их близкими.
+  const nearAll = targets.filter((t) => closeOf(t) >= 1.6);
+  const kept = nearAll.length >= LINKS_MIN ? kept0.filter((l) => closeOf(alive.get(l.toId)!) >= 1.6) : kept0;
   let changed = kept.length !== have.length || kept.some((l, i) => l.url !== have[i]?.url);
   // Дописываем, только если ссылок меньше минимума: статья с двумя ссылками не дёргает модель при каждой выгрузке и каждом втором проходе.
   const need = kept.length >= LINKS_MIN ? 0 : Math.min(LINKS_AIM - kept.length, LINKS_MAX - kept.length);
@@ -75,14 +80,19 @@ export async function ensureLinks(a0: FashionArticle, log: (m: string) => void =
     return { a: await save(kept, 0, `убраны ссылки на статьи, которых нет на сайте; осталось ${kept.length}`), changed: true };
   }
   const inbound = new Map((await prisma.fashionLink.groupBy({ by: ["toId"], where: { siteId: a0.siteId }, _count: { _all: true } })).map((r) => [r.toId, r._count._all]));
-  const close = (t: Target) => (t.vertical === a0.vertical ? (t.core === a0.core ? 3 : 2.4) : HAIR.has(t.vertical) && HAIR.has(a0.vertical) ? 1.6 : 0.6);
+  const close = closeOf;
   const ranked = free.map((t) => ({ t, s: close(t) - Math.min(inbound.get(t.id) ?? 0, 6) * 0.25 + hash(`${a0.id}|${t.id}`) * 0.5 })).sort((x, y) => y.s - x.s);
   // близких по теме берём до нормы; далёкие (другая тематика: ногти ↔ одежда) — только если близких на сайте нет совсем, а статей уже
   // достаточно (от 8): пока сайт наполняется, статья лучше подождёт близких соседей (их добавит второй проход)
   const near = ranked.filter((x) => close(x.t) >= 1.6).slice(0, need).map((x) => x.t);
-  const far = near.length || kept.length || targets.length < 8 ? [] : ranked.filter((x) => close(x.t) < 1.6).slice(0, LINKS_MIN).map((x) => x.t);
+  const waiting = await prisma.fashionArticle.count({ where: { siteId: a0.siteId, id: { not: a0.id }, status: { in: ["pending", "processing"] }, vertical: { in: HAIR.has(a0.vertical) ? [...HAIR] : [a0.vertical] } } });
+  const far = near.length || kept.length || targets.length < 8 || waiting > 0 ? [] : ranked.filter((x) => close(x.t) < 1.6).slice(0, LINKS_MIN).map((x) => x.t);
   const pick = [...near, ...far];
-  if (!pick.length) return { a: a0, changed };
+  if (!pick.length) {
+    if (!changed) return { a: a0, changed: false };
+    await prisma.fashionLink.deleteMany({ where: { fromId: a0.id, toId: { notIn: kept.map((l) => l.toId) } } });
+    return { a: await save(kept, 0, `ссылки пересмотрены, осталось ${kept.length}`), changed: true };
+  }
   const usedAnchors = new Map<string, string[]>();
   for (const r of await prisma.fashionLink.findMany({ where: { toId: { in: pick.map((t) => t.id) } }, select: { toId: true, anchor: true } })) usedAnchors.set(r.toId, [...(usedAnchors.get(r.toId) ?? []), r.anchor.toLowerCase()]);
   const busy = new Set(kept.map((l) => l.i));
@@ -90,6 +100,7 @@ export async function ensureLinks(a0: FashionArticle, log: (m: string) => void =
 Правила:
 - речення природно продовжує думку секції й називає, що читачка знайде в іншій статті, – без обіцянок і оцінок, без окличних знаків, без першої особи («я», «ми», «наш»), без слів «читайте», «дивіться», «за посиланням», «тут», «у статті»;
 - анкор познач подвійними квадратними дужками рівно один раз: [[...]]. Анкор – природна фраза на 2-5 слів, у якій є назва теми статті-цілі у відмінку, якого вимагає речення («до [[низького пучка на середнє волосся]]», «з [[мигдалеподібними нігтями]]»). Не роби анкором одне слово, дієслово чи ціле речення;
+- в анкорі немає цифр і року;
 - для кожної цілі подано анкори, які вже використано в інших статтях, – свій анкор зроби іншим;
 - різні цілі – у різні секції; не бери секції, позначені «зайнято»;
 - про статтю-ціль кажи тільки те, що видно з її назви та ключа: нічого не вигадуй.
@@ -110,7 +121,7 @@ export async function ensureLinks(a0: FashionArticle, log: (m: string) => void =
       const anchor = m[2].trim();
       const words = anchor.split(/\s+/).length;
       const plain = `${m[1]}${anchor}${m[3]}`;
-      if (/\[\[|\]\]/.test(m[1] + m[3]) || words < 2 || words > 6 || anchor.length > 70 || BAD_ANCHOR.test(anchor) || !anchorHasKey(anchor, t.ukKey)) continue;
+      if (/\[\[|\]\]/.test(m[1] + m[3]) || /\d/.test(anchor) || words < 2 || words > 6 || anchor.length > 70 || BAD_ANCHOR.test(anchor) || !anchorHasKey(anchor, t.ukKey)) continue;
       if (plain.length < 40 || plain.length > 240 || BAD_TEXT.test(plain) || (usedAnchors.get(t.id) ?? []).includes(anchor.toLowerCase())) continue;
       const after = /[.…]$/.test(m[3].trim()) ? m[3] : `${m[3].replace(/\s+$/, "")}.`;
       added.push({ i, before: m[1], anchor, after, url: t.wpUrl, toId: t.id });

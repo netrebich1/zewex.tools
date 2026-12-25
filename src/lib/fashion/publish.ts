@@ -26,7 +26,7 @@ import { articleWpBody, coverKs } from "./html";
 import { isBlockedSite } from "./runs";
 import { categoryFor, ensureSite } from "./site";
 import { yoastMeta } from "./meta";
-import { ensureLinks, linksOf, LINKS_MIN } from "./links";
+import { ensureLinks, linksOf } from "./links";
 import { refreshRun } from "./runState";
 
 export const PUB_LABEL: Record<string, string> = { queued: "ждёт выгрузки", working: "выгружается", draft: "черновик на сайте", published: "опубликована", error: "ошибка выгрузки" };
@@ -357,12 +357,11 @@ export async function relinkSite(siteId: string, signal: AbortSignal, log: (m: s
   if (rows.length < 2) return { checked: rows.length, updated: 0 };
   const creds = await fashionSiteCreds(siteId);
   const fsite = await prisma.fashionSite.findUnique({ where: { siteId } });
-  const live = new Set(rows.map((r) => r.id));
   let updated = 0;
   for (const row of rows) {
     if (signal.aborted) break;
-    const have = linksOf(row);
-    if (have.length >= LINKS_MIN && have.every((l) => live.has(l.toId))) continue;
+    // ensureLinks сама решает, нужно ли что-то менять (мало ссылок, цель снята с сайта, далёкая ссылка при появившихся близких);
+    // модель вызывается, только когда есть что дописать
     const r = await ensureLinks(row, log).catch(() => null);
     if (!r?.changed || !r.a.wpPostId) continue;
     try {

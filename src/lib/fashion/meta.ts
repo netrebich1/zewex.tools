@@ -93,7 +93,9 @@ export async function stepMeta(
   const seoFb = clip(`${capFirst(main)} 2027: ${form} ${t.h1_tail}`.replace(/\s+/g, " ").trim(), 62);
   const descFb = clip(intro, 153);
   const seoTitle = pick("seo_title", j.seo_title, 30, 66, seoFb, hasKey);
-  const seoDesc = pick("seo_desc", j.seo_desc, 100, 165, descFb);
+  // длинное описание обрезаем по последнему целому предложению (Google режет около 155–160 знаков), а не заменяем запасным
+  const sent = (v: unknown, max: number) => { const s = clean(v); if (s.length <= max) return s; const cut = s.slice(0, max + 1); const i = cut.lastIndexOf(". "); return i >= 90 ? cut.slice(0, i + 1) : s; };
+  const seoDesc = pick("seo_desc", sent(j.seo_desc, 160), 100, 160, descFb);
   const ogTitle = pick("discover_title", j.discover_title, 40, 100, h1, (s) => s.toLowerCase() !== seoTitle.toLowerCase());
   const ogDesc = pick("discover_desc", j.discover_desc, 60, 160, descFb);
   const xTitle = pick("social_title", j.social_title, 30, 80, h1);
