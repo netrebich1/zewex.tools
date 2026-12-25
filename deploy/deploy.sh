@@ -50,7 +50,7 @@ printf '30 3 * * * root /usr/local/bin/zewex-backup-db daily >> /var/log/zewex-b
 chmod 644 /etc/cron.d/zewex-tools-backup
 # Pins photo cache: capped at 5 GB, least recently read files go first (04:40).
 install -m 755 deploy/prune-photo-cache.sh /usr/local/bin/zewex-prune-photo-cache
-printf '40 4 * * * root /usr/local/bin/zewex-prune-photo-cache 5 >> /var/log/zewex-prune.log 2>&1\n' > /etc/cron.d/zewex-tools-prune
+printf '0 3 * * * root /usr/local/bin/zewex-prune-photo-cache 5 >> /var/log/zewex-prune.log 2>&1\n' > /etc/cron.d/zewex-tools-prune
 chmod 644 /etc/cron.d/zewex-tools-prune
 # Рейтинг просмотров у конкурентов за прошлый месяц: 1-го числа в 05:15 (около получаса, страница «Просмотры» в Новостях).
 install -m 755 deploy/news-views.sh /usr/local/bin/zewex-news-views
