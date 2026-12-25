@@ -63,7 +63,11 @@ export async function ensureLinks(a0: FashionArticle, log: (m: string) => void =
   const kept = nearAll.length >= LINKS_MIN ? kept0.filter((l) => closeOf(alive.get(l.toId)!) >= 1.6) : kept0;
   let changed = kept.length !== have.length || kept.some((l, i) => l.url !== have[i]?.url);
   // Дописываем, только если ссылок меньше минимума: статья с двумя ссылками не дёргает модель при каждой выгрузке и каждом втором проходе.
-  const need = kept.length >= LINKS_MIN ? 0 : Math.min(LINKS_AIM - kept.length, LINKS_MAX - kept.length);
+  const inbound = new Map((await prisma.fashionLink.groupBy({ by: ["toId"], where: { siteId: a0.siteId }, _count: { _all: true } })).map((r) => [r.toId, r._count._all]));
+  // «Сироты»: близкие по теме статьи, на которые на сайте ещё никто не ссылается (обычно последние в пачке). Ради них статья с двумя
+  // ссылками получает третью — иначе поздние статьи пачки остались бы без входящих ссылок.
+  const orphans = kept.length >= LINKS_MIN && kept.length < LINKS_AIM ? nearAll.filter((t) => !inbound.get(t.id) && !kept.some((l) => l.toId === t.id)) : [];
+  const need = kept.length >= LINKS_MIN ? (orphans.length ? 1 : 0) : Math.min(LINKS_AIM - kept.length, LINKS_MAX - kept.length);
   const save = async (links: InLink[], cost: number, note: string): Promise<FashionArticle> => {
     const steps = Array.isArray(a0.steps) ? (a0.steps as Prisma.JsonArray) : [];
     const fresh = await prisma.fashionArticle.findUniqueOrThrow({ where: { id: a0.id }, select: { data: true } });
@@ -73,13 +77,12 @@ export async function ensureLinks(a0: FashionArticle, log: (m: string) => void =
       data: { data, linkedAt: new Date(), costUsd: { increment: cost }, ...(cost > 0 || note ? { steps: [...steps, { step: "links", label: "Перелинковка", note, model: cost > 0 ? LP : "", cost, sec: 0 }] as Prisma.InputJsonValue } : {}) },
     });
   };
-  const free = targets.filter((t) => !kept.some((l) => l.toId === t.id));
+  const free = orphans.length ? orphans : targets.filter((t) => !kept.some((l) => l.toId === t.id));
   if (need <= 0 || !free.length) {
     if (!changed) return { a: a0, changed: false };
     await prisma.fashionLink.deleteMany({ where: { fromId: a0.id, toId: { notIn: kept.map((l) => l.toId) } } });
     return { a: await save(kept, 0, `убраны ссылки на статьи, которых нет на сайте; осталось ${kept.length}`), changed: true };
   }
-  const inbound = new Map((await prisma.fashionLink.groupBy({ by: ["toId"], where: { siteId: a0.siteId }, _count: { _all: true } })).map((r) => [r.toId, r._count._all]));
   const close = closeOf;
   const ranked = free.map((t) => ({ t, s: close(t) - Math.min(inbound.get(t.id) ?? 0, 6) * 0.25 + hash(`${a0.id}|${t.id}`) * 0.5 })).sort((x, y) => y.s - x.s);
   // близких по теме берём до нормы; далёкие (другая тематика: ногти ↔ одежда) — только если близких на сайте нет совсем, а статей уже
