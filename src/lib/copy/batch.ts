@@ -5,7 +5,7 @@
  */
 import { prisma } from "@/lib/db";
 import { copySettings } from "./build";
-import { AI_DOWN, audienceOf, buildCopyArticle, copySitesToday, siteNiches } from "./auto";
+import { AI_DOWN, audienceOf, buildCopyArticle, copySitesToday, seasonOfSet, siteNiches } from "./auto";
 import { SHARED_TEAM, VOL_CLASSES, VOL_LABEL, clusterWords, groupOf, isSeasonal, isSkipped, nicheLabel, topicSig } from "./keys";
 
 const ITEMS_PER_TICK = 30;
@@ -222,13 +222,13 @@ export async function copyBatchTick(): Promise<{ built: number; failed: number }
       if (aiDown || stopped.has(b.id)) return;
       {
         const site = await prisma.artSite.findUnique({ where: { id: it.siteId }, select: { id: true, teamId: true, name: true, nicheCode: true } });
-        const topic = it.topicId ? await prisma.copyTopic.findUnique({ where: { id: it.topicId }, select: { focus: true, titles: true } }) : null;
+        const topic = it.topicId ? await prisma.copyTopic.findUnique({ where: { id: it.topicId }, select: { focus: true, titles: true, setKey: true } }) : null;
         const row = !site ? null : it.topicId ? (topic ? { niche: it.niche, core: topic.focus, formulations: [] } : null)
           : await prisma.copyCore.findFirst({ where: { teamId: st.sharedBank ? SHARED_TEAM : site.teamId, niche: it.niche, core: it.core }, select: { niche: true, core: true, formulations: true } });
         let result: Awaited<ReturnType<typeof buildCopyArticle>>;
         if (!site) result = { ok: false, core: it.core, reason: "сайт удалён или выключен" };
         else if (!row) result = { ok: false, core: it.core, reason: it.topicId ? "темы больше нет в банке тем" : "ядра больше нет в карте" };
-        else result = await buildCopyArticle(site, st, row, { ...(topic ? { topic: { focus: topic.focus, titles: (topic.titles as string[] | null) ?? [] } } : {}), review: b.review, pubOnly: b.pubOnly, photos: b.photosMax ? b.photos + Math.floor(Math.random() * (b.photosMax - b.photos + 1)) : b.photos, batchId: b.id, runName: `Article Copy · ${b.name}`, year: b.year ?? undefined, writerModel: b.writerModel ?? undefined, planModel: b.planModel ?? undefined, priority: b.priority || undefined }).catch((e) => ({ ok: false as const, core: it.core, reason: e instanceof Error ? e.message : String(e) }));
+        else result = await buildCopyArticle(site, st, row, { ...(topic ? { topic: { focus: topic.focus, titles: (topic.titles as string[] | null) ?? [], season: seasonOfSet(topic.setKey) } } : {}), review: b.review, pubOnly: b.pubOnly, photos: b.photosMax ? b.photos + Math.floor(Math.random() * (b.photosMax - b.photos + 1)) : b.photos, batchId: b.id, runName: `Article Copy · ${b.name}`, year: b.year ?? undefined, writerModel: b.writerModel ?? undefined, planModel: b.planModel ?? undefined, priority: b.priority || undefined }).catch((e) => ({ ok: false as const, core: it.core, reason: e instanceof Error ? e.message : String(e) }));
         if (!result.ok && result.reason.startsWith(AI_DOWN)) { aiDown = true; return; }
         // Статья этого пункта уже собрана прошлым проходом, а отметка не записалась (сбой записи): пункт закрываем, а не заменяем.
         if (!result.ok && site && result.reason === "тема уже есть на сайте") {

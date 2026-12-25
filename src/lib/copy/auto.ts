@@ -33,6 +33,7 @@ import { aiChat, imagePart } from "@/lib/articles/ai";
 import { SLOTS } from "@/lib/articles/types";
 
 import { phashDistance } from "@/lib/articles/photo/vision";
+import sharp from "sharp";
 /** Порог «тот же снимок» по отпечатку (64 бита): у дублей в пробе 2–3 бита, у разных кадров — десятки. */
 const COPY_NEAR_DUP = 5;
 const SKIP_MS = 6 * 60 * 60_000;
@@ -75,7 +76,7 @@ export async function siteNiches(siteId: string): Promise<Map<string, number>> {
 }
 
 /** Собрать одну статью по ядру для сайта. dry — без скачивания и записи (проверка подбора). */
-export type BuildOpts = { /** Тема из банка тем (CopyTopic): доноры — статьи с этим focusKeyword (а не по разбору ключа), ключ статьи — один из готовых заголовков темы, кадры похожих тем не берутся. */ topic?: { focus: string; titles: string[] }; /** Не добирать кадры из похожих тем. */ noRelated?: boolean; /** Пересобрать кадры СУЩЕСТВУЮЩЕЙ мешап-статьи (добор после повторной проверки): тот же id, ключ, адрес и запись WP; старые кадры и секции заменяются, текст пишется заново с этапа «План по фото». */ replaceArticleId?: string; /** Только опубликованные кадры обычных статей (одобрены ИИ в генераторе): без резерва и без счётчиков повторов кадра — владелец 16.12.2026. Совпадение с одной статьёй (maxOverlapPct) и проверка зрением остаются. */ pubOnly?: boolean; dry?: boolean; review?: boolean; /** Фото в статье вместо правила по умолчанию. */ photos?: number; /** Партия, в которой собирается статья, и имя её запуска в «Статьях». */ batchId?: string; runName?: string; /** Год в ключе вместо года статьи-донора. */ year?: number; /** Модель писателя (секции, вступление/заключение) вместо модели сценария — A/B тесты. */ writerModel?: string; /** Модель плана по фото и плана секций вместо модели сценария. */ planModel?: string; /** Приоритет статьи в очереди «Статей» (партия с приоритетом). */ priority?: number };
+export type BuildOpts = { /** Тема из банка тем (CopyTopic): доноры — статьи с этим focusKeyword (а не по разбору ключа), ключ статьи — один из готовых заголовков темы, кадры похожих тем не берутся. */ topic?: { focus: string; titles: string[]; /** Сезон набора тем (spring27 → spring): правило сезона в проверке кадров действует и для тем без слова сезона. */ season?: string }; /** Не добирать кадры из похожих тем. */ noRelated?: boolean; /** Пересобрать кадры СУЩЕСТВУЮЩЕЙ мешап-статьи (добор после повторной проверки): тот же id, ключ, адрес и запись WP; старые кадры и секции заменяются, текст пишется заново с этапа «План по фото». */ replaceArticleId?: string; /** Только опубликованные кадры обычных статей (одобрены ИИ в генераторе): без резерва и без счётчиков повторов кадра — владелец 16.12.2026. Совпадение с одной статьёй (maxOverlapPct) и проверка зрением остаются. */ pubOnly?: boolean; dry?: boolean; review?: boolean; /** Фото в статье вместо правила по умолчанию. */ photos?: number; /** Партия, в которой собирается статья, и имя её запуска в «Статьях». */ batchId?: string; runName?: string; /** Год в ключе вместо года статьи-донора. */ year?: number; /** Модель писателя (секции, вступление/заключение) вместо модели сценария — A/B тесты. */ writerModel?: string; /** Модель плана по фото и плана секций вместо модели сценария. */ planModel?: string; /** Приоритет статьи в очереди «Статей» (партия с приоритетом). */ priority?: number };
 /** Этапы, которые пишет «писатель»: их модель подменяет BuildOpts.writerModel. */
 const WRITER_STAGES = ["stage_7_writer_system", "stage_7_writer_user", "stage_7_intro_outro"];
 /** Этапы плана: их модель подменяет BuildOpts.planModel. */
@@ -172,13 +173,62 @@ const VISION_PARALLEL = 6;
  * С такой причиной партия тему не срывает и не заменяет — пункт остаётся в очереди до следующего прохода.
  */
 export const AI_DOWN = "проверка фото недоступна";
-async function visionOk(ctx: { userId: string; teamId: string; siteId: string }, path: string, core: string, niche: string, why?: Record<string, number>): Promise<boolean> {
-  const v = await copyVisionVerdict(ctx, path, core, niche);
+async function visionOk(ctx: { userId: string; teamId: string; siteId: string }, path: string, core: string, niche: string, why?: Record<string, number>, season?: string): Promise<boolean> {
+  const v = await copyVisionVerdict(ctx, path, core, niche, season);
   if (v && why) why[v] = (why[v] ?? 0) + 1;
   return !v;
 }
 /** Вердикт проверки кадра: null — годен, иначе причина (collage | text | fit | who | wedding | quality | conflict | error). src — путь в хранилище или байты картинки. */
-export async function copyVisionVerdict(ctx: { userId: string; teamId: string; siteId: string }, src: string | Buffer, core: string, niche: string): Promise<string | null> {
+/** Сезон набора тем по его ключу: «spring27» → spring. */
+export function seasonOfSet(setKey: string | null | undefined): string | undefined {
+  const m = /^(spring|summer|fall|autumn|winter)/i.exec(String(setKey ?? ""));
+  return m ? m[1].toLowerCase().replace("autumn", "fall") : undefined;
+}
+const SEASON_IN_TOPIC = /(?:^|[^a-z])(spring|summer|fall|autumn|winter)(?:[^a-z]|$)/i;
+/**
+ * Повторы, которые отпечаток не ловит (проба Spring 25.12: в 3 статьях из 24 — тот же снимок в другой обрезке или соседний кадр
+ * той же съёмки): один вызов на статью с листом пронумерованных миниатюр. Возвращает номера (с 0) лишних кадров — все, кроме
+ * первого в каждой группе. Сбой запроса или неправдоподобный ответ (больше трети кадров) — ничего не убираем.
+ */
+export async function sameShotExtras(ctx: { userId: string; teamId: string; siteId: string }, files: Array<string | Buffer>): Promise<number[]> {
+  if (files.length < 2) return [];
+  try {
+    const COLS = 6, CELL = 288, LBL = 26;
+    const rows = Math.ceil(files.length / COLS);
+    const parts = await Promise.all(files.map(async (f, i) => {
+      const left = (i % COLS) * CELL, top = Math.floor(i / COLS) * (CELL + LBL);
+      const img = await sharp(typeof f === "string" ? await readFile(absPath(f)) : f).resize({ width: CELL, height: CELL, fit: "contain", background: "#ffffff" }).jpeg({ quality: 85 }).toBuffer();
+      const label = Buffer.from(`<svg width="${CELL}" height="${LBL}" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="#000"/><text x="8" y="20" font-family="DejaVu Sans, Arial, sans-serif" font-size="20" font-weight="700" fill="#fff">${i + 1}</text></svg>`);
+      return [{ input: label, left, top }, { input: img, left, top: top + LBL }];
+    }));
+    const sheet = await sharp({ create: { width: COLS * CELL, height: rows * (CELL + LBL), channels: 3, background: "#ffffff" } }).composite(parts.flat()).jpeg({ quality: 84 }).toBuffer();
+    const release = await acquire("copy:vision", VISION_PARALLEL);
+    const r = await aiChat(ctx, {
+      slot: SLOTS.vision, lane: "copycheck", model: REL_VISION_MODEL, json: true, temperature: 0, maxTokens: 300,
+      system: [
+        "The image is a contact sheet of numbered photos chosen for ONE article; the number is in the black bar above each photo.",
+        "Find photos that must not appear together:",
+        "(a) the SAME photograph repeated, also when it is cropped, zoomed, resized, mirrored or color-shifted;",
+        "(b) two frames of the same shoot: the same person in the same outfit (or the same hands with the same manicure, the same head with the same hairstyle) at the same place.",
+        "NOT duplicates: different people; the same person in a different outfit or place; photos that only share a style, color or pose.",
+        "Be conservative: list a group only when you are sure.",
+        'Return JSON {"groups":[[n,n],...]} with the photo numbers of each group; {"groups":[]} when there are none.',
+      ].join("\n"),
+      user: [{ type: "text", text: `${files.length} photos, numbered 1-${files.length}.` }, imagePart(sheet, "image/jpeg", "high")],
+    }).finally(release);
+    const groups = (r.json as { groups?: unknown } | null)?.groups;
+    if (!Array.isArray(groups)) return [];
+    const extra = new Set<number>();
+    for (const g of groups) {
+      if (!Array.isArray(g)) continue;
+      const ids = [...new Set(g.map((x) => Number(x)).filter((x) => Number.isInteger(x) && x >= 1 && x <= files.length))].sort((a, b) => a - b);
+      if (ids.length < 2 || ids.length > 4) continue;
+      for (const x of ids.slice(1)) extra.add(x - 1);
+    }
+    return extra.size * 3 > files.length ? [] : [...extra];
+  } catch { return []; }
+}
+export async function copyVisionVerdict(ctx: { userId: string; teamId: string; siteId: string }, src: string | Buffer, core: string, niche: string, season?: string): Promise<string | null> {
   const no = (k: string) => k;
   // Сбой запроса (лимит, таймаут) — одна повторная попытка: иначе хороший кадр терялся бы как отклонённый.
   for (let attempt = 0; attempt < 2; attempt++) try {
@@ -195,15 +245,16 @@ export async function copyVisionVerdict(ctx: { userId: string; teamId: string; s
         "fit=no when: the main subject is not what the topic is about; it looks AI-generated or illustrated; ANY specific in the topic clearly differs from the photo:",
         "- hair: the overall color family and shade must match (brown ≠ copper/auburn/red/blonde; dark ≠ light; balayage/highlights must be visible if named), texture, cut or style;",
         "- nails: shape, color and design must match;",
-        "- outfits: the named garment/shoe must be clearly visible and central, color must match if named;",
+        "- outfits: clothing, shoes or an accessory worn by a person (or the item itself) must be the main subject, and the named garment/shoe must be clearly visible and central, color must match if named; a photo of flowers, plants, a garden, food, a table setting or scenery with no outfit in focus is fit=no even when a topic word (floral, pastel, boho) describes it;",
         "- interiors and outdoor spaces: the room or outdoor space type must match (a facade, garden, patio or yard is fine for an outdoor topic), style/color must match if named; a photo where a person is the main subject is not an interior photo.",
         "A season word in the topic (spring, summer, fall, winter) describes palette and mood: accept a photo that suits that season and do not demand visible proof of the season; fit=no for clearly opposite-season imagery (for a spring or summer topic: snow, Christmas or Halloween decor, heavy winter coats, fur, thick scarves; for a fall or winter topic: swimwear, beach looks).",
+        "An 'Article season' line after the topic works exactly like a season word in the topic. For spring also fit=no: puffer jackets, long wool coats, knit beanies, fallen autumn leaves, pine branches, candy canes or other holiday props; light jackets, trench coats, cardigans, denim and leather jackets are fine for spring.",
         "who = the main subject of the photo: woman (adult woman), senior (clearly 60+), man (adult man), child (under about 12), teen, couple (a man and a woman together), group (several people of mixed gender or age), none (no person in focus: only hands, nails, a garment, an object, a room).",
         "wedding=true when the photo shows a bride, a wedding dress or a wedding ceremony.",
         "quality=bad when the photo is blurry, very dark, tiny or heavily pixelated, a screenshot, or a careless amateur snapshot that would look poor in a magazine-style article; otherwise ok.",
         'Return JSON {"seen":"<=20 words: subject, color, shape/style","main":"base color of the main subject in 1-2 words (for hair: the base/root color, not highlights)","who":"woman|senior|man|child|teen|couple|group|none","wedding":true|false,"quality":"ok"|"bad","collage":true|false,"text":true|false,"fit":"yes"|"no"}.',
       ].join("\n"),
-      user: [{ type: "text", text: `Topic: "${core}" (${nicheLabel(niche)})` }, img],
+      user: [{ type: "text", text: `Topic: "${core}" (${nicheLabel(niche)})${season && !SEASON_IN_TOPIC.test(core) ? `\nArticle season: ${season}` : ""}` }, img],
     }).finally(release);
     const j = r.json as { fit?: string; collage?: boolean; text?: boolean; main?: string; who?: string; wedding?: boolean; quality?: string } | null;
     // Основной цвет, названный моделью, сверяется с темой кодом: «copper» не пройдёт в «brown hair color».
@@ -400,7 +451,7 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
       }
       if (!batch.length) break;
       ownChecks += batch.length;
-      const got = await Promise.all(batch.map(async (c) => { const s = await store(c); return { s, ok: s ? (opts.dry ? true : await visionOk(vctx, s.path, core, niche, why)) : false }; }));
+      const got = await Promise.all(batch.map(async (c) => { const s = await store(c); return { s, ok: s ? (opts.dry ? true : await visionOk(vctx, s.path, core, niche, why, topic?.season)) : false }; }));
       for (let k = 0; k < got.length; k++) {
         const g = got[k];
         if (g.s && g.ok) { picked.push(g.s); continue; }
@@ -471,6 +522,20 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
       }
     }
   }
+  // ── Тот же снимок в другой обрезке / соседний кадр той же съёмки: лишние убираются, на их место — следующие из очереди ──
+  let sameShot = 0;
+  if (!opts.dry) for (let round = 0; round < 2 && picked.length >= 2; round++) {
+    const extra = await sameShotExtras(vctx, picked.map((p) => p.path));
+    if (!extra.length) break;
+    for (const k of extra.sort((a, b) => b - a)) {
+      const [p] = picked.splice(k, 1);
+      sameShot++;
+      await removePath(p.path).catch(() => {}); await removePath(p.thumbPath).catch(() => {});
+    }
+    await fill(pubOn, n);
+    await fill(resOn, n);
+  }
+  if (sameShot) console.log(`[copy] ${site.name} · ${keyword}: убрано повторов снимка ${sameShot}`);
   const onTopicCount = picked.length;
   if (picked.length < Math.min(n, st.minPhotos)) {
     await fill(pubOff, Math.min(n, st.minPhotos));

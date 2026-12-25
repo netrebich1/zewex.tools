@@ -80,6 +80,8 @@ export function patchCount(text: string | null | undefined, actual: number): str
     if (n < 5 || n > 40 || n === actual) return match;
     if (GAP_STOP.test(rest)) return match;
     if (/\b(?:out\s+of|of)\s*$/i.test(whole.slice(0, offset))) return match;
+    // Возраст, а не количество: «Haircuts for Women Over 40 Inspiration» (25.12: в заголовке выходило «Over 27»).
+    if (/\b(?:over|under|after|past|age|aged|ages|at|turning)\s*$/i.test(whole.slice(0, offset))) return match;
 
     const after = whole.slice(offset + match.length).trimStart();
     if (UNIT_GUARD.test(after)) return match;
