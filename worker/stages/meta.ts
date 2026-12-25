@@ -16,7 +16,11 @@ import type { Prisma } from "@prisma/client";
  */
 export const meta: StageHandler = async (ctx) => {
   const rc = await loadRunCtx(ctx);
-  const boards = await prisma.pinBoard.findMany({ where: { siteId: rc.site.id }, orderBy: { sortOrder: "asc" } });
+  const siteBoards = await prisma.pinBoard.findMany({ where: { siteId: rc.site.id }, orderBy: { sortOrder: "asc" } });
+  // boards.match (25.12): прогон берёт только доски, в названии которых есть это слово («spring» — сезонные доски).
+  const match = String(rc.recipe.boards.match ?? "").trim().toLowerCase();
+  const matched = match ? siteBoards.filter((b) => b.name.toLowerCase().includes(match)) : [];
+  const boards = matched.length ? matched : siteBoards;
   const boardNames = boards.map((b) => b.name);
   const minBoards = Math.max(0, Math.min(5, Number(rc.recipe.boards.minBoards) || 0));
   // Блоговые статьи выбирают из досок «для блога» и «для всех», подборки — из «для идей» и «для всех» (PinBoard.purpose).
