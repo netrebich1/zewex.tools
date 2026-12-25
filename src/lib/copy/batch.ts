@@ -12,6 +12,17 @@ const ITEMS_PER_TICK = 30;
 /** Сколько пунктов собирается одновременно: с проверкой каждого кадра зрением (14.12) сборка статьи идёт ~1–1,5 мин. */
 const BUILD_PARALLEL = 6;
 let running = false;
+/**
+ * Запись итога пункта — строго по очереди (25.12): 6 пунктов одной партии собираются одновременно, их транзакции
+ * спорили за строку CopyBatch (deadlock) — статья была собрана, а пункт оставался в очереди и на следующем проходе
+ * срывался как «тема уже есть на сайте». Заодно две замены подряд не выбирают одну и ту же тему.
+ */
+let recordChain: Promise<unknown> = Promise.resolve();
+function inOrder<T>(fn: () => Promise<T>): Promise<T> {
+  const p = recordChain.then(fn, fn);
+  recordChain = p.catch(() => {});
+  return p;
+}
 
 export type QuotaClass = (typeof VOL_CLASSES)[number] | "any";
 export type Quotas = Record<string, Partial<Record<QuotaClass, number>>>;
@@ -219,16 +230,32 @@ export async function copyBatchTick(): Promise<{ built: number; failed: number }
         else if (!row) result = { ok: false, core: it.core, reason: it.topicId ? "темы больше нет в банке тем" : "ядра больше нет в карте" };
         else result = await buildCopyArticle(site, st, row, { ...(topic ? { topic: { focus: topic.focus, titles: (topic.titles as string[] | null) ?? [] } } : {}), review: b.review, pubOnly: b.pubOnly, photos: b.photosMax ? b.photos + Math.floor(Math.random() * (b.photosMax - b.photos + 1)) : b.photos, batchId: b.id, runName: `Article Copy · ${b.name}`, year: b.year ?? undefined, writerModel: b.writerModel ?? undefined, planModel: b.planModel ?? undefined, priority: b.priority || undefined }).catch((e) => ({ ok: false as const, core: it.core, reason: e instanceof Error ? e.message : String(e) }));
         if (!result.ok && result.reason.startsWith(AI_DOWN)) { aiDown = true; return; }
+        // Статья этого пункта уже собрана прошлым проходом, а отметка не записалась (сбой записи): пункт закрываем, а не заменяем.
+        if (!result.ok && site && result.reason === "тема уже есть на сайте") {
+          const prev = await prisma.copyArticle.findFirst({ where: { batchId: b.id, siteId: site.id, niche: it.niche, core: it.core }, select: { articleId: true, keyword: true } });
+          const taken = prev ? await prisma.copyBatchItem.count({ where: { batchId: b.id, articleId: prev.articleId } }) : 1;
+          if (prev && !taken) {
+            built++;
+            await inOrder(() => prisma.$transaction([
+              prisma.copyBatchItem.update({ where: { id: it.id }, data: { status: "done", articleId: prev.articleId, keyword: prev.keyword, doneAt: new Date() } }),
+              prisma.copyBatch.update({ where: { id: b.id }, data: { built: { increment: 1 } } }),
+            ]));
+            return;
+          }
+        }
         if (result.ok) {
           built++;
-          await prisma.$transaction([
-            prisma.copyBatchItem.update({ where: { id: it.id }, data: { status: "done", articleId: result.articleId, keyword: result.keyword, doneAt: new Date() } }),
+          const ok = result;
+          await inOrder(() => prisma.$transaction([
+            prisma.copyBatchItem.update({ where: { id: it.id }, data: { status: "done", articleId: ok.articleId, keyword: ok.keyword, doneAt: new Date() } }),
             prisma.copyBatch.update({ where: { id: b.id }, data: { built: { increment: 1 } } }),
-          ]);
+          ]));
         } else {
           failed++;
-          const repl = site && REPLACEABLE.test(result.reason) ? await pickReplacement(b, it, st.sharedBank ? SHARED_TEAM : site.teamId) : null;
-          const reason = `${result.reason}${repl ? ` → заменена: «${repl.core}»` : ""}`.slice(0, 2000);
+          const bad = result;
+          await inOrder(async () => {
+          const repl = site && REPLACEABLE.test(bad.reason) ? await pickReplacement(b, it, st.sharedBank ? SHARED_TEAM : site.teamId) : null;
+          const reason = `${bad.reason}${repl ? ` → заменена: «${repl.core}»` : ""}`.slice(0, 2000);
           await prisma.$transaction(async (tx) => {
             await tx.copyBatchItem.update({ where: { id: it.id }, data: { status: "failed", reason, doneAt: new Date() } });
             await tx.copyBatch.update({ where: { id: b.id }, data: { failed: { increment: 1 }, ...(repl ? { planned: { increment: 1 } } : {}) } });
@@ -236,6 +263,7 @@ export async function copyBatchTick(): Promise<{ built: number; failed: number }
               const last = await tx.copyBatchItem.aggregate({ where: { batchId: b.id }, _max: { position: true } });
               await tx.copyBatchItem.create({ data: { batchId: b.id, siteId: it.siteId, niche: repl.niche, core: repl.core, volClass: repl.volClass, volume: repl.volume, ...(repl.topicId ? { topicId: repl.topicId } : {}), position: (last._max.position ?? 0) + 1 } });
             }
+          });
           });
         }
         // Партию могли поставить на паузу с экрана.
