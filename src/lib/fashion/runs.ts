@@ -209,7 +209,10 @@ export async function createRun(me: CurrentUser, p: CreateRunInput): Promise<Fas
   const newTopics = cfgs.filter((c) => !(((c.know as { items?: unknown[] } | null)?.items?.length ?? 0) >= 10)).length;
   const est = estimateOf(total, newTopics, mode, (nMin + nMax) / 2);
   if (p.confirmedUsd != null && est.total > p.confirmedUsd * 1.05 + 0.001) throw new Error(`Оценка изменилась: теперь $${est.total.toFixed(2)} вместо подтверждённых $${p.confirmedUsd.toFixed(2)}. Проверьте сумму и запустите ещё раз.`);
-  const cap = p.costCapUsd != null && Number.isFinite(p.costCapUsd) ? p.costCapUsd : est.cap;
+  // Потолок по умолчанию: оценка ×1,3, но не меньше цены прогона, в котором всем статьям выпало наибольшее число идей (+10 %) —
+  // иначе маленький прогон с «длинными» статьями вставал бы на паузу, не дописав.
+  const capAuto = Math.max(est.cap, Math.ceil(estimateOf(total, newTopics, mode, nMax).total * 1.1 * 100) / 100);
+  const cap = p.costCapUsd != null && Number.isFinite(p.costCapUsd) ? p.costCapUsd : capAuto;
   if (cap < est.total * 0.5) throw new Error(`Потолок расхода $${cap.toFixed(2)} меньше половины оценки $${est.total.toFixed(2)}: прогон встанет на паузу, не дописав. Поднимите потолок.`);
   if (cap > est.total * 3 + 1) throw new Error(`Потолок расхода $${cap.toFixed(2)} больше трёх оценок ($${est.total.toFixed(2)}): проверьте сумму.`);
   await preflight(me, p.teamId, cap);
