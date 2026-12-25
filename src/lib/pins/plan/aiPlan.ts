@@ -38,6 +38,8 @@ export interface AiPlanInput {
   familyOf?: (styleId: string) => string;
   /** Делить пины страницы поровну между всеми наборами (по кругу), а не брать один набор на страницу. */
   splitSets?: boolean;
+  /** Доли наборов при splitSets: id набора → сколько пинов из каждых sum(весов) (3 + 1 → три пина из первого, один из второго). */
+  setWeights?: Record<string, number>;
 }
 
 export interface AiPlanRow {
@@ -67,17 +69,23 @@ export function planAiPins(input: AiPlanInput): AiPlanRow[] {
 
   for (const page of input.pages) {
     if (input.splitSets && sets.length > 1) {
+      // Круг наборов: без весов — по одному разу каждый, с весами — набор повторяется столько раз, каков его вес.
+      const ring = input.setWeights ? sets.flatMap((s) => Array.from({ length: Math.max(0, Math.min(20, Math.floor(Number(input.setWeights![s.id] ?? 1)))) }, () => s)) : sets;
+      if (!ring.length) continue;
       const existing = Math.max(0, Math.floor(page.existingAiCount || 0));
       const need = resolveAiQuota(page, input.perPage) - existing;
       if (need <= 0) continue;
       const topic = (page.topic || "").trim();
       const have = (page.existingStyleIds ?? []).filter(Boolean);
       // сдвиг по странице — при нечётной квоте лишний пин достаётся разным наборам
-      const shift = Math.floor(rng() * sets.length);
+      const shift = Math.floor(rng() * ring.length);
       for (let i = 0; i < need; i++) {
-        const set = sets[(existing + i + shift) % sets.length];
+        const set = ring[(existing + i + shift) % ring.length];
         const allowed = set.styleIds.filter((id) => !excluded.has(`${topic}|${id}`));
-        const [styleId] = picker.pick(allowed.length ? allowed : set.styleIds, 1, have, input.familyOf, page.priorStyleIds);
+        // Нишевые шаблоны набора (Hair / Nails): первый пин статьи из этого набора — нишевый, как и без деления наборов.
+        const nichePool = (set.nicheStyles?.[nicheKey(page.niche)] ?? []).filter((id) => !excluded.has(`${topic}|${id}`));
+        const useNiche = nichePool.length > 0 && !have.some((id) => nichePool.includes(id));
+        const [styleId] = picker.pick(useNiche ? nichePool : allowed.length ? allowed : set.styleIds, 1, have, input.familyOf, page.priorStyleIds);
         if (!styleId) continue;
         have.push(styleId);
         out.push({ pageId: page.id, styleId, setId: set.id, sortOrder: existing + i });

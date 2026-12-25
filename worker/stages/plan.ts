@@ -81,6 +81,7 @@ export const plan: StageHandler = async (ctx) => {
         seed: rc.settings.seed,
         usedCounts,
         splitSets: !!rc.recipe.sets.aiSplit,
+        setWeights: rc.recipe.sets.aiSplit ? rc.recipe.sets.aiSetWeights : undefined,
       })
     : [];
   // Блоговые статьи — свой набор прогона (recipe.blog.ai), а не общий mix.ai.

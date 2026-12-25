@@ -123,8 +123,9 @@ export type Recipe = {
   /** canvasStyleIds — утверждённые Canvas-стили каталога, выбранные напрямую; canvasSetIds — старые наборы (совместимость). */
   /** pinoraNiche — ниша Pinora: "auto" (по каждой статье) или id ниши (decor, nails, hair, outfit, cooking). */
   /** canvasPhotoCounts — допустимое число фото на Canvas-пине (1/2/3/4/6); пусто — любое, что умеет стиль. */
+  /** aiSetWeights (25.12) — доли наборов при aiSplit: id набора → вес (3 и 1 при 4 пинах → 3 + 1). aiBatch (25.12) — картинки ИИ пакетами через OpenAI Batch API: до 24 часов, вдвое дешевле. */
   /** aiSplit (2026-12-04) — ИИ-пины статьи делятся поровну между всеми наборами прогона (4 пина, 2 набора → 2 + 2); иначе статья берёт один набор. */
-  sets: { aiSetIds: string[]; canvasSetIds: string[]; canvasStyleIds: string[]; pinoraTypes: string[]; pinoraNiche: string; canvasPhotoCounts: number[]; aiSplit?: boolean };
+  sets: { aiSetIds: string[]; canvasSetIds: string[]; canvasStyleIds: string[]; pinoraTypes: string[]; pinoraNiche: string; canvasPhotoCounts: number[]; aiSplit?: boolean; aiSetWeights?: Record<string, number>; aiBatch?: boolean };
   text: {
     language: string;
     /** Устаревшие поля (до percents): hashtags/variety/elements. Сохраняются для совместимости. */
