@@ -10,7 +10,7 @@
  * (сверяется со списком адресов сайта и с адресами других статей генератора для этого сайта).
  * На сайт поля уходят в мета-поля Yoast SEO через REST (publish.ts: yoastMeta).
  */
-import { countForm, type NCfg, type NTopic } from "./engine/cfg";
+import { countForm, isThingKey, type NCfg, type NTopic } from "./engine/cfg";
 import { LP, fixCount, type Art, type CallJson, type Keys } from "./engine/core";
 import { has, tok } from "./seo";
 
@@ -80,10 +80,20 @@ export async function stepMeta(
   const main = String(p.keys?.main || t.key).trim();
   const form = `${N} ${cfg.unit_forms ? countForm(N, cfg.unit_forms) : cfg.unit_gen_pl}`;
   const intro = String(p.art.w1?.intro ?? "").replace(/\s+/g, " ").trim();
+  // Одежда, ключ темы — вещь (25.12.2026): в поисковом заголовке и описании вещь стоит первой, сразу за ней спрос «з чим носити».
+  const thing = isThingKey(cfg, t);
+  const seoTitleRule = thing
+    ? `seo_title – для пошуку Google, 45-60 знаків: починається з головного запиту «${main}» (з великої літери, у називному відмінку), одразу далі попит «з чим носити», «2027» і кількість («${form}») – за будовою «${capFirst(main)}: з чим носити у 2027 – ${form}»; якщо лишається місце, додай, за чим різняться образи. Спокійно, без гачків.`
+    : `seo_title – для пошуку Google, 50-60 знаків: починається з головного запиту «${main}» (з великої літери, у природній формі), далі «2027» і суть: кількість («${form}») та за чим різняться варіанти. Спокійно, без гачків.`;
+  const seoDescRule = thing
+    ? `seo_desc – 140-155 знаків: перше речення містить головний запит «${main}» і слова «з чим носити»; далі – що саме читачка знайде (кількість, за якими ознаками підібрано, одна конкретна користь зі статті). Без «читайте», «дізнайтеся», «у нашій статті».`
+    : `seo_desc – 140-155 знаків: головний запит у першій половині; що саме читачка знайде (кількість, за якими ознаками підібрано, одна конкретна користь зі статті). Без «читайте», «дізнайтеся», «у нашій статті».`;
+  // Слова ниши, которым в метатегах не место (cfg.card_flags без нормы повторов): «поділ» у темы про джинсы и штаны, «на фото», «картка».
+  const nicheBad = (s: string) => (cfg.card_flags ?? []).some((cf) => cf.max == null && cf.share == null && (!cf.when || new RegExp(cf.when, "i").test(t.en)) && !(cf.unless && new RegExp(cf.unless, "i").test(t.en)) && new RegExp(cf.re).test(s));
   const sys = `Ти – SEO-редакторка й редакторка соцмереж українського жіночого видання ${cfg.mag}. Перед тобою готова стаття-добірка: заголовок, вступ і заголовки секцій. Напиши метадані трьох видів. Усе – природною українською, коротке тире «–», без окличних знаків, без слів великими літерами.
 Чесність понад усе: жодної обіцянки чи факту, якого немає в статті; нічого медичного («лікує», «зміцнює»); жодних оцінок зовнішності («молодить», «стрункішить», «приховує недоліки»); без «найкращі», «ідеальні», «шок», «ви не повірите». Кількість у статті – рівно ${form}: іншого числа ніде не пиши.
-1) seo_title – для пошуку Google, 50-60 знаків: починається з головного запиту «${main}» (з великої літери, у природній формі), далі «2027» і суть: кількість («${form}») та за чим різняться варіанти. Спокійно, без гачків.
-2) seo_desc – 140-155 знаків: головний запит у першій половині; що саме читачка знайде (кількість, за якими ознаками підібрано, одна конкретна користь зі статті). Без «читайте», «дізнайтеся», «у нашій статті».
+1) ${seoTitleRule}
+2) ${seoDescRule}
 3) discover_title – для стрічки Google Discover і картки Facebook, 60-90 знаків: чіпляє цікавістю або конкретною користю, що справді є в статті (типова помилка, несподіване спостереження, побутова ситуація з вступу), і називає тему її словом. Це не повтор seo_title: інша побудова, жива мова, можна звертання на «ви». Гачок мусить бути чесним: читачка, відкривши статтю, одразу бачить обіцяне.
 4) discover_desc – 90-140 знаків: продовжує discover_title однією конкретною деталлю зі статті.
 5) social_title – для картки X (Twitter), 45-70 знаків: розмовно, як підпис до допису; інші слова, ніж у двох попередніх заголовках.
@@ -97,7 +107,7 @@ export async function stepMeta(
   const j = (r.json ?? {}) as Record<string, unknown>;
   const fallback: string[] = [];
   const fixN = (s: string) => fixCount(s, cfg, N);
-  const ok = (s: string, min: number, max: number) => s.length >= min && s.length <= max && !BAD.test(s) && !badNum(s, N);
+  const ok = (s: string, min: number, max: number) => s.length >= min && s.length <= max && !BAD.test(s) && !badNum(s, N) && !nicheBad(s);
   const pick = (name: string, raw: unknown, min: number, max: number, fb: string, extra: (s: string) => boolean = () => true): string => {
     const s = fixN(clean(raw));
     if (ok(s, min, max) && extra(s)) return s;
@@ -106,12 +116,16 @@ export async function stepMeta(
   };
   const hasKey = (s: string) => has(main, tok(s)) > 0;
   const h1 = clean(p.h1);
-  const seoFb = clip(`${capFirst(main)} 2027: ${form} ${t.h1_tail}`.replace(/\s+/g, " ").trim(), 62);
+  const wear = (s: string) => /з чим носити/i.test(s);
+  const seoFb = thing ? clip(`${capFirst(main)}: з чим носити у 2027 – ${form}`, 66) : clip(`${capFirst(main)} 2027: ${form} ${t.h1_tail}`.replace(/\s+/g, " ").trim(), 62);
   const descFb = clip(intro, 153);
-  const seoTitle = pick("seo_title", j.seo_title, 30, 66, seoFb, hasKey);
+  // Запасное описание темы-вещи: целые предложения (замер 25.12.2026: обрезанный вступ с «…» в описании выглядел обрывком).
+  const thingD1 = `${capFirst(main)}: з чим носити у 2027 році – ${form} ${t.h1_tail}`.replace(/\s+/g, " ").trim() + ".";
+  const seoDescFb = thing ? (["До кожного образу – підказка щодо довжини, посадки й поєднання речей.", "До кожного образу – коротка підказка."].map((x) => `${thingD1} ${x}`).find((x) => x.length <= 158) ?? clip(thingD1, 158)) : descFb;
+  const seoTitle = pick("seo_title", j.seo_title, 30, 66, seoFb, (s) => hasKey(s) && (!thing || wear(s)));
   // длинное описание обрезаем по последнему целому предложению (Google режет около 155–160 знаков), а не заменяем запасным
-  const sent = (v: unknown, max: number) => { const s = clean(v); if (s.length <= max) return s; const cut = s.slice(0, max + 1); const i = cut.lastIndexOf(". "); return i >= 90 ? cut.slice(0, i + 1) : s; };
-  const seoDesc = pick("seo_desc", sent(j.seo_desc, 160), 100, 160, descFb);
+  const sent = (v: unknown, max: number) => { const s = clean(v); if (s.length <= max) return s; const cut = s.slice(0, max + 1); const i = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! ")); return i >= 90 ? cut.slice(0, i + 1) : s; };
+  const seoDesc = pick("seo_desc", sent(j.seo_desc, 160), 100, 160, seoDescFb, (s) => !thing || wear(s.slice(0, 120)));
   const ogTitle = pick("discover_title", j.discover_title, 40, 100, h1, (s) => s.toLowerCase() !== seoTitle.toLowerCase());
   const ogDesc = pick("discover_desc", j.discover_desc, 60, 160, descFb);
   const xTitle = pick("social_title", j.social_title, 30, 80, h1);

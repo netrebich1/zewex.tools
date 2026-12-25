@@ -8,7 +8,7 @@
  */
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { NCFG, type NTopic } from "./engine/cfg";
+import { NCFG, isThingKey, type NTopic } from "./engine/cfg";
 import { STRONG } from "./engine/core";
 import { callJson, spentOf, type AiCtx } from "./ai";
 import { nicheVocab } from "./bankFiles";
@@ -49,7 +49,7 @@ function systemPrompt(vertical: string, vocab: Record<string, string[]>): string
   return `You set up a topic for a Ukrainian women's magazine ${cfg.mag}. Each article is a photo roundup of 15-25 ${cfg.tag_what} photos on one topic, written in Ukrainian for Google Ukraine. You get the English topic core (from an English photo bank) and example English keys. Return the topic config.
 
 Fields:
-- key: the main Ukrainian search query for this topic, the way Ukrainian women actually type it into Google: lowercase, natural readable word order, no year, no «фото», «ідеї», «2027». Prefer the most common wording (the head query), not a literal translation.
+- key: the main Ukrainian search query for this topic, the way Ukrainian women actually type it into Google: lowercase, natural readable word order, no year, no «фото», «ідеї», «2027». Prefer the most common wording (the head query), not a literal translation.${cfg.topic_key_rule ?? ""}
 - key_cap: the same query as the start of a headline (first letter capital; add a clarifying noun only if the bare query is ambiguous, e.g. «хвіст» → «Зачіска хвіст»).
 - en: short English name of the topic for a photo describer, e.g. "a bob haircut", "almond-shaped nails".
 - implied: tags that are true for EVERY photo of this topic by definition. Use ONLY keys and values from the vocabulary below; usually one or two keys; if nothing fits exactly, return {}.
@@ -57,7 +57,7 @@ Fields:
 - know_about: English, the topic plus 4-6 aspects a practitioner would explain (see examples).
 - know_about_uk: the key in the Ukrainian ACCUSATIVE case, as it would stand after «про» («стрижка боб» → «стрижку боб»).
 - hard: Ukrainian, one clause: the typical everyday trouble a reader has with this topic (what goes wrong at home after the salon). No seasons, brands, prices.
-- seeds: exactly 4 Ukrainian query variants for collecting Google autocomplete: the key itself first, then its 3 most common other wordings or word orders.
+- seeds: exactly 4 Ukrainian query variants for collecting Google autocomplete: the key itself first, then its 3 most common other wordings or word orders.${cfg.topic_seeds_rule ?? ""}
 
 Vocabulary for «implied» (key: allowed values):
 ${Object.entries(vocab).filter(([, v]) => v.length).map(([k, v]) => `${k}: ${v.join(", ")}`).join("\n")}
@@ -98,6 +98,9 @@ export async function buildTopicConfig(ctx: AiCtx, p: { vertical: Vertical; core
     hard: str(j.hard, 300),
     seeds,
   };
+  // Ключ-вещь (одежда): среди вариантов запроса обязательно обе формы спроса «з чим носити» — по ним собираются подсказки Google
+  // для хвостов в заголовках секций. Модель их обычно даёт сама; если нет — добавляет код (винительный падеж — из know_about_uk).
+  if (isThingKey(cfg, config) && !config.seeds.some((s) => /з чим носити/.test(s))) config.seeds = [key, `з чим носити ${config.know_about_uk}`.toLowerCase(), `${key} з чим носити`, ...config.seeds.slice(1)].filter((s, i, a) => a.indexOf(s) === i).slice(0, 4);
   return { config, cost: r.cost };
 }
 

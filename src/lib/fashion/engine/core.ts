@@ -12,7 +12,7 @@
  * В перенесённом коде много `any`: это разбор ответов моделей и записей банков (json без схемы), как в тесте.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { countForm, type NCfg, type NTopic } from "./cfg";
+import { countForm, isThingKey, type NCfg, type NTopic } from "./cfg";
 import { has, tok } from "../seo";
 
 export const LP = "openai/gpt-6-luna-pro";
@@ -99,7 +99,16 @@ const planSys = (cfg: NCfg, t: NTopic, N: number, seo?: { rules: string; format:
 5) order – усі номери фото в РЕДАКТОРСЬКОМУ порядку (${cfg.order_rule}).
 6) tips_h2 – назва практичного блоку наприкінці (живе речення); tips_points – 4 короткі пункти: ${cfg.points_hint}.
 ${seo ? seo.rules : ""}Тільки JSON: ${seo ? seo.format : `{"angle":"","h1_angle":"","h1_plain":"","intro_scene":"","photos":[{"k":1,"h2":"","question":"","insight":0}],"order":[1],"tips_h2":"","tips_points":[""]}`}`;
-function planFix(E: Pick<Engine, "cfg" | "ps">, json: any, cost: number): Plan20 {
+/**
+ * Заголовок статьи одежды, когда ключ темы — вещь: вещь первой, дальше спрос «з чим носити» и число образов. Собирает код (две
+ * формы по очереди), а не модель: порядок «вещь → спрос → число» важен для поиска, и модель его не держала.
+ */
+export function thingH1(cfg: NCfg, t: NTopic, N: number): string {
+  const a = `${t.key_cap}: з чим носити у 2027 – ${nForm(cfg, N)}`;
+  const b = `${t.key_cap} 2027: з чим носити – ${nForm(cfg, N)} ${String(t.h1_tail ?? "").trim()}`.trim();
+  return N % 2 === 0 && t.h1_tail && b.length <= 75 ? b : a;
+}
+function planFix(E: Pick<Engine, "cfg" | "ps"> & { t?: NTopic }, json: any, cost: number): Plan20 {
   const cfg = E.cfg, ps = E.ps;
   if (!json || typeof json !== "object") throw new Error("план: модель не вернула JSON");
   const p = json as Plan20; const all = ps.map((x) => x.k);
@@ -109,6 +118,7 @@ function planFix(E: Pick<Engine, "cfg" | "ps">, json: any, cost: number): Plan20
   for (const k of all) if (!so.has(k)) p.order.push(k);
   p.groups = []; p.tips = []; p.cost = cost;
   p.h1_plain = fixCount(p.h1_plain, cfg, all.length); p.h1_angle = fixCount(p.h1_angle, cfg, all.length);
+  if (E.t && isThingKey(cfg, E.t)) p.h1_plain = thingH1(cfg, E.t, all.length);
   return p;
 }
 export async function stepPlan(E: Pick<Engine, "cfg" | "t" | "ps" | "know" | "call">, model: string = STRONG): Promise<{ plan: Plan20; sec: number }> {
@@ -217,19 +227,21 @@ export async function stepHeads(E: Pick<Engine, "cfg" | "t" | "ps" | "plan" | "c
   // слово темы без хвоста: чтобы хвост или слово темы были примерно в двух третях заголовков (в теме с бедными подсказками — основной способ)
   const rest = order.filter((k) => !tail[k]); const needWord = Math.max(0, Math.round(N * 0.7) - Object.keys(tail).length); const word = new Set<number>();
   for (let j = 0; j < rest.length && word.size < needWord; j++) word.add(rest[Math.floor((j * rest.length) / Math.max(needWord, 1)) % rest.length]);
+  const shapes = E.cfg.head_shapes?.length ? E.cfg.head_shapes : HEAD_SHAPES;
   const shortCard = (k: number) => Object.entries(ps[k - 1].card ?? {}).filter(([key, v]) => !HEAD_SKIP.has(key) && v && !Array.isArray(v)).slice(0, 4).map(([key, v]) => `${key}: ${String(v).slice(0, 170)}`).join("; ");
   // Карточки модель получает под номерами 1..N подряд, а не под номерами фото: при номерах вразброс (порядок плана) дешёвая модель
   // часть заголовков отдавала по месту в списке, часть по номеру фото — заголовок уезжал к чужой карточке (замер 25.12.2026).
-  const line = (k: number, i: number, n: number) => `${n} | зараз: «${p.photos[k - 1].h2}» | ${tail[k] ? `фраза: «${tail[k]}»` : word.has(k) ? "слово теми" : "вільно"} | будова: ${HEAD_SHAPES[(i * 5 + an) % HEAD_SHAPES.length]} | картка: ${shortCard(k)}`;
+  const line = (k: number, i: number, n: number) => `${n} | зараз: «${p.photos[k - 1].h2}» | ${tail[k] ? `фраза: «${tail[k]}»` : word.has(k) ? "слово теми" : "вільно"} | будова: ${shapes[(i * 5 + an) % shapes.length]} | картка: ${shortCard(k)}`;
   const sys = `You are an SEO editor and headline writer for a Ukrainian women's magazine. The article is a photo roundup (${N} photos, one section each) for the main query «${main}» (${t.en}). For every card you get: the current section heading, a task, a construction and a short card (what the photo really shows). Write a new Ukrainian heading for EVERY card.
 Tasks:
 - «фраза: …» – the heading must naturally contain this Google search phrase in READABLE Ukrainian form: natural word order, correct case and agreement («рваний боб стрижка» → «Рваний боб…», «френч квадрат» → «Френч на квадратних нігтях», «стрижка боб каре потилиця» → «Боб-каре з короткою потилицею»). Every content word of the phrase stays (its form may change; an adjective goes before its noun: «кольоровий френч», not «френч кольоровий»), and the heading adds the one detail that distinguishes this card from the others. If the phrase contradicts the card (the phrase says oval and the card says almond, the phrase says short and the card says long), drop the phrase and treat the card as «слово теми».
 - «слово теми» – no search phrase: the heading contains one word of the topic name «${main}» or its close derivative in a natural form (not the whole query) plus the distinguishing detail.
 - «вільно» – no search phrase and no topic word needed: name the variant by what is visible.
 Construction («будова»): build the heading the way the card's line says, so that neighbouring headings are built differently. No more than three headings of the article may share one pattern (for example «X із Y та Z»).
-Rules for all headings: only what the card shows – do not add shapes, colours, lengths, hair types, techniques or occasions that are not in the card; 25-60 characters; no colon, no year, no «фото», «ідеї», «варіанти»; no evaluative words («стильний», «трендовий», «розкішний», «ідеальний»); no verbs about decoration («прикрашає», «доповнює», «сяє», «виблискує», «поєднує») – a heading is a noun phrase without a dash; inside a search phrase you may change the case so that it fits the heading («френч на гострих нігтях», not «у френчі на гострі нігті»); a capital letter only at the start; all headings differ; they read like a magazine, not like a keyword list. The full main query «${main}» appears in at most 2 headings unless it is part of the given phrase.
+Rules for all headings: only what the card shows – do not add shapes, colours, lengths, hair types, techniques or occasions that are not in the card; 25-60 characters; no colon, no year, no «фото», «ідеї», «варіанти»; no evaluative words («стильний», «трендовий», «розкішний», «ідеальний»); no verbs about decoration («прикрашає», «доповнює», «сяє», «виблискує», «поєднує») – a heading is a noun phrase without a dash; inside a search phrase you may change the case so that it fits the heading («френч на гострих нігтях», not «у френчі на гострі нігті»); a capital letter only at the start; all headings differ; they read like a magazine, not like a keyword list. The full main query «${main}» appears in at most 2 headings unless it is part of the given phrase.${E.cfg.head_add ?? ""}
 JSON only: {"h2":{"1":""}} – keys are card numbers.`;
-  const clean = (h: unknown) => String(h ?? "").replace(/—/g, "–").replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim();
+  const headFix = (h: string) => (E.cfg.head_fix ?? []).reduce((q, [re, to]) => q.replace(new RegExp(re), to), h).replace(/^Образ з (?=[зсшщ][^аеиіоуяюєї\s])/, "Образ зі ").replace(/^Образ з (?![зсшщ])/, "Образ із ");
+  const clean = (h: unknown) => headFix(String(h ?? "").replace(/—/g, "–").replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim());
   // без тире (заголовок из двух половин «X – Y» читается как список ключей) и без одного слова дважды («Тупий зріз і боб із тупим
   // зрізом»); повтор слова допустим, только если он есть в самой поисковой фразе («короткий боб із короткою потилицею»)
   const dupWord = (q: string) => { const w = contentWords(q).filter((x) => x.length >= 4); return w.some((a, i) => w.some((b, jj) => jj > i && wEq(a, b))); };
@@ -239,7 +251,14 @@ JSON only: {"h2":{"1":""}} – keys are card numbers.`;
   const r = await E.call(model, sys, `CARDS:\n${order.map((k, i) => line(k, i, i + 1)).join("\n")}`, Math.max(2200, 110 * N), 0.4);
   cost += r.cost; sec += r.sec;
   const got = numKeys(r.json?.h2);
-  order.forEach((k, i) => { const h = clean(got[String(i + 1)]); if (okHead(h, k) && !seen.has(h.toLowerCase())) put(k, h); });
+  // Материал, которого нет ни в карточке, ни в названии темы, из заголовка убирается (cfg.card_words): «Темна шкіряна плісирована спідниця» → «Темна плісирована спідниця».
+  const cardAll = (k: number) => Object.entries(ps[k - 1]?.card ?? {}).filter(([key]) => key !== "not_visible").map(([, v]) => (Array.isArray(v) ? v.join(" ") : String(v ?? ""))).join(" ") + " " + t.en;
+  const dropUnseen = (h: string, k: number) => {
+    let q = h;
+    for (const [uk, en] of E.cfg.card_words ?? []) if (!new RegExp(en, "i").test(cardAll(k))) q = q.replace(new RegExp(`(^|\\s)(?:${uk})[а-яіїєґ'’ʼ]*(?=\\s)`, "gi"), "$1").replace(/\s+/g, " ").trim();
+    return q === h ? h : q.charAt(0).toUpperCase() + q.slice(1);
+  };
+  order.forEach((k, i) => { const h = dropUnseen(clean(got[String(i + 1)]), k); if (okHead(h, k) && !seen.has(h.toLowerCase())) put(k, h); });
   // один повтор только для карточек, где хвост не встал или заголовок не прошёл проверку
   const miss = order.filter((k) => !h2[String(k)] || (tail[k] && !headHas(tail[k], h2[String(k)])));
   if (miss.length >= 2) {
@@ -247,7 +266,7 @@ JSON only: {"h2":{"1":""}} – keys are card numbers.`;
     const r2 = await E.call(model, sys, `These headings are already written (do not repeat their pattern or wording):\n${others}\n\nWrite headings only for these cards; where a phrase is given, every content word of it must be in the heading:\nCARDS:\n${miss.map((k, n) => line(k, order.indexOf(k), n + 1)).join("\n")}`, 1200, 0.4);
     cost += r2.cost; sec += r2.sec;
     const j2 = numKeys(r2.json?.h2);
-    miss.forEach((k, n) => { const h = clean(j2[String(n + 1)]); if (okHead(h, k) && !seen.has(h.toLowerCase()) && (!tail[k] || headHas(tail[k], h) || !h2[String(k)])) put(k, h); });
+    miss.forEach((k, n) => { const h = dropUnseen(clean(j2[String(n + 1)]), k); if (okHead(h, k) && !seen.has(h.toLowerCase()) && (!tail[k] || headHas(tail[k], h) || !h2[String(k)])) put(k, h); });
   }
   let kept = 0; for (const k of order) if (!h2[String(k)]) { h2[String(k)] = clean(p.photos[k - 1].h2).replace(/\s*:\s*/g, " – "); kept++; }
   const list = order.map((k) => h2[String(k)]); const hs = headStats(list, keys, t.key);
@@ -316,7 +335,7 @@ const N_SEO_SYS = (main: string) => `
 export async function nDraft(E: Engine, an = 1): Promise<Art> {
   const cfg = E.cfg, t = E.t; const p = E.plan, ps = E.ps; const kn = E.know;
   const V = NVAR; const live = V.includes("L") ? E.live() : []; const liveUsed = new Set<string>(); const tagsAll = E.tags; const keys = V.includes("S") ? E.keys : null;
-  const liveBy: Record<number, any[]> = {}; const liveM = V.includes("M") ? E.live() : []; const sysAdd = (live.length ? N_LIVE_SYS : "") + (liveM.length ? N_MOVE_SYS : "") + (V.includes("D") ? N_DICT_SYS : "") + (keys ? N_SEO_SYS(keys.main) : "");
+  const liveBy: Record<number, any[]> = {}; const liveM = V.includes("M") ? E.live() : []; const sysAdd = (live.length ? N_LIVE_SYS : "") + (liveM.length ? N_MOVE_SYS : "") + (V.includes("D") ? N_DICT_SYS : "") + (keys ? N_SEO_SYS(keys.main) + (cfg.seo_add ?? "") : "");
   const order = p.order; const nParts = 2, per = Math.ceil(order.length / nParts);
   // «12-14 конкретних порад» в правилах автора рассчитаны на 20 секций: при другом числе секций — те же 60–70 %.
   const authorSys = order.length === 20 ? cfg.author_sys(t) : cfg.author_sys(t).replace("12-14 конкретних порад", `${Math.round(order.length * 0.6)}-${Math.round(order.length * 0.7)} конкретних порад`);
@@ -334,7 +353,7 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
     const knowTxt = kn.length ? `${cfg.know_title(t)} (англійською; це знання, а не план – візьми ${nK}-${nK + 1} спостереження на цю частину статті, лише туди, де воно справді стосується того, що є в картці, і перекажи по-своєму):\n${kn.map((k) => `- ${k.text}`).join("\n")}\n\n` : "";
     const body = chunk.map((k, i) => {
       const ii = part * per + i;
-      const moveText = (m: string) => (m === "voice" && cfg.voice_as ? N_MOVES[m].replace("майстриня каже клієнтці в кріслі", cfg.voice_as) : N_MOVES[m]);
+      const moveText = (m: string) => cfg.moves?.[m] ?? (m === "voice" && cfg.voice_as ? N_MOVES[m].replace("майстриня каже клієнтці в кріслі", cfg.voice_as) : N_MOVES[m]);
       const mvs = Object.keys(N_MOVES).filter((m) => !(V.includes("D") && m === "sense")); const mv = mvs[(ii * 3 + an * 5) % mvs.length];
       const LEN = [55, 85, 65, 95, 50, 75], ROLE = ["спостереження і одна порада", "одна порада з поясненням, чому вона працює", "застереження і що зробити натомість", "порівняння з попереднім варіантом і одна порада", "дві короткі поради"];
       const vline = V.includes("V") ? `\nобсяг: близько ${LEN[(ii + an) % LEN.length]} слів; роль абзацу: ${ROLE[(ii * 2 + an) % ROLE.length]}` : "";
@@ -554,19 +573,42 @@ export async function nIns(E: Engine, a0: Art, plan: Record<number, NIns>, o: Bl
 //  - «first»: первое лицо вне прямой речи («Помітила, що…», «я б запитала») — опыт авторки не выдумываем.
 // Кроме абзацев секций проверяются вступление, абзац блока порад и вывод (только словарь, ярлыки и первое лицо).
 export type GlossItem = { id: string; mode: string; re: string; to: string; why: string };
-type Flag = { i: number; frag: string; hint: string; kind: "gloss" | "repeat" | "sit" | "label" | "first" };
+type Flag = { i: number; frag: string; hint: string; kind: "gloss" | "repeat" | "sit" | "label" | "first" | "card" };
 type Unit = { id: string; k: number | null; sec: boolean; get: () => string; set: (v: string) => void };
 const SIT_MAX = 2;
-function unitsOf(a: Art): Unit[] {
+function unitsOf(a: Art, cfg?: NCfg): Unit[] {
   const secs: any[] = a.w1.sections;
   const u: Unit[] = secs.map((s, i) => ({ id: `s${i + 1}`, k: Number(s.k), sec: true, get: () => String(s.p ?? ""), set: (v: string) => { s.p = v; } }));
+  if (cfg?.check_captions) secs.forEach((s, i) => { if (String(s.caption ?? "").trim()) u.push({ id: `c${i + 1}`, k: Number(s.k), sec: false, get: () => String(s.caption ?? ""), set: (v: string) => { s.caption = v; } }); });
   if (String(a.w1.intro ?? "").trim()) u.push({ id: "intro", k: null, sec: false, get: () => String(a.w1.intro ?? ""), set: (v) => { a.w1.intro = v; } });
   for (const f of ["tips_p", "outro"]) if (a.w2 && String(a.w2[f] ?? "").trim()) u.push({ id: f, k: null, sec: false, get: () => String(a.w2[f] ?? ""), set: (v) => { a.w2[f] = v; } });
   return u;
 }
 /** baseSits — сколько раз ситуация уже встретилась вне проверяемых кусков (для порад и вставок: счёт по абзацам статьи). */
-function scanArt(E: Pick<Engine, "gloss" | "cfg">, a: Art, baseSits: Record<string, number> = {}): Flag[] {
-  const g = E.gloss; const units = unitsOf(a); const out: Flag[] = [];
+function scanArt(E: Pick<Engine, "gloss" | "cfg" | "ps" | "t">, a: Art, baseSits: Record<string, number> = {}): Flag[] {
+  const g = E.gloss; const units = unitsOf(a, E.cfg); const out: Flag[] = [];
+  // Проверки по словам ниши (cfg.card_flags): слово в тексте при условии на карточку фото («поділ» при джинсах), служебные слова,
+  // пустые обороты сверх нормы. У вступления, абзаца порад и вывода карточки нет — условие проверяется по названию темы.
+  const nSec = units.filter((u) => u.sec).length;
+  for (const cf of E.cfg.card_flags ?? []) {
+    const when = cf.when ? new RegExp(cf.when, "i") : null, unless = cf.unless ? new RegExp(cf.unless, "i") : null; const cap = cf.share != null ? Math.round(nSec * cf.share) : cf.max ?? 0; let seen = 0;
+    units.forEach((u, i) => {
+      const card = u.k ? Object.entries(E.ps[u.k - 1]?.card ?? {}).filter(([key]) => key !== "not_visible" && key !== "where").map(([, v]) => (Array.isArray(v) ? v.join(" ") : String(v ?? ""))).join(" ") : String(E.t?.en ?? "");
+      if ((when && !when.test(card)) || (unless && unless.test(card))) return;
+      const ms = [...u.get().matchAll(new RegExp(cf.re, "g"))]; if (!ms.length) return;
+      if (cap && (!u.sec || ++seen <= cap)) return;
+      for (const m of ms.slice(0, 2)) out.push({ i, frag: m[0].trim(), hint: cf.hint, kind: "card" });
+    });
+  }
+  for (const [uk, en] of E.cfg.card_words ?? []) {
+    const re = new RegExp(`(?<![а-яіїєґ'’ʼ])(?:${uk})[а-яіїєґ'’ʼ]*`, "i"), ok = new RegExp(en, "i");
+    units.forEach((u, i) => {
+      if (!u.k) return;
+      const card = Object.entries(E.ps[u.k - 1]?.card ?? {}).filter(([key]) => key !== "not_visible").map(([, v]) => (Array.isArray(v) ? v.join(" ") : String(v ?? ""))).join(" ") + " " + String(E.t?.en ?? "");
+      const m = ok.test(card) ? null : u.get().match(re);
+      if (m) out.push({ i, frag: m[0], hint: "картка фото не називає цього матеріалу – прибери назву матеріалу або скажи лише те, що видно (блиск, фактура, щільність)", kind: "card" });
+    });
+  }
   for (const it of g.items as GlossItem[]) {
     if (it.mode === "replace") continue;
     const re = new RegExp(it.re, "g");
@@ -599,20 +641,27 @@ function scanArt(E: Pick<Engine, "gloss" | "cfg">, a: Art, baseSits: Record<stri
   });
   return out;
 }
-function autoFix(E: Pick<Engine, "gloss">, a0: Art): { a: Art; n: number } {
+function autoFix(E: Pick<Engine, "gloss" | "cfg">, a0: Art): { a: Art; n: number } {
   const a = clone(a0); const g = E.gloss; let n = 0;
   const rules: Array<{ re: string; to: string }> = [...(g.items as GlossItem[]).filter((x) => x.mode === "replace"), ...g.euphony.rules];
   const fix = (t: string) => { let s = String(t ?? ""); for (const r of rules) { const re = new RegExp(r.re, "g"); s = s.replace(re, (...m) => { n++; return r.to.replace(/\$(\d)/g, (_x, d) => m[Number(d)] ?? ""); }); } return s; };
-  for (const s of a.w1.sections as any[]) { s.p = fix(s.p); s.caption = fix(s.caption); if (s.tip) s.tip = fix(s.tip); }
+  for (const s of a.w1.sections as any[]) { s.p = fix(s.p); s.caption = fix(s.caption); if (s.tip) s.tip = fix(s.tip); if (E.cfg?.check_captions && s.h2) s.h2 = fix(s.h2); }
   a.w1.intro = fix(a.w1.intro);
   return { a, n };
 }
-const NEW_KINDS = ["sit", "label", "first"];
+const NEW_KINDS = ["sit", "label", "first", "card"];
 // Модель иногда возвращает в «new» и соседнее предложение: после замены оно стоит в тексте дважды подряд (замер 25.12.2026:
 // в двух статьях из восьми судьи нашли дословный повтор пары предложений). Второй экземпляр убираем.
 const dropTwin = (t: string): string => { const ss = sentences(t); const out = ss.filter((x, i) => x.length < 25 || ss.indexOf(x) === i); return out.length === ss.length ? t : out.join(" "); };
+/** Два предложения об одном и том же: общих слов (от четырёх букв, по первым пяти) не меньше 60 % от меньшего набора. */
+const nearTwin = (x: string, y: string): boolean => {
+  const w = (t: string) => new Set(t.toLowerCase().replace(/[^a-zа-яіїєґ'’ʼ -]/gi, " ").split(/\s+/).filter((q) => q.length >= 4).map((q) => q.slice(0, 5)));
+  const a = w(x), b = w(y); if (a.size < 4 || b.size < 4) return false;
+  let n = 0; for (const q of a) if (b.has(q)) n++;
+  return n / Math.min(a.size, b.size) >= 0.6;
+};
 export async function codeCheck(E: Engine, a0: Art, baseSits: Record<string, number> = {}): Promise<Art> {
-  const { a, n: nAuto } = autoFix(E, a0); const units = unitsOf(a); const ps = E.ps;
+  const { a, n: nAuto } = autoFix(E, a0); const units = unitsOf(a, E.cfg); const ps = E.ps;
   const flags0 = scanArt(E, a, baseSits); const paras0 = new Set(flags0.map((f) => f.i)).size;
   const kinds = (fl: Flag[]) => { const c: Record<string, number> = {}; for (const f of fl) c[f.kind] = (c[f.kind] ?? 0) + 1; return c; };
   let cost = 0, sec = 0, nFix = 0; const touched = new Set<number>();
@@ -627,11 +676,16 @@ export async function codeCheck(E: Engine, a0: Art, baseSits: Record<string, num
     for (const f of (r.json?.fixes ?? []) as Array<{ id: string; old: string; new: string }>) {
       if (!f?.old || !f?.new) continue;
       const i = units.findIndex((u) => u.id === String(f.id)); const u = units[i];
-      if (u && u.get().includes(f.old)) { u.set(dropTwin(u.get().replace(f.old, f.new))); nFix++; touched.add(i); }
+      if (u && u.get().includes(f.old)) {
+        // Почти-повтор: переписанное предложение говорит то же, что соседнее (замер 25.12.2026: «Інакше тонкі ремінці сандалій
+        // губляться під широкими штанинами» сразу после той же мысли). Тогда исходное предложение просто убирается.
+        const rest = sentences(u.get().replace(f.old, " ")); const twin = !!E.cfg.card_flags && rest.length >= 3 && rest.some((x) => nearTwin(x, f.new));
+        u.set(dropTwin(u.get().replace(f.old, twin ? "" : f.new)).replace(/\s{2,}/g, " ").trim()); nFix++; touched.add(i);
+      }
     }
   }
   const leftF = scanArt(E, a, baseSits); const k0 = kinds(flags0), k1 = kinds(leftF);
-  const extra = NEW_KINDS.some((k) => k0[k]) ? `; из них повтор ситуации ${k0.sit ?? 0} → ${k1.sit ?? 0}, ярлык хода ${k0.label ?? 0} → ${k1.label ?? 0}, первое лицо ${k0.first ?? 0} → ${k1.first ?? 0}` : "";
+  const extra = NEW_KINDS.some((k) => k0[k]) ? `; из них повтор ситуации ${k0.sit ?? 0} → ${k1.sit ?? 0}, ярлык хода ${k0.label ?? 0} → ${k1.label ?? 0}, первое лицо ${k0.first ?? 0} → ${k1.first ?? 0}${k0.card ? `, слова ниши ${k0.card} → ${k1.card ?? 0}` : ""}` : "";
   a.cost += cost; a.sec += sec; a.steps.push({ step: `проверка кодом: авто ${nAuto}, флагов ${flags0.length} в ${paras0} абз., переписано ${nFix} (абзацев ${touched.size}), осталось ${leftF.length}${extra}`, model: LP, cost, sec });
   return a;
 }
@@ -657,19 +711,25 @@ export const mainCount = (a: Art, main: string): number => (main ? has(main, tok
 export async function keyFix(E: Engine, a0: Art): Promise<Art> {
   const a = clone(a0); const secs: any[] = a.w1.sections; const main = String(E.keys?.main || E.t.key).trim(); const ps = E.ps;
   const before = mainCount(a, main);
+  // Ключ-вещь из одного слова («лофери», «жакет») стоит почти в каждом абзаце по делу: это название самой вещи, урезать его
+  // до восьми упоминаний нельзя без потери смысла (замер 25.12.2026: 23–35 упоминаний, правка стоила $0,002 и ничего не меняла).
+  if (isThingKey(E.cfg, { key: main }) && !/\s/.test(main) && before > KEY_MAX) { a.steps.push({ step: `главный ключ «${main}»: ${before} раз – название вещи из одного слова, не урезается`, model: "", cost: 0, sec: 0 }); return a; }
   if (!main || (before >= KEY_MIN && before <= KEY_MAX)) { a.steps.push({ step: `главный ключ «${main}»: ${before} раз – в норме`, model: "", cost: 0, sec: 0 }); return a; }
   const hasKey = (t: unknown) => has(main, tok(t)) > 0;
   let r: CallResult, applied = 0;
+  // Ключ-подборка («образи з широкими джинсами») — не название вещи: в бою редактор ставил его вместо слова «джинси»
+  // («топ заправлений в образи з широкими джинсами»). Такой ключ может заменить только слово о комплекте в целом.
+  const lookKey = !!E.cfg.key_swap_re && /^образ/i.test(main); const swapRe = lookKey ? new RegExp(E.cfg.key_swap_re as string, "i") : null;
   if (before < KEY_MIN) {
     const need = KEY_AIM - before; const free = secs.map((s, i) => ({ s, i })).filter((x) => !hasKey(x.s.p) && !hasKey(x.s.h2));
     const pool = free.length >= need + 1 ? free : secs.map((s, i) => ({ s, i })).filter((x) => !hasKey(x.s.p));
     const n = Math.min(pool.length, need + 2); const pick = Array.from({ length: n }, (_x, j) => pool[Math.floor(((j + 0.5) * pool.length) / n)]);
-    r = await E.call(LP, `Ти – літературна редакторка, носійка української. У статті-добірці надто рідко звучить назва теми «${main}». У кожному абзаці нижче перепиши ОДНЕ речення так, щоб у ньому природно стояла назва теми – ті самі слова в тому самому порядку, у відмінку й числі, яких вимагає речення («${main}» можна відмінювати, не можна переставляти слова чи вставляти між ними інші). Обери речення, де назва заміняє загальне слово («такий варіант», «цей дизайн», «така зачіска») або займенник. Змісту, порад і фактів не міняй, нічого не додавай, речення не подовжуй більше ніж на кілька слів. Якщо в абзаці назва не стає природно – пропусти його.
+    r = await E.call(LP, `Ти – літературна редакторка, носійка української. У статті-добірці надто рідко звучить назва теми «${main}». У кожному абзаці нижче перепиши ОДНЕ речення так, щоб у ньому природно стояла назва теми – ті самі слова в тому самому порядку, у відмінку й числі, яких вимагає речення («${main}» можна відмінювати, не можна переставляти слова чи вставляти між ними інші). Обери речення, де назва заміняє загальне слово («такий варіант», «цей дизайн», «така зачіска») або займенник. Змісту, порад і фактів не міняй, нічого не додавай, речення не подовжуй більше ніж на кілька слів. Якщо в абзаці назва не стає природно – пропусти його.${lookKey ? E.cfg.key_hint ?? "" : ""}
 Тільки JSON: {"fixes":[{"id":"s1","old":"речення ДОСЛІВНО, як у тексті","new":"переписане речення"}]}`, pick.map((x) => `### s${x.i + 1}\nКАРТКА:\n${card20(ps, x.s.k)}\nТЕКСТ: ${x.s.p}`).join("\n\n"), 2500, 0.3);
     for (const f of (r.json?.fixes ?? []) as Array<{ id: string; old: string; new: string }>) {
       if (applied >= need || !f?.old || !f?.new) continue;
       const s = secs[Number(String(f.id).replace(/\D/g, "")) - 1];
-      if (s?.p?.includes(f.old) && !hasKey(f.old) && hasKey(f.new) && f.new.length <= f.old.length + 60) { s.p = s.p.replace(f.old, f.new); applied++; }
+      if (s?.p?.includes(f.old) && !hasKey(f.old) && hasKey(f.new) && f.new.length <= f.old.length + 60 && (!swapRe || swapRe.test(f.old))) { s.p = s.p.replace(f.old, f.new); applied++; }
     }
   } else {
     const cut = before - KEY_MAX; type KF = { o: any; f: string };
