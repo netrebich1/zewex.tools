@@ -27,7 +27,8 @@ const FIRST_MONTH = "2026-09";
 export type FinCost = { m: string; team: string; site: string; tool: string; kind: string; prov: string; usd: number; calls: number; noPrice: number; items: number; cl?: string };
 /** Расчётный доход группы страниц: месяц, команда, сайт, ключ кластера ("rest" — страницы вне кластеров, "?" — нет данных о страницах), доход, визиты. */
 export type FinCl = { m: string; team: string; site: string; cl: string; usd: number; visits: number; /** часть usd, посчитанная по факту — по отчёту страниц сети */ fact?: number };
-export type FinRev = { m: string; team: string; site: string; src: string; usd: number; visits: number };
+/** acc — команда, на чьём аккаунте сети пришли деньги (PrjRevAccount.teamId): сайт WexOra может быть на аккаунте Zewex (Ярослав). */
+export type FinRev = { m: string; team: string; site: string; src: string; usd: number; visits: number; acc?: string };
 /** Факт по темам статей (только сайты с отчётом страниц — Mediavine): месяц начала недели, команда, сайт, тема, кластер, доход, просмотры, страниц. */
 export type FinNiche = { m: string; team: string; site: string; niche: string; cl: string; usd: number; pv: number; pages: number };
 export type PinFin = { v?: number; niches?: FinNiche[]; at: string; months: string[]; teams: { id: string; name: string }[]; costs: FinCost[]; revs: FinRev[]; cls?: FinCl[]; clTitles?: Record<string, string>; histFrom?: string };
@@ -120,9 +121,10 @@ async function monthCosts(m: string, tags: GridTags): Promise<FinCost[]> {
 }
 
 async function revenues(): Promise<FinRev[]> {
-  const rows = await prisma.$queryRaw<Array<{ m: string; teamId: string; site: string; source: string; usd: number | null; visits: bigint | number | null }>>`
-    SELECT LEFT(day, 7) AS m, teamId, site, source, SUM(revenue) AS usd, SUM(visits) AS visits FROM PrjRevStat WHERE day >= ${`${FIRST_MONTH}-01`} GROUP BY 1, 2, 3, 4`;
-  return rows.map((r) => ({ m: r.m, team: r.teamId, site: dom(r.site), src: r.source, usd: r4(Number(r.usd ?? 0)), visits: Number(r.visits ?? 0) })).filter((r) => r.usd > 0);
+  const rows = await prisma.$queryRaw<Array<{ m: string; teamId: string; site: string; source: string; acc: string | null; usd: number | null; visits: bigint | number | null }>>`
+    SELECT LEFT(s.day, 7) AS m, s.teamId, s.site, s.source, a.teamId AS acc, SUM(s.revenue) AS usd, SUM(s.visits) AS visits
+    FROM PrjRevStat s LEFT JOIN PrjRevAccount a ON a.id = s.accountId WHERE s.day >= ${`${FIRST_MONTH}-01`} GROUP BY 1, 2, 3, 4, 5`;
+  return rows.map((r) => ({ m: r.m, team: r.teamId, site: dom(r.site), src: r.source, acc: r.acc ?? "", usd: r4(Number(r.usd ?? 0)), visits: Number(r.visits ?? 0) })).filter((r) => r.usd > 0);
 }
 
 /**

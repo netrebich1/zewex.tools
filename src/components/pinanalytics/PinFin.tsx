@@ -15,6 +15,8 @@ const group = (c: { tool: string; kind: string }) => (c.tool === "pins" ? "pins"
 const GROUPS: [string, string, string][] = [["art", "Новые статьи", "#7c3aed"], ["mash", "Мешап", "#db2777"], ["blog", "Блог", "#0891b2"], ["pins", "Пины", "#c8232c"], ["other", "Прочее", "#78716c"]];
 const TOOL_NAME: Record<string, string> = { fashion: "Статьи под Google", news: "Новости (Discover)", domains: "Подбор доменов", deepl: "Перевод DeepL", competitors: "Анализ конкурентов", social: "Соцсети", stylist: "Стилист", "прочее": "Прочее" };
 const kindName = (k: string) => TOOL_NAME[k] ?? k;
+/** Чьи аккаунты сетей: команда аккаунта → человек. Ключи Zewex — аккаунты Ярослава, WexOra — Никиты. */
+const OWNER: Record<string, string> = { zewex: "Ярослав", wexora: "Никита" };
 const sum = <T,>(a: T[], f: (x: T) => number) => a.reduce((s, x) => s + f(x), 0);
 const tone = (n: number) => (n > 0.005 ? "text-ok" : n < -0.005 ? "text-danger" : "text-muted");
 const cell = (n: number | undefined) => (n ? usd(n) : <span className="text-muted">—</span>);
@@ -94,6 +96,22 @@ export function PinFin({ data }: { data: Data }) {
   const byMonth = useMemo(() => monthRows(costsT, revsT), [costsT, revsT]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rev = sum(revs, (x) => x.usd), cost = sum(costs, (x) => x.usd);
+  // ── на чьи аккаунты сетей пришли деньги: Ярослав (ключи Zewex) / Никита (ключи WexOra) ──
+  const owners = useMemo(() => {
+    const m = new Map<string, { rev: number; n: Record<string, number>; sites: Map<string, { rev: number; n: Record<string, number> }> }>();
+    for (const r of revs) {
+      const k = r.acc ?? "";
+      const o = m.get(k) ?? m.set(k, { rev: 0, n: {}, sites: new Map() }).get(k)!;
+      o.rev += r.usd; o.n[r.src] = (o.n[r.src] ?? 0) + r.usd;
+      const s = o.sites.get(r.site) ?? o.sites.set(r.site, { rev: 0, n: {} }).get(r.site)!;
+      s.rev += r.usd; s.n[r.src] = (s.n[r.src] ?? 0) + r.usd;
+    }
+    return [...m].map(([k, o]) => ({ k, ...o, sites: [...o.sites].sort((a, b) => b[1].rev - a[1].rev) })).sort((a, b) => b.rev - a.rev);
+  }, [revs]);
+  const ownerName = (k: string) => { const t = teamName.get(k); if (!t) return "Аккаунт не определён"; const p = OWNER[t.toLowerCase()]; return p ? `${p} (аккаунты ${t})` : `Аккаунты ${t}`; };
+  const nikitaTeam = data.teams.find((t) => t.name.toLowerCase() === "wexora")?.id;
+  const [ownOpen, setOwnOpen] = useState("");
+
   const gTotals = GROUPS.map(([k, n, c]) => ({ k, n, c, v: sum(costs.filter((x) => group(x) === k), (x) => x.usd) })).filter((x) => x.v > 0);
 
   // ── группы страниц (кластеры): расход на статьи точный, доход расчётный ──
@@ -212,6 +230,36 @@ export function PinFin({ data }: { data: Data }) {
         <div className="kpi"><div className="text-[13px] text-muted">Разница (доход − API)</div><div className={`kpi-value ${tone(rev - cost)}`}>{usd(rev - cost)}</div><div className="mt-1 text-[12.5px] text-muted">без людей, прокси и серверов</div></div>
         <div className="kpi"><div className="text-[13px] text-muted">На $1 расхода на API</div><div className="kpi-value">{cost > 0 ? `$${(rev / cost).toFixed(2)}` : "—"}</div><div className="mt-1 text-[12.5px] text-muted">дохода рекламы; расход — {rev > 0 ? `${Math.round((cost / rev) * 100)}% от дохода` : "—"}</div></div>
       </div>
+
+      {owners.length > 0 && (
+        <section>
+          <div className="mb-1 text-[17px] font-semibold">На чьи аккаунты сетей пришли деньги{team ? ` · сайты ${teamName.get(team)}` : ""} · {periodName}</div>
+          <div className="mb-2 text-[13.5px] text-muted">Для расчётов между партнёрами: сайт команды может стоять на аккаунте Ezoic/AdSense/Mediavine другого человека. Нажмите на строку — будут сайты.</div>
+          <div className="overflow-x-auto"><table className="table">
+            <thead><tr><th>Чьи аккаунты</th><th className="text-right">Всего</th>{NETS.map(([k, n]) => <th key={k} className="text-right">{n}</th>)}</tr></thead>
+            <tbody>
+              {owners.map((o) => (
+                <Fragment key={o.k}>
+                  <tr className="cursor-pointer" onClick={() => setOwnOpen(ownOpen === o.k ? "" : o.k)}>
+                    <td className="font-medium">{ownOpen === o.k ? "▾" : "▸"} {ownerName(o.k)} <span className="text-[12.5px] text-muted">· сайтов {o.sites.length}</span></td>
+                    <td className="text-right font-semibold">{usd(o.rev)}</td>
+                    {NETS.map(([k]) => <td key={k} className="text-right">{cell(o.n[k])}</td>)}
+                  </tr>
+                  {ownOpen === o.k && o.sites.map(([site, s]) => (
+                    <tr key={site} className="text-[13.5px]">
+                      <td className="pl-7 text-muted">{site}</td>
+                      <td className="text-right">{usd(s.rev)}</td>
+                      {NETS.map(([k]) => <td key={k} className="text-right">{cell(s.n[k])}</td>)}
+                    </tr>
+                  ))}
+                </Fragment>
+              ))}
+              {owners.length > 1 && <tr className="font-semibold"><td>Итого</td><td className="text-right">{usd(rev)}</td>{NETS.map(([k]) => <td key={k} className="text-right">{cell(sum(revs.filter((x) => x.src === k), (x) => x.usd))}</td>)}</tr>}
+            </tbody>
+          </table></div>
+          {nikitaTeam && !owners.some((o) => o.k === nikitaTeam) && <div className="mt-1 text-[13px] text-muted">Аккаунты сетей Никиты к порталу не подключены — его доход здесь не виден. Подключить: «Подключения» (AdSense) и «Заливка → Настройки» (Ezoic, Mediavine) с командой WexOra.</div>}
+        </section>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <section>
