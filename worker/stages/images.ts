@@ -2,7 +2,7 @@ import type { PinRunItem, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { aiImage } from "@/lib/pins/ai/client";
 import { AiError, classifyAiError } from "@/lib/pins/ai/errors";
-import { BATCH_FINAL, eachBatchLine, getBatch, loadBatchState, logBatchUsage, resolveBatchKey, saveBatchState, submitImageBatch, type BatchKey } from "@/lib/pins/ai/batch";
+import { BATCH_FINAL, eachBatchLine, getBatch, loadBatchState, logBatchUsage, resolveBatchKey, saveBatchState, submitImageBatch, type BatchInfo, type BatchKey } from "@/lib/pins/ai/batch";
 import { toCleanJpeg, makeThumb } from "@/lib/pins/images";
 import { itemImageRel, itemThumbRel, writeFileAtomic } from "@/lib/pins/storage";
 import type { StageCtx, StageHandler, StageResult } from "./index";
@@ -14,6 +14,8 @@ const CONCURRENCY = Number(process.env.PINS_IMAGE_CONCURRENCY || 15);
 // обычной генерации, как часто спрашивать OpenAI о готовности.
 const BATCH_SIZE = Number(process.env.PINS_IMAGE_BATCH_SIZE || 300);
 const BATCH_ROUNDS = Number(process.env.PINS_IMAGE_BATCH_ROUNDS || 2);
+/** Сколько раз перечитываем файл результата, если в нём меньше строк, чем готовых запросов в пакете. */
+const BATCH_REREADS = 6;
 const BATCH_POLL_MS = Number(process.env.PINS_IMAGE_BATCH_POLL_MIN || 10) * 60_000;
 
 const SIZE = "1024x1536";
@@ -59,6 +61,10 @@ async function batchItemError(id: string, status: number, message: string, onFat
   }
 }
 
+/** Пакет отклонён, потому что очередь пакетов у OpenAI заполнена (token_limit_exceeded). */
+const isQueueFull = (info: BatchInfo): boolean =>
+  (info.errors?.data ?? []).some((e) => e.code === "token_limit_exceeded" || /reserve batch capacity/i.test(e.message ?? ""));
+
 /**
  * Пакетная генерация (Recipe.sets.aiBatch): пины уходят пачками в OpenAI Batch API, этап засыпает и раз в BATCH_POLL_MS
  * спрашивает готовность; место тяжёлого этапа в воркере при этом свободно. Пин, не получивший картинку за BATCH_ROUNDS
@@ -75,17 +81,20 @@ async function imagesBatch(ctx: StageCtx, rc: RunCtx, key: BatchKey): Promise<St
     const info = await getBatch(key, b.id);
     b.status = info.status;
     if (!BATCH_FINAL.includes(info.status)) continue;
-    let ok = 0, failed = 0, cost = 0;
+    let ok = 0, failed = 0, cost = 0, seen = 0;
     if (info.output_file_id) {
-      await eachBatchLine(key, runId, info.output_file_id, async (line) => {
+      seen = await eachBatchLine(key, runId, info.output_file_id, async (line) => {
         const id = line.custom_id ?? "";
         if (!id || st.sent[id] !== b.id) return;
         const body = line.response?.body;
         const b64 = body?.data?.[0]?.b64_json;
         if (line.response?.status_code === 200 && b64) {
           const have = await prisma.pinRunItem.findUnique({ where: { id }, select: { imagePath: true, status: true } });
-          if (have && !have.imagePath && have.status === "PENDING") await saveImage(rc, id, Buffer.from(b64, "base64"));
-          cost += (await logBatchUsage(key, rc.ai, body?.usage)) ?? 0;
+          // Расход пишем только вместе с картинкой: разбор, прерванный перезапуском воркера, при повторе не задваивает журнал.
+          if (have && !have.imagePath && have.status === "PENDING") {
+            await saveImage(rc, id, Buffer.from(b64, "base64"));
+            cost += (await logBatchUsage(key, rc.ai, body?.usage)) ?? 0;
+          }
           ok++;
         } else {
           await batchItemError(id, line.response?.status_code ?? 0, body?.error?.message ?? line.error?.message ?? "пустой ответ", setFatal);
@@ -106,10 +115,25 @@ async function imagesBatch(ctx: StageCtx, rc: RunCtx, key: BatchKey): Promise<St
         delete st.sent[id];
       });
     }
+    // OpenAI отчитался о готовых картинках, а файл результата пришёл неполным (25.12: пакет «completed» с пустым файлом,
+    // 300 картинок ушли на второй круг и оплачены дважды) — пакет не закрываем, файл перечитаем при следующей проверке.
+    const expect = info.status === "completed" ? (info.request_counts?.completed ?? 0) + (info.request_counts?.failed ?? 0) : 0;
+    if (seen < expect && (b.reads ?? 0) < BATCH_REREADS) {
+      Object.assign(b, { reads: (b.reads ?? 0) + 1, ok: (b.ok ?? 0) + ok, failed: (b.failed ?? 0) + failed, costUsd: Number(((b.costUsd ?? 0) + cost).toFixed(4)) });
+      await saveBatchState(runId, st);
+      ctx.log(`пакет ${b.id}: в файле результата ${seen} строк из ${expect}, перечитаем позже (попытка ${b.reads})`);
+      continue;
+    }
     // Что пакет не вернул вовсе (отмена, сбой проверки файла) — освобождаем для следующей пачки.
-    for (const [id, bid] of Object.entries(st.sent)) if (bid === b.id) delete st.sent[id];
+    // Отказ «нет места в очереди пакетов» кругом не считается: пины дождутся места, а не уйдут на обычную цену.
+    const noRoom = info.status === "failed" && isQueueFull(info);
+    for (const [id, bid] of Object.entries(st.sent)) {
+      if (bid !== b.id) continue;
+      delete st.sent[id];
+      if (noRoom && (st.rounds[id] ?? 0) > 0) st.rounds[id]--;
+    }
     const why = info.errors?.data?.map((e) => e.message || e.code).filter(Boolean).join("; ");
-    Object.assign(b, { closed: true, ok, failed, costUsd: Number(cost.toFixed(4)), note: why ? why.slice(0, 300) : undefined });
+    Object.assign(b, { closed: true, ok: (b.ok ?? 0) + ok, failed: (b.failed ?? 0) + failed, costUsd: Number(((b.costUsd ?? 0) + cost).toFixed(4)), note: why ? why.slice(0, 300) : undefined });
     await saveBatchState(runId, st);
     ctx.log(`пакет ${b.id} ${info.status}: картинок ${ok}, отказов ${failed}, $${cost.toFixed(2)}${why ? ` · ${why}` : ""}`);
     if (why) { const cls = classifyAiError(0, why); if (cls.kind === "fatal_run") setFatal(cls.message); }
@@ -129,6 +153,17 @@ async function imagesBatch(ctx: StageCtx, rc: RunCtx, key: BatchKey): Promise<St
       for (const it of part) { st.sent[it.id] = ref.id; st.rounds[it.id] = (st.rounds[it.id] ?? 0) + 1; }
       await saveBatchState(runId, st);
       ctx.log(`пакет ${ref.id} отправлен: ${part.length} картинок`);
+      // Очередь пакетов у OpenAI ограничена: лишнюю пачку он отклоняет через секунду после приёма. Проверяем сразу —
+      // отклонённую снимаем (кругом не считается) и остальные в эту проверку не шлём.
+      await new Promise((r) => setTimeout(r, 3000));
+      const chk = await getBatch(key, ref.id).catch(() => null);
+      if (chk?.status === "failed" && isQueueFull(chk)) {
+        Object.assign(ref, { status: "failed", closed: true, ok: 0, failed: 0, costUsd: 0, note: "очередь пакетов OpenAI заполнена" });
+        for (const it of part) { delete st.sent[it.id]; st.rounds[it.id] = Math.max(0, (st.rounds[it.id] ?? 1) - 1); }
+        await saveBatchState(runId, st);
+        ctx.log(`пакет ${ref.id} отклонён: очередь пакетов OpenAI заполнена, остаток уйдёт при следующей проверке`);
+        break;
+      }
     } catch (e) {
       // Баланс или ключ — прогон блокируется; лимит очереди пакетов и сбои сети — остаток уйдёт при следующей проверке.
       if (e instanceof AiError && e.cls.kind === "fatal_run") return { fatal: `Ключ «${key.resolved.binding.apiKey.label}»: ${e.cls.message}` };
