@@ -54,6 +54,9 @@ const capFirst = (s: string) => (s ? s[0].toLocaleUpperCase("uk") + s.slice(1) :
 const BAD = /шок|не повірите|неймовірн|сенсац|вибух|лікує|лікуван|зміцню|оздоров|схудн|стрункіш|молодит|молодш|омолодж|приховує недолік|недолік\S* фігур|ідеальн|найкращ|бездоганн|100\s*%|гарантован|секрет\S* зірок|!|\?{2,}|[A-ZА-ЯІЇЄҐ]{5,}/;
 const badNum = (s: string, N: number) => [...s.matchAll(/(?<![\d.,])\d{1,3}(?![\d.,])/g)].some((m) => Number(m[0]) >= 5 && Number(m[0]) <= 60 && Number(m[0]) !== N);
 
+/** Общие поисковые хвосты: подходят статье-подборке целиком. */
+const GENERIC_TAIL = /^(з чим носити|як носити|як вибрати|як обрати|кому (підходить|пасує|личить)|ідеї|фото|фото та ідеї|варіанти|приклади|тренди|новинки|дизайн|дизайни|образи|на кожен день)$/;
+
 export async function stepMeta(
   E: { cfg: NCfg; t: NTopic; call: CallJson },
   p: { art: Art; keys: Keys | null; h1: string; angle: string; year: boolean; taken: Set<string> },
@@ -72,7 +75,7 @@ export async function stepMeta(
 4) discover_desc – 90-140 знаків: продовжує discover_title однією конкретною деталлю зі статті.
 5) social_title – для картки X (Twitter), 45-70 знаків: розмовно, як підпис до допису; інші слова, ніж у двох попередніх заголовках.
 6) social_desc – 80-125 знаків: що всередині, одним реченням.
-7) slug_tail – 1-3 українські слова малими літерами для адреси сторінки: низькочастотний хвіст головного запиту. Спершу подивися в «Пошукові фрази» (так справді шукають): якщо серед них є уточнення, яке пасує всій статті, а не одній секції («з чим носити», «на короткі нігті», «на середнє волосся», «ідеї»), – візьми його слова. Якщо жодне не пасує – власне уточнення: за чим підібрано варіанти або для кого вони. Без слів головного запиту, без чисел і року. Наприклад: «на короткі нігті», «за типом волосся», «для офісу».
+7) slug_tail – 1-3 українські слова малими літерами для адреси сторінки: низькочастотний хвіст головного запиту. Спершу подивися в «Пошукові фрази» (так справді шукають): якщо серед них є уточнення, яке пасує ВСІЙ статті («з чим носити», «кому підходить», «ідеї», «фото»), – візьми його слова. Вузьку ознаку (колір, принт, довжину, тип волосся – «в горошок», «на хвилясте волосся») бери лише тоді, коли вона є в більшості секцій: адреса не може обіцяти того, чого в статті мало. Якщо жодне не пасує – власне уточнення: за чим підібрано варіанти або для кого вони. Без слів головного запиту, без чисел і року. Наприклад: «на короткі нігті», «за типом волосся», «для офісу».
 Тільки JSON: {"seo_title":"","seo_desc":"","discover_title":"","discover_desc":"","social_title":"","social_desc":"","slug_tail":""}`;
   const kk = (p.keys ?? {}) as { clean?: unknown; general?: unknown };
   const phrases = [...(Array.isArray(kk.clean) ? kk.clean : []), ...(Array.isArray(kk.general) ? kk.general : [])].filter((x): x is string => typeof x === "string").slice(0, 14);
@@ -100,7 +103,16 @@ export async function stepMeta(
   const ogDesc = pick("discover_desc", j.discover_desc, 60, 160, descFb);
   const xTitle = pick("social_title", j.social_title, 30, 80, h1);
   const xDesc = pick("social_desc", j.social_desc, 50, 140, clip(intro, 120));
-  const slugTail = clean(j.slug_tail).toLowerCase().replace(/[^a-zа-яіїєґ'’ʼ -]/gi, " ").replace(/\s+/g, " ").trim().split(" ").slice(0, 4).join(" ");
+  const rawTail = clean(j.slug_tail).toLowerCase().replace(/[^a-zа-яіїєґ'’ʼ -]/gi, " ").replace(/\s+/g, " ").trim().split(" ").slice(0, 4).join(" ");
+  // Хвост адреса обязан описывать всю статью: общий поисковый хвост («з чим носити», «ідеї») годится всегда, узкий признак
+  // («в горошок», «на хвилясте волосся») — только если он есть в заголовке статьи или хотя бы в половине секций. Иначе адрес
+  // обещал бы то, чего в большинстве секций нет, — берём уточнение из заголовка статьи.
+  const st = (w: string) => w.slice(0, Math.max(3, Math.min(w.length - 2, 5)));
+  const tailWords = tok(rawTail).filter((w) => w.length > 3).map(st);
+  const inText = (text: string) => { const ws = tok(text).map(st); return tailWords.every((w) => ws.includes(w)); };
+  const tailOk = !rawTail || GENERIC_TAIL.test(rawTail) || !tailWords.length || inText(`${h1} ${p.angle}`) || secs.filter((x) => inText(String(x.h2 ?? ""))).length >= N / 2;
+  if (!tailOk) fallback.push("slug_tail");
+  const slugTail = tailOk ? rawTail : "";
   const slug = buildSlug(main, [slugTail, String(t.h1_tail ?? "").replace(/^за\s+/i, "")], p.year, p.taken);
   const meta: ArtMeta = { seoTitle, seoDesc, ogTitle, ogDesc, xTitle, xDesc, slug, slugTail, fallback };
   return { meta, cost: r.cost, sec: r.sec, note: `адрес /${slug}; SEO-заголовок ${seoTitle.length} зн., описание ${seoDesc.length} зн., Discover ${ogTitle.length} зн.${fallback.length ? `; запасной вариант кодом: ${fallback.join(", ")}` : ""}` };
