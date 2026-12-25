@@ -15,8 +15,8 @@ const group = (c: { tool: string; kind: string }) => (c.tool === "pins" ? "pins"
 const GROUPS: [string, string, string][] = [["art", "Новые статьи", "#7c3aed"], ["mash", "Мешап", "#db2777"], ["blog", "Блог", "#0891b2"], ["pins", "Пины", "#c8232c"], ["other", "Прочее", "#78716c"]];
 const TOOL_NAME: Record<string, string> = { fashion: "Статьи под Google", news: "Новости (Discover)", domains: "Подбор доменов", deepl: "Перевод DeepL", competitors: "Анализ конкурентов", social: "Соцсети", stylist: "Стилист", "прочее": "Прочее" };
 const kindName = (k: string) => TOOL_NAME[k] ?? k;
-/** Чьи аккаунты сетей: команда аккаунта → человек. Ключи Zewex — аккаунты Ярослава, WexOra — Никиты. */
-const OWNER: Record<string, string> = { zewex: "Ярослав", wexora: "Никита" };
+/** Чьи аккаунты сетей: команда аккаунта → человек. Ключи Zewex — аккаунты Ярослава, PinOra и WexOra — Никиты (слово владельца 25.12.2026). */
+const OWNER: Record<string, string> = { zewex: "Ярослав", pinora: "Никита", wexora: "Никита" };
 const sum = <T,>(a: T[], f: (x: T) => number) => a.reduce((s, x) => s + f(x), 0);
 const tone = (n: number) => (n > 0.005 ? "text-ok" : n < -0.005 ? "text-danger" : "text-muted");
 const cell = (n: number | undefined) => (n ? usd(n) : <span className="text-muted">—</span>);
@@ -109,7 +109,7 @@ export function PinFin({ data }: { data: Data }) {
     return [...m].map(([k, o]) => ({ k, ...o, sites: [...o.sites].sort((a, b) => b[1].rev - a[1].rev) })).sort((a, b) => b.rev - a.rev);
   }, [revs]);
   const ownerName = (k: string) => { const t = teamName.get(k); if (!t) return "Аккаунт не определён"; const p = OWNER[t.toLowerCase()]; return p ? `${p} (аккаунты ${t})` : `Аккаунты ${t}`; };
-  const nikitaTeam = data.teams.find((t) => t.name.toLowerCase() === "wexora")?.id;
+  const nikitaIn = owners.some((o) => OWNER[(teamName.get(o.k) ?? "").toLowerCase()] === "Никита");
   const [ownOpen, setOwnOpen] = useState("");
 
   const gTotals = GROUPS.map(([k, n, c]) => ({ k, n, c, v: sum(costs.filter((x) => group(x) === k), (x) => x.usd) })).filter((x) => x.v > 0);
@@ -257,7 +257,7 @@ export function PinFin({ data }: { data: Data }) {
               {owners.length > 1 && <tr className="font-semibold"><td>Итого</td><td className="text-right">{usd(rev)}</td>{NETS.map(([k]) => <td key={k} className="text-right">{cell(sum(revs.filter((x) => x.src === k), (x) => x.usd))}</td>)}</tr>}
             </tbody>
           </table></div>
-          {nikitaTeam && !owners.some((o) => o.k === nikitaTeam) && <div className="mt-1 text-[13px] text-muted">Аккаунты сетей Никиты к порталу не подключены — его доход здесь не виден. Подключить: «Подключения» (AdSense) и «Заливка → Настройки» (Ezoic, Mediavine) с командой WexOra.</div>}
+          {!nikitaIn && <div className="mt-1 text-[13px] text-muted">За этот период на аккаунтах Никиты (команды PinOra и WexOra) дохода нет.</div>}
         </section>
       )}
 
