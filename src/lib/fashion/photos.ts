@@ -22,7 +22,7 @@ import { L6, type CallJson, type Ph20 } from "./engine/core";
 
 /** Сколько кандидатов показываем модели зрения в первой порции и всего на статью. */
 // Запас первой порции: по замеру 24.12.2026 зрение отклонило 2 фото из 224 показанных, поэтому +2 (было +8: восемь карточек на статью писались зря).
-const FIRST_BATCH = PHOTOS_PER_ARTICLE + 2;
+const FIRST_EXTRA = 2;
 const MAX_CHECKED = 70;
 const VISION_CONCURRENCY = 6;
 
@@ -210,17 +210,18 @@ export type CardSource = "db" | "vision";
  * Подбирает 20 фото и закрепляет их за статьёй (`commit` выполняется под той же блокировкой, что и подбор).
  * Ошибка «мало фото» — если подтверждённых меньше 20.
  */
-export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: string; cfg: NCfg; t: NTopic; seq: number; call: CallJson; cards: CardSource; commit: (photos: Ph20[]) => Promise<void> }): Promise<PickResult> {
+export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: string; cfg: NCfg; t: NTopic; seq: number; call: CallJson; cards: CardSource; count?: number; commit: (photos: Ph20[]) => Promise<void> }): Promise<PickResult> {
+  const N = Math.max(5, Math.min(40, Math.round(p.count ?? PHOTOS_PER_ARTICLE)));
   return exclusive(p.teamId, async () => {
     const { list, articles, total } = await topicCandidates(p);
-    if (list.length < PHOTOS_PER_ARTICLE) throw new Error(`Мало свободных фото по теме: ${list.length} из нужных ${PHOTOS_PER_ARTICLE} (статей-доноров ${articles}, фото от ${BIG_WIDTH} px всего ${total}; остальные уже заняты, отклонены или не прошли строгую проверку).`);
+    if (list.length < N) throw new Error(`Мало свободных фото по теме: ${list.length} из нужных ${N} (статей-доноров ${articles}, фото от ${BIG_WIDTH} px всего ${total}; остальные уже заняты, отклонены или не прошли строгую проверку).`);
     if (p.cards === "db") {
       // Карточки из базы: модель не вызывается. Идём по кандидатам в их порядке, пока не наберём 20 с разбором и открывающимся адресом.
       const picked: Array<Candidate & { card: Record<string, unknown> }> = [];
       const gone: Array<{ sha256: string; reason: string }> = [];
       let seen = 0, noData = 0, badUrl = 0;
-      while (picked.length < PHOTOS_PER_ARTICLE && seen < list.length) {
-        const batch = list.slice(seen, seen + (PHOTOS_PER_ARTICLE - picked.length) + 4);
+      while (picked.length < N && seen < list.length) {
+        const batch = list.slice(seen, seen + (N - picked.length) + 4);
         seen += batch.length;
         const ok = new Map<string, Record<string, unknown>>();
         await mapLimit(batch, VISION_CONCURRENCY, async (c) => {
@@ -230,10 +231,10 @@ export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: 
           if (st === "ok") ok.set(c.sha, card);
           else { badUrl++; if (st === "gone") gone.push({ sha256: c.sha, reason: "фото не открывается на сайте (404)" }); }
         });
-        for (const c of batch) { const card = ok.get(c.sha); if (card && picked.length < PHOTOS_PER_ARTICLE) picked.push({ ...c, card }); }
+        for (const c of batch) { const card = ok.get(c.sha); if (card && picked.length < N) picked.push({ ...c, card }); }
       }
       if (gone.length) await prisma.fashionPhotoSkip.createMany({ data: gone.map((s) => ({ teamId: p.teamId, vertical: p.vertical, core: p.core, ...s })), skipDuplicates: true });
-      if (picked.length < PHOTOS_PER_ARTICLE) throw new Error(`Набралось ${picked.length} фото из ${seen} просмотренных, нужно ${PHOTOS_PER_ARTICLE} (без разбора в базе: ${noData}, адрес не открылся: ${badUrl}).`);
+      if (picked.length < N) throw new Error(`Набралось ${picked.length} фото из ${seen} просмотренных, нужно ${N} (без разбора в базе: ${noData}, адрес не открылся: ${badUrl}).`);
       const photos: Ph20[] = picked.map((g, i) => ({ k: i + 1, id: g.id, sha: g.sha, url: g.url, sourceDomain: g.sourceDomain, creditName: g.creditName, creditUrl: g.creditUrl, card: g.card, visionCost: 0 }));
       await p.commit(photos);
       return { photos, checked: seen, rejected: badUrl, pool: list.length, noData };
@@ -241,9 +242,9 @@ export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: 
     const good: Array<Candidate & { card: Record<string, unknown>; visionCost: number }> = [];
     const skips: Array<{ sha256: string; reason: string }> = [];
     let checked = 0, rejected = 0, visionErrors = 0, lastError = "";
-    while (good.length < PHOTOS_PER_ARTICLE && checked < Math.min(list.length, MAX_CHECKED)) {
-      const need = PHOTOS_PER_ARTICLE - good.length;
-      const batch = list.slice(checked, Math.min(list.length, MAX_CHECKED, checked + (checked === 0 ? FIRST_BATCH : need + 4)));
+    while (good.length < N && checked < Math.min(list.length, MAX_CHECKED)) {
+      const need = N - good.length;
+      const batch = list.slice(checked, Math.min(list.length, MAX_CHECKED, checked + (checked === 0 ? N + FIRST_EXTRA : need + 4)));
       checked += batch.length;
       const cards = new Map<string, { card: Record<string, unknown>; cost: number }>();
       await mapLimit(batch, VISION_CONCURRENCY, async (c) => {
@@ -270,7 +271,7 @@ export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: 
           skips.push({ sha256: c.sha, reason: (problem || "не по теме").slice(0, 300) });
           continue;
         }
-        if (good.length < PHOTOS_PER_ARTICLE) {
+        if (good.length < N) {
           const card = { ...v.card };
           delete card.on_topic;
           delete card.problem;
@@ -279,7 +280,7 @@ export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: 
       }
     }
     if (skips.length) await prisma.fashionPhotoSkip.createMany({ data: skips.map((s) => ({ teamId: p.teamId, vertical: p.vertical, core: p.core, ...s })), skipDuplicates: true });
-    if (good.length < PHOTOS_PER_ARTICLE) throw new Error(`Модель зрения подтвердила ${good.length} фото из ${checked} показанных, нужно ${PHOTOS_PER_ARTICLE} (не по теме или с помехой: ${rejected}${visionErrors ? `, ошибок зрения: ${visionErrors} — ${lastError.slice(0, 160)}` : ""}).`);
+    if (good.length < N) throw new Error(`Модель зрения подтвердила ${good.length} фото из ${checked} показанных, нужно ${N} (не по теме или с помехой: ${rejected}${visionErrors ? `, ошибок зрения: ${visionErrors} — ${lastError.slice(0, 160)}` : ""}).`);
     const photos: Ph20[] = good.map((g, i) => ({ k: i + 1, id: g.id, sha: g.sha, url: g.url, sourceDomain: g.sourceDomain, creditName: g.creditName, creditUrl: g.creditUrl, card: g.card, visionCost: g.visionCost }));
     await p.commit(photos);
     return { photos, checked, rejected, pool: list.length, noData: 0 };

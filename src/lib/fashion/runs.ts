@@ -14,7 +14,8 @@ import { keyRemaining } from "@/lib/balances";
 import { monthSpendForKey } from "@/lib/run";
 import { PHOTOS_PER_ARTICLE } from "./bank";
 import { resolveFashionSlot } from "./ai";
-import { DEFAULT_PREP_MODE, ESTIMATE_KNOW_USD, ESTIMATE_PREP_BY_MODE, ESTIMATE_TEXT_USD, type PrepMode } from "./article";
+import { DEFAULT_PREP_MODE, ESTIMATE_KNOW_USD, ESTIMATE_META_USD, ESTIMATE_PREP_BY_MODE, ESTIMATE_TEXT_USD, type PrepMode } from "./article";
+import { ensureSite } from "./site";
 import { ensureTopicConfig, hasEngine } from "./topic";
 import type { Vertical } from "./vertical";
 
@@ -128,8 +129,13 @@ export const topicLeft = (photosBig: number, use?: TopicUse) => Math.max(0, Math
 
 export type RunEstimate = { articles: number; perArticle: number; articlesUsd: number; newTopics: number; knowUsd: number; total: number; cap: number };
 
-export function estimateOf(articles: number, newTopics: number, mode: PrepMode = DEFAULT_PREP_MODE): RunEstimate {
-  const perArticle = ESTIMATE_TEXT_USD + ESTIMATE_PREP_BY_MODE[mode];
+/** Число идей в статье: границы прогона по умолчанию (слово владельца 25.12.2026: «от 15 до 25 случайно»). */
+export const N_DEFAULT = { min: 15, max: 25 } as const;
+export const N_LIMIT = { min: 10, max: 30 } as const;
+
+/** avgN — среднее число идей в статье: цена текста и разбора фото растёт вместе с числом секций (замеры сделаны на 20). */
+export function estimateOf(articles: number, newTopics: number, mode: PrepMode = DEFAULT_PREP_MODE, avgN: number = PHOTOS_PER_ARTICLE): RunEstimate {
+  const perArticle = (ESTIMATE_TEXT_USD + ESTIMATE_PREP_BY_MODE[mode]) * (avgN / PHOTOS_PER_ARTICLE) + ESTIMATE_META_USD;
   const articlesUsd = articles * perArticle, knowUsd = newTopics * ESTIMATE_KNOW_USD;
   const total = articlesUsd + knowUsd;
   return { articles, perArticle, articlesUsd, newTopics, knowUsd, total, cap: Math.ceil(total * CAP_FACTOR * 100) / 100 };
@@ -153,13 +159,20 @@ async function preflight(me: CurrentUser, teamId: string, capUsd: number): Promi
   }
 }
 
-export type CreateRunInput = { teamId: string; siteId: string; vertical: Vertical; lang: string; topics: RunTopic[]; costCapUsd?: number; confirmedUsd?: number; prepMode?: PrepMode };
+export type CreateRunInput = {
+  teamId: string; siteId: string; vertical: Vertical; lang: string; topics: RunTopic[]; costCapUsd?: number; confirmedUsd?: number; prepMode?: PrepMode;
+  /** Число идей в статье — случайно в этих границах (по умолчанию 15–25); год в адресе; публиковать сразу; на сколько дней назад растянуть даты записей. */
+  nMin?: number; nMax?: number; slugYear?: boolean; autoPublish?: boolean; spreadDays?: number;
+};
 
 /** Создаёт прогон и ставит его статьи в очередь. Бросает ошибку с понятным текстом, если запуск невозможен. */
 export async function createRun(me: CurrentUser, p: CreateRunInput): Promise<FashionRun> {
   if (!canTeam(me, p.teamId)) throw new Error("Нет доступа к этой команде.");
   if (!RUN_LANGS.some((l) => l.code === p.lang && l.ready)) throw new Error("Пока статьи пишутся только на украинском: для других языков конвейер не готов.");
-  if (!hasEngine(p.vertical)) throw new Error("Для одежды написание ещё в работе: её конвейер отличается и пока не перенесён.");
+  if (!hasEngine(p.vertical)) throw new Error("Для этой тематики конвейер не перенесён.");
+  const nMin = Math.round(p.nMin ?? N_DEFAULT.min), nMax = Math.round(p.nMax ?? N_DEFAULT.max);
+  if (!(nMin >= N_LIMIT.min && nMax <= N_LIMIT.max && nMin <= nMax)) throw new Error(`Число идей в статье: от ${N_LIMIT.min} до ${N_LIMIT.max}, «от» не больше «до» (задано ${nMin}–${nMax}).`);
+  const spreadDays = Math.max(0, Math.min(60, Math.round(p.spreadDays ?? 0)));
   const site = await teamSite(me, p.teamId, p.siteId);
   if (!site) throw new Error("Сайт не найден среди сайтов команды.");
   if (site.blocked) throw new Error(`Сайт ${site.name} закрыт для генератора (слово владельца).`);
@@ -194,12 +207,14 @@ export async function createRun(me: CurrentUser, p: CreateRunInput): Promise<Fas
   }
   const mode = p.prepMode ?? DEFAULT_PREP_MODE;
   const newTopics = cfgs.filter((c) => !(((c.know as { items?: unknown[] } | null)?.items?.length ?? 0) >= 10)).length;
-  const est = estimateOf(total, newTopics, mode);
+  const est = estimateOf(total, newTopics, mode, (nMin + nMax) / 2);
   if (p.confirmedUsd != null && est.total > p.confirmedUsd * 1.05 + 0.001) throw new Error(`Оценка изменилась: теперь $${est.total.toFixed(2)} вместо подтверждённых $${p.confirmedUsd.toFixed(2)}. Проверьте сумму и запустите ещё раз.`);
   const cap = p.costCapUsd != null && Number.isFinite(p.costCapUsd) ? p.costCapUsd : est.cap;
   if (cap < est.total * 0.5) throw new Error(`Потолок расхода $${cap.toFixed(2)} меньше половины оценки $${est.total.toFixed(2)}: прогон встанет на паузу, не дописав. Поднимите потолок.`);
   if (cap > est.total * 3 + 1) throw new Error(`Потолок расхода $${cap.toFixed(2)} больше трёх оценок ($${est.total.toFixed(2)}): проверьте сумму.`);
   await preflight(me, p.teamId, cap);
+  // Рубрики и адреса сайта читаются при первом прогоне сайта (на сайте ничего не меняется); сбой чтения запуску не мешает.
+  await ensureSite(site.id).catch(() => null);
 
   const now = Date.now();
   return prisma.$transaction(async (tx) => {
@@ -216,6 +231,7 @@ export async function createRun(me: CurrentUser, p: CreateRunInput): Promise<Fas
         name: `${site.name} · ${topics.length === 1 ? topics[0].ukKey : `${topics.length} тем`} · ${total} ст.`.slice(0, 190),
         topics: topics as unknown as Prisma.InputJsonValue, estimateUsd: est.total, costCapUsd: cap, total,
         setupCostUsd: setup, topicCostUsd: setup, costUsd: setup, createdById: me.id,
+        nMin, nMax, slugYear: !!p.slugYear, autoPublish: !!p.autoPublish, spreadDays,
       },
     });
     const seqs = new Map<string, number>();
@@ -229,9 +245,16 @@ export async function createRun(me: CurrentUser, p: CreateRunInput): Promise<Fas
     for (let i = 1; i <= most; i++) {
       for (const t of topics) {
         if (i > t.count) continue;
-        rows.push({ teamId: p.teamId, vertical: p.vertical, core: t.core, ukKey: t.ukKey, seq: seqs.get(t.core)! + i, createdById: me.id, runId: run.id, siteId: site.id, data: { prepMode: mode }, createdAt: new Date(now + rows.length) });
+        const n = nMin + Math.floor(Math.random() * (nMax - nMin + 1));
+        rows.push({ teamId: p.teamId, vertical: p.vertical, core: t.core, ukKey: t.ukKey, seq: seqs.get(t.core)! + i, createdById: me.id, runId: run.id, siteId: site.id, data: { prepMode: mode, n, slugYear: !!p.slugYear }, createdAt: new Date(now + rows.length) });
       }
     }
+    // Даты записей растянуты назад от запуска: первая статья — самая ранняя, последняя — почти «сейчас»; часы — дневные (6–19 по Гринвичу).
+    if (spreadDays > 0) rows.forEach((r, i) => {
+      const d = new Date(now - ((rows.length - 1 - i) / rows.length) * spreadDays * 86_400_000 - Math.random() * 3 * 3_600_000);
+      if (d.getUTCHours() < 6 || d.getUTCHours() > 19) d.setUTCHours(6 + Math.floor(Math.random() * 13), Math.floor(Math.random() * 60));
+      r.wpDate = d.getTime() < now ? d : new Date(now - 60_000);
+    });
     await tx.fashionArticle.createMany({ data: rows });
     return run;
   }, { timeout: 30_000 });

@@ -5,7 +5,7 @@ import { Alert, Card, Empty, PageHeader, sp, type SearchParams } from "@/compone
 import { FashionNav } from "@/components/fashion/FashionNav";
 import { RunWizard, type WizardTopic } from "@/components/fashion/RunWizard";
 import { ALL_TEAMS, PHOTOS_PER_ARTICLE } from "@/lib/fashion/bank";
-import { DEFAULT_PREP_MODE, ESTIMATE_KNOW_USD, ESTIMATE_PREP_BY_MODE, ESTIMATE_TEXT_USD } from "@/lib/fashion/article";
+import { DEFAULT_PREP_MODE, ESTIMATE_KNOW_USD, ESTIMATE_META_USD, ESTIMATE_PREP_BY_MODE, ESTIMATE_TEXT_USD } from "@/lib/fashion/article";
 import { sitePath, teamOptions, teamPath } from "@/lib/fashion/query";
 import { CAP_FACTOR, MAX_RUN_ARTICLES, MAX_RUN_TOPICS, RUN_LANGS, teamSites, topicLeft, topicUsage } from "@/lib/fashion/runs";
 import { hasEngine } from "@/lib/fashion/topic";
@@ -103,7 +103,7 @@ export default async function NewFashionRunPage({ searchParams }: { searchParams
               <RunWizard
                 key={`${teamId}|${site.id}|${vertical}`}
                 teamId={teamId} siteId={site.id} siteName={site.name} vertical={vertical} lang={lang} topics={topics}
-                perArticle={ESTIMATE_TEXT_USD + ESTIMATE_PREP_BY_MODE[DEFAULT_PREP_MODE]} knowUsd={ESTIMATE_KNOW_USD}
+                perArticle={ESTIMATE_TEXT_USD + ESTIMATE_PREP_BY_MODE[DEFAULT_PREP_MODE]} metaUsd={ESTIMATE_META_USD} knowUsd={ESTIMATE_KNOW_USD}
                 capFactor={CAP_FACTOR} maxArticles={MAX_RUN_ARTICLES} maxTopics={MAX_RUN_TOPICS} pick={sp(q, "pick")}
               />
             )}

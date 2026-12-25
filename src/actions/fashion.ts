@@ -8,10 +8,12 @@ import { isVertical, type Vertical } from "@/lib/fashion/vertical";
 import { ensureTopicConfig, hasEngine } from "@/lib/fashion/topic";
 import { isPrepMode, retryArticle, type PrepMode } from "@/lib/fashion/article";
 import { MAX_RUN_TOPICS, canTeam, createRun, resumeRun, runFor, stopRun, teamSite, type RunTopic } from "@/lib/fashion/runs";
-import { queuePublish, siteCategories } from "@/lib/fashion/publish";
+import { queuePublish, relinkSite, siteCategories } from "@/lib/fashion/publish";
+import { ART_TYPES, refreshSite, saveCatMap, readCats, type CatMap } from "@/lib/fashion/site";
 
 export type FormState = { error?: string; ok?: string; link?: { href: string; label: string } };
 const fail = (e: unknown): FormState => ({ error: e instanceof Error ? e.message : String(e) });
+const num = (v: FormDataEntryValue | null): number | undefined => { const n = Number(String(v ?? "").replace(",", ".")); return String(v ?? "").trim() && Number.isFinite(n) ? n : undefined; };
 
 /** Кнопка «Пересчитать»: сам пересчёт делает воркер (fashionTick), проверка запроса — раз в минуту. */
 export async function requestFashionRebuild(_p: FormState, _f: FormData): Promise<FormState> {
@@ -77,7 +79,9 @@ export async function launchFashionRun(_p: FormState, f: FormData): Promise<Form
     const cap = Number(String(f.get("cap") ?? "").replace(",", "."));
     const confirmed = Number(f.get("estimate"));
     const prepMode = me.role === "ADMIN" && isPrepMode(f.get("prepMode")) ? (String(f.get("prepMode")) as PrepMode) : undefined;
-    const run = await createRun(me, { teamId, siteId: String(f.get("site") ?? ""), vertical, lang: String(f.get("lang") ?? "uk"), topics, costCapUsd: Number.isFinite(cap) && cap > 0 ? cap : undefined, confirmedUsd: Number.isFinite(confirmed) && confirmed > 0 ? confirmed : undefined, prepMode });
+    const run = await createRun(me, { teamId, siteId: String(f.get("site") ?? ""), vertical, lang: String(f.get("lang") ?? "uk"), topics, costCapUsd: Number.isFinite(cap) && cap > 0 ? cap : undefined, confirmedUsd: Number.isFinite(confirmed) && confirmed > 0 ? confirmed : undefined, prepMode,
+      nMin: num(f.get("nMin")), nMax: num(f.get("nMax")), slugYear: f.get("slugYear") === "on", autoPublish: f.get("autoPublish") === "on", spreadDays: num(f.get("spreadDays")),
+    });
     revalidatePath(BASE_PATH);
     revalidatePath(sitePath(run.teamId, run.siteId));
     return { ok: `Прогон запущен: статей ${run.total}, оценка $${run.estimateUsd.toFixed(2)}, потолок $${run.costCapUsd.toFixed(2)}. Одна статья пишется 4–6 минут, до трёх одновременно.`, link: { href: runPath(run.id), label: "Открыть прогон" } };
@@ -163,6 +167,51 @@ export async function uploadFashionRun(_p: FormState, f: FormData): Promise<Form
     revalidatePath(runPath(run.id));
     if (!n) return { error: target === "draft" ? "Нет готовых статей без записи на сайте: все уже выгружены или ещё пишутся." : "Нет готовых статей для публикации: все уже опубликованы или ещё пишутся." };
     return { ok: target === "draft" ? `В очереди на выгрузку черновиками: ${n}. Одна статья — 21 файл и запись, 1–3 минуты; страница обновляется сама.` : `В очереди на публикацию: ${n}. Черновики на сайте станут опубликованными, остальные статьи сначала выгрузятся.` };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Кнопка «Обновить рубрики и адреса» на странице сайта: читает с сайта рубрики и список записей (на сайте ничего не меняется). */
+export async function refreshFashionSite(_p: FormState, f: FormData): Promise<FormState> {
+  const me = await requireUser();
+  const teamId = String(f.get("team") ?? ""), siteId = String(f.get("site") ?? "");
+  if (!canTeam(me, teamId) || !(await teamSite(me, teamId, siteId))) return { error: "Сайт не найден." };
+  try {
+    const r = await refreshSite(siteId);
+    revalidatePath(sitePath(teamId, siteId));
+    if (r.catsError) return { error: `Рубрики не прочитаны: ${r.catsError}` };
+    return { ok: `Рубрик на сайте: ${readCats(r.categories).length}. Список обновлён${r.mapManual ? "; раскладка, поправленная руками, сохранена" : "; раскладка подобрана заново по названиям рубрик"}.` };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Сохранение раскладки «тип статьи → рубрика» и отметки «тема сама строит оглавление». Только существующие рубрики сайта. */
+export async function saveFashionSiteMap(_p: FormState, f: FormData): Promise<FormState> {
+  const me = await requireUser();
+  const teamId = String(f.get("team") ?? ""), siteId = String(f.get("site") ?? "");
+  if (!canTeam(me, teamId) || !(await teamSite(me, teamId, siteId))) return { error: "Сайт не найден." };
+  try {
+    const map: CatMap = {};
+    for (const t of ART_TYPES) { const id = Number(f.get(`cat:${t.key}`)); if (Number.isInteger(id) && id > 0) map[t.key] = id; }
+    await saveCatMap(siteId, map, f.get("themeToc") === "on");
+    revalidatePath(sitePath(teamId, siteId));
+    return { ok: "Раскладка рубрик сохранена: новые выгрузки пойдут по ней." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Кнопка «Проставить ссылки»: второй проход перелинковки по опубликованным статьям сайта (обновляет записи на сайте). */
+export async function relinkFashionSite(_p: FormState, f: FormData): Promise<FormState> {
+  const me = await requireUser();
+  const teamId = String(f.get("team") ?? ""), siteId = String(f.get("site") ?? "");
+  if (!canTeam(me, teamId) || !(await teamSite(me, teamId, siteId))) return { error: "Сайт не найден." };
+  try {
+    const r = await relinkSite(siteId, AbortSignal.timeout(280_000));
+    revalidatePath(sitePath(teamId, siteId));
+    return { ok: `Проверено опубликованных статей: ${r.checked}, обновлено записей на сайте: ${r.updated}.` };
   } catch (e) {
     return fail(e);
   }

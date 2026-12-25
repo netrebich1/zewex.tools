@@ -5328,6 +5328,14 @@ model FashionRun {
   /// Рубрика сайта для выгрузки (только из существующих)
   wpCategoryId   Int?
   wpCategoryName String?  @db.VarChar(191)
+  /// Число идей (секций) в статье: случайно от nMin до nMax для каждой статьи прогона
+  nMin          Int       @default(20)
+  nMax          Int       @default(20)
+  /// Год в адресе статьи (…-2027)
+  slugYear      Boolean   @default(false)
+  /// Публиковать сразу после написания и дни, на которые растянуть даты публикации назад от запуска (0 — дата выгрузки)
+  autoPublish   Boolean   @default(false)
+  spreadDays    Int       @default(0)
   createdById   String
   createdAt     DateTime  @default(now())
   finishedAt    DateTime?
@@ -5396,6 +5404,10 @@ model FashionArticle {
   wpMedia     Json?
   uploadedAt  DateTime?
   publishedAt DateTime?
+  /// Дата записи на сайте (если задана — уходит в WordPress как дата публикации)
+  wpDate      DateTime?
+  /// Когда в статью последний раз подбирались внутренние ссылки
+  linkedAt    DateTime?
 
   @@index([teamId, vertical, core])
   @@index([status, createdAt])
@@ -5426,6 +5438,40 @@ model FashionPhotoUse {
 
 /// Фото, которое модель зрения не подтвердила для темы (не по теме, коллаж, текст поверх) или которое не открылось:
 /// в следующих статьях этой темы его не предлагаем.
+/// Fashion генератор: настройки сайта — рубрики WordPress и раскладка «тип статьи → рубрика», список адресов сайта для перелинковки.
+model FashionSite {
+  /// SiteAccess.id
+  siteId     String    @id @db.Char(36)
+  /// Рубрики сайта: [{ id, name, slug, parent }]
+  categories Json?
+  catsAt     DateTime?
+  catsError  String?   @db.VarChar(500)
+  /// Раскладка: { "<тип>": id рубрики } — типы: outfits, outfits:outer, hairstyles, haircuts, hair-color, nails
+  catMap     Json?
+  /// Раскладку правили руками (автоподбор её не перезаписывает)
+  mapManual  Boolean   @default(false)
+  /// Тема сайта сама строит оглавление и нумерует заголовки: своё оглавление и номера в текст не ставим
+  themeToc   Boolean   @default(false)
+  /// Адреса записей сайта: [{ id, url, slug, title }]
+  urls       Json?
+  urlsAt     DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+}
+
+/// Fashion генератор: внутренняя ссылка из статьи в статью того же сайта (анкор — фраза в тексте).
+model FashionLink {
+  id        String   @id @default(uuid()) @db.Char(36)
+  siteId    String   @db.Char(36)
+  fromId    String   @db.Char(36)
+  toId      String   @db.Char(36)
+  anchor    String   @db.VarChar(191)
+  createdAt DateTime @default(now())
+
+  @@unique([fromId, toId])
+  @@index([siteId, toId])
+}
+
 model FashionPhotoSkip {
   id        String   @id @default(uuid()) @db.Char(36)
   teamId    String   @db.VarChar(32)

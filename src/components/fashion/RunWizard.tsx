@@ -13,9 +13,10 @@ const SHOW = 80;
  * Новый прогон, шаги 2–5: темы из банка (поиск, отметка, число статей не больше остатка фото) → украинские ключи
  * (подставляются, можно править) → оценка цены и потолок расхода → запуск с подтверждением суммы.
  */
-export function RunWizard({ teamId, siteId, siteName, vertical, lang, topics, perArticle, knowUsd, capFactor, maxArticles, maxTopics, pick }: {
+export function RunWizard({ teamId, siteId, siteName, vertical, lang, topics, perArticle: perArticle20, metaUsd, knowUsd, capFactor, maxArticles, maxTopics, pick }: {
   teamId: string; siteId: string; siteName: string; vertical: string; lang: string; topics: WizardTopic[];
-  perArticle: number; knowUsd: number; capFactor: number; maxArticles: number; maxTopics: number; pick?: string;
+  /** perArticle — цена статьи на 20 идей (без шага метатегов); metaUsd — метатеги, адрес и ссылки. */
+  perArticle: number; metaUsd: number; knowUsd: number; capFactor: number; maxArticles: number; maxTopics: number; pick?: string;
 }) {
   const byCore = useMemo(() => new Map(topics.map((t) => [t.core, t])), [topics]);
   const [picked, setPicked] = useState<Record<string, Picked>>(() => {
@@ -25,6 +26,12 @@ export function RunWizard({ teamId, siteId, siteName, vertical, lang, topics, pe
   const [q, setQ] = useState("");
   const [cap, setCap] = useState<string | null>(null);
   const [keyError, setKeyError] = useState("");
+  const [nMin, setNMin] = useState(15);
+  const [nMax, setNMax] = useState(25);
+  const [autoPub, setAutoPub] = useState(false);
+  const nOk = nMin >= 10 && nMax <= 30 && nMin <= nMax;
+  // цена растёт вместе с числом идей: замеры сделаны на 20 секциях
+  const perArticle = perArticle20 * ((nOk ? nMin + nMax : 40) / 40) + metaUsd;
   const [loading, startKeys] = useTransition();
 
   const found = useMemo(() => {
@@ -39,7 +46,7 @@ export function RunWizard({ teamId, siteId, siteName, vertical, lang, topics, pe
   const capValue = cap ?? autoCap.toFixed(2);
   const noKey = cores.filter((c) => picked[c].ukKey.trim().length < 2);
   const tooMany = articles > maxArticles || cores.length > maxTopics;
-  const ready = cores.length > 0 && noKey.length === 0 && !tooMany;
+  const ready = cores.length > 0 && noKey.length === 0 && !tooMany && nOk;
 
   const toggle = (t: WizardTopic) => setPicked((p) => {
     const n = { ...p };
@@ -140,14 +147,31 @@ export function RunWizard({ teamId, siteId, siteName, vertical, lang, topics, pe
         </div>
         {tooMany && <p className="help !text-danger mt-2">В одном прогоне — не больше {maxArticles} статей и {maxTopics} тем.</p>}
         <ActionForm action={launchFashionRun} className="mt-3" hidden={{ team: teamId, site: siteId, v: vertical, lang, estimate: estimate.toFixed(4), topics: JSON.stringify(cores.map((c) => ({ core: c, ukKey: picked[c].ukKey.trim(), count: picked[c].count }))) }}>
+          <div className="mb-4 flex flex-wrap items-end gap-x-5 gap-y-3 rounded-xl border border-line p-3">
+            <label className="flex flex-col gap-1 text-[13px]">
+              <span className="text-muted">Идей в статье: от</span>
+              <input name="nMin" type="number" min={10} max={30} value={nMin} onChange={(e) => setNMin(Math.floor(Number(e.target.value)) || 0)} className="input !w-[84px]" />
+            </label>
+            <label className="flex flex-col gap-1 text-[13px]">
+              <span className="text-muted">до</span>
+              <input name="nMax" type="number" min={10} max={30} value={nMax} onChange={(e) => setNMax(Math.floor(Number(e.target.value)) || 0)} className="input !w-[84px]" />
+            </label>
+            <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" name="slugYear" /> Год в адресе статьи (…-2027)</label>
+            <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" name="autoPublish" checked={autoPub} onChange={(e) => setAutoPub(e.target.checked)} /> Публиковать сразу, как статья готова</label>
+            <label className="flex flex-col gap-1 text-[13px]">
+              <span className="text-muted">Растянуть даты записей назад, дней</span>
+              <input name="spreadDays" type="number" min={0} max={60} defaultValue={0} className="input !w-[84px]" />
+            </label>
+            <p className="help w-full">Число идей каждой статье выпадает случайно в этих границах; число в заголовке и в тексте всегда равно настоящему. Рубрика ставится по раскладке сайта (страница сайта в генераторе). Адрес — латиницей: главный ключ и короткий хвост, до 60 знаков. {nOk ? "" : "Границы: от 10 до 30, «от» не больше «до»."}</p>
+          </div>
           <div className="flex flex-wrap items-end gap-3">
             <label className="flex flex-col gap-1 text-[13px]">
               <span className="text-muted">Потолок расхода прогона, $</span>
               <input name="cap" value={capValue} onChange={(e) => setCap(e.target.value)} inputMode="decimal" className="input !w-[120px]" />
             </label>
             {ready
-              ? <SubmitButton className="btn-brand" pendingText="Запускаю…" confirm={`Запустить прогон для ${siteName}?\n\nСтатей: ${articles}\nОценка: $${estimate.toFixed(2)}\nПотолок расхода: $${capValue}\n\nДеньги спишутся с ключа OpenRouter команды. На сайт ничего не выгружается: статьи пишутся и остаются на портале.`}>Запустить прогон на ${estimate.toFixed(2)}</SubmitButton>
-              : <button type="button" className="btn-brand opacity-50 cursor-not-allowed" disabled>{cores.length === 0 ? "Отметьте темы" : noKey.length ? "Сначала ключи" : "Слишком большой прогон"}</button>}
+              ? <SubmitButton className="btn-brand" pendingText="Запускаю…" confirm={`Запустить прогон для ${siteName}?\n\nСтатей: ${articles}\nОценка: $${estimate.toFixed(2)}\nПотолок расхода: $${capValue}\n\nДеньги спишутся с ключа OpenRouter команды. ${autoPub ? "ВНИМАНИЕ: отмечено «публиковать сразу» — каждая готовая статья сама выйдет на сайт (опубликованной записью)." : "На сайт ничего не выгружается: статьи пишутся и остаются на портале."}`}>Запустить прогон на ${estimate.toFixed(2)}</SubmitButton>
+              : <button type="button" className="btn-brand opacity-50 cursor-not-allowed" disabled>{cores.length === 0 ? "Отметьте темы" : noKey.length ? "Сначала ключи" : !nOk ? "Поправьте число идей" : "Слишком большой прогон"}</button>}
           </div>
           <p className="help mt-3">
             Потолок по умолчанию — оценка × {capFactor}: если расход дойдёт до него, прогон сам встанет на паузу (продолжить можно кнопкой, подняв потолок). Прогон можно остановить в любой момент; при отказе ключа он встаёт на паузу. Одна статья пишется 4–6 минут, до трёх одновременно.

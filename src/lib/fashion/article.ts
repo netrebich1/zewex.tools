@@ -34,6 +34,9 @@ import { collectSuggestions } from "./suggest";
 import { readTopicConfig, type TopicConfig } from "./topic";
 import { articleBody } from "./html";
 import { seoReport } from "./seo";
+import { stepMeta, type ArtMeta } from "./meta";
+import { readUrls } from "./site";
+import type { InLink } from "./html";
 import { ALL_TEAMS, PHOTOS_PER_ARTICLE } from "./bank";
 import type { Vertical } from "./vertical";
 
@@ -79,6 +82,8 @@ const FX = FLEX_ON ? 1 : 2;
 export const ESTIMATE_TEXT_USD = 0.0175 * FX;
 export const ESTIMATE_PREP_BY_MODE: Record<PrepMode, number> = { v1: 0.0195 * FX, "vis-lp2": 0.0075 * FX, "vis-cheap": 0.0085 * FX, db: 0.01 * FX, "db-cheap": 0.0035 * FX, "db-lp2": 0.003 * FX };
 export const ESTIMATE_PREP_USD = ESTIMATE_PREP_BY_MODE[DEFAULT_PREP_MODE];
+/** Шаг «метатеги и адрес» и перелинковка при выгрузке — два коротких вызова модели автора, $. */
+export const ESTIMATE_META_USD = 0.0008 * FX;
 /** Знания по теме (Terra) — один раз на тему, $. */
 export const ESTIMATE_KNOW_USD = 0.003 * FX;
 /**
@@ -91,7 +96,7 @@ const HEADS_ON = process.env.FASHION_HEADS !== "off";
 const LEASE_SECONDS = 15 * 60;
 const MAX_ATTEMPTS = 3;
 
-export const STEPS = ["photos", "tags", "know", "plan", "keys", "draft", "check", "tips", "ins", "blocks", "render"] as const;
+export const STEPS = ["photos", "tags", "know", "plan", "keys", "draft", "check", "tips", "ins", "blocks", "meta", "render"] as const;
 export type StepKey = (typeof STEPS)[number];
 export const STEP_LABEL: Record<StepKey, string> = {
   photos: "Фото и карточки",
@@ -104,13 +109,15 @@ export const STEP_LABEL: Record<StepKey, string> = {
   tips: "Порады",
   ins: "Вставки",
   blocks: "Проверка блоков и главного ключа",
+  meta: "Метатеги и адрес",
   render: "Вёрстка",
 };
 export const STATUS_LABEL: Record<string, string> = { pending: "В очереди", processing: "Пишется", done: "Готова", error: "Ошибка", stopped: "Остановлена" };
 
 export type StepLog = { step: StepKey; label: string; note: string; model: string; cost: number; sec: number };
 type LayoutSaved = { tipIdx: number[]; refs: Record<number, any[]>; bt: Record<number, any>; plan: Record<number, NIns>; str: string };
-export type ArticleData = { prepMode?: PrepMode; topic?: TopicConfig; photos?: Ph20[]; tags?: any[]; plan?: Plan20; keys?: Keys; layout?: LayoutSaved; art?: Art };
+/** n — число идей (секций) статьи, задаётся прогоном (случайно в его границах); у статей до 25.12.2026 поля нет — 20. */
+export type ArticleData = { n?: number; slugYear?: boolean; meta?: ArtMeta; links?: InLink[]; prepMode?: PrepMode; topic?: TopicConfig; photos?: Ph20[]; tags?: any[]; plan?: Plan20; keys?: Keys; layout?: LayoutSaved; art?: Art };
 
 class CostCapError extends Error {
   readonly stop = true;
@@ -119,6 +126,10 @@ class CostCapError extends Error {
 const json = (v: unknown) => v as Prisma.InputJsonValue;
 export const readData = (v: Prisma.JsonValue | null | undefined): ArticleData => (v && typeof v === "object" && !Array.isArray(v) ? (v as unknown as ArticleData) : {});
 /** Режим подготовки статьи; у статей, написанных до появления режимов, поля нет — они шли по "v1". */
+/** Число идей статьи: из данных статьи, в границах 10–30; по умолчанию 20. */
+export const nOf = (data: ArticleData): number => { const n = Math.round(Number(data.n)); return Number.isFinite(n) && n >= 10 && n <= 30 ? n : PHOTOS_PER_ARTICLE; };
+/** Порад и вставок на статью: около 30 % секций (6 и 6 на 20). */
+export const blocksOf = (n: number): number => Math.max(4, Math.round(n * 0.3));
 export const prepModeOf = (data: ArticleData): PrepMode => (isPrepMode(data.prepMode) ? data.prepMode : "v1");
 export const readSteps = (v: Prisma.JsonValue | null | undefined): StepLog[] => (Array.isArray(v) ? (v as unknown as StepLog[]) : []);
 
@@ -214,10 +225,10 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
   const prep = PREP[mode];
   switch (step) {
     case "photos": {
-      if (data.photos?.length === PHOTOS_PER_ARTICLE) return { note: "фото уже подобраны", model: L6 };
+      if (data.photos?.length === nOf(data)) return { note: "фото уже подобраны", model: L6 };
       let saved: Ph20[] = [];
       const r = await pickPhotos({
-        teamId: a.teamId, vertical, core: a.core, cfg, t: c.topic, seq: a.seq, call: c.call, cards: prep.cards,
+        teamId: a.teamId, vertical, core: a.core, cfg, t: c.topic, seq: a.seq, call: c.call, cards: prep.cards, count: nOf(data),
         commit: async (photos) => {
           saved = photos;
           await prisma.$transaction([
@@ -231,7 +242,7 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
     }
     case "tags": {
       const r = await stepTag({ cfg, ps: data.photos ?? [], call: c.call });
-      if (r.photos.length < PHOTOS_PER_ARTICLE / 2) throw new Error(`признаки: модель вернула ${r.photos.length} фото из ${PHOTOS_PER_ARTICLE}`);
+      if (r.photos.length < nOf(data) / 2) throw new Error(`признаки: модель вернула ${r.photos.length} фото из ${nOf(data)}`);
       return { data: { tags: r.photos }, note: `признаки для ${r.photos.length} фото`, model: L6 };
     }
     case "know": {
@@ -283,7 +294,8 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
     }
     case "tips": {
       const E = engine(c, []);
-      const L = nLayout(E, a.seq * 17 + 3, 6, await banOf(a), BLOCKS.refs);
+      const nb = blocksOf((data.art as Art)?.w1?.sections?.length ?? nOf(data));
+      const L = nLayout(E, a.seq * 17 + 3, nb, await banOf(a), BLOCKS.refs, nb);
       const layout: LayoutSaved = { tipIdx: [...L.tipIdx], refs: L.refs, bt: L.bt, plan: L.plan, str: nLayoutStr(E, L) };
       const used = { ex: Object.values(L.plan).flatMap((x) => x.ex.map((b) => String(b.id))), facts: Object.values(L.plan).filter((x) => !x.ex.length).map((x) => String(x.item.id)) };
       const art = await nTips(E, data.art as Art, L.bt, L.refs, BLOCKS);
@@ -300,6 +312,19 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
       const art = await keyFix(engine(c, []), checked);
       return { data: { art }, note: `${blocksNote}; ${lastNote(art)}`, model: LP };
     }
+    case "meta": {
+      const art = data.art as Art;
+      // Занятые адреса: записи сайта (список читается с сайта) и статьи генератора для этого сайта.
+      const [others, fsite] = a.siteId
+        ? await Promise.all([
+            prisma.fashionArticle.findMany({ where: { siteId: a.siteId, id: { not: a.id }, wpSlug: { not: null } }, select: { wpSlug: true } }),
+            prisma.fashionSite.findUnique({ where: { siteId: a.siteId }, select: { urls: true } }),
+          ])
+        : [[], null];
+      const taken = new Set<string>([...others.map((x) => String(x.wpSlug)), ...readUrls(fsite?.urls).map((u) => u.slug)].filter(Boolean));
+      const r = await stepMeta({ cfg, t: c.topic, call: c.call }, { art, keys: data.keys ?? null, h1: String(art.w2?.h1 || data.plan?.h1_plain || a.title), angle: String(data.plan?.angle ?? ""), year: !!data.slugYear, taken });
+      return { data: { meta: r.meta }, note: r.note, model: LP, extra: a.wpSlug ? {} : { wpSlug: r.meta.slug } };
+    }
     case "render":
       return { note: "", model: "" };
   }
@@ -313,6 +338,11 @@ async function finalize(a: FashionArticle, data: ArticleData): Promise<void> {
     where: { id: a.id },
     data: { status: "done", step: "render", html, seo: json(seo), title: String(art.w2?.h1 ?? a.title).slice(0, 300), finishedAt: new Date(), error: null, workerId: null, leaseUntil: null },
   });
+  // Прогон с отметкой «публиковать сразу»: готовая статья сама встаёт в очередь выгрузки (рубрика — по раскладке сайта).
+  if (a.runId && a.siteId) {
+    const run = await prisma.fashionRun.findUnique({ where: { id: a.runId }, select: { autoPublish: true } });
+    if (run?.autoPublish) await prisma.fashionArticle.updateMany({ where: { id: a.id, pubState: null }, data: { pubState: "queued", pubTarget: "publish", pubError: null, pubAttempts: 0, pubRetryAt: null } });
+  }
   await syncWritten(a.vertical, a.core, a.teamId).catch(() => undefined);
   await refreshRun(a.runId).catch(() => undefined);
 }

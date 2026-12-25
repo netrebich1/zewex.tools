@@ -14,8 +14,8 @@ import { callJson, spentOf, type AiCtx } from "./ai";
 import { nicheVocab } from "./bankFiles";
 import type { Vertical } from "./vertical";
 
-/** Тематики, для которых конвейер перенесён. Одежда (outfits) пишется другим конвейером — он ещё не перенесён. */
-export const ENGINE_VERTICALS = ["nails", "hairstyles", "haircuts", "hair-color"] as const;
+/** Тематики, для которых конвейер перенесён. Одежда (outfits) перенесена 25.12.2026 на общий каркас ниш (engine/cfg.ts). */
+export const ENGINE_VERTICALS = ["nails", "hairstyles", "haircuts", "hair-color", "outfits"] as const;
 export const hasEngine = (v: string): boolean => (ENGINE_VERTICALS as readonly string[]).includes(v);
 
 export type TopicConfig = NTopic & { know_about_uk: string; seeds: string[]; preset?: string };
@@ -46,14 +46,14 @@ const capFirst = (s: string) => (s ? s[0].toLocaleUpperCase("uk") + s.slice(1) :
 function systemPrompt(vertical: string, vocab: Record<string, string[]>): string {
   const cfg = NCFG[vertical];
   const examples = Object.values(NCFG).flatMap((c) => Object.values(c.topics)).map((t) => JSON.stringify({ key: t.key, key_cap: t.key_cap, en: t.en, implied: t.implied ?? {}, h1_tail: t.h1_tail, know_about: t.know_about, know_about_uk: t.know_about_uk, hard: t.hard }));
-  return `You set up a topic for a Ukrainian women's magazine ${cfg.mag}. Each article is a photo roundup of 20 ${cfg.tag_what} photos on one topic, written in Ukrainian for Google Ukraine. You get the English topic core (from an English photo bank) and example English keys. Return the topic config.
+  return `You set up a topic for a Ukrainian women's magazine ${cfg.mag}. Each article is a photo roundup of 15-25 ${cfg.tag_what} photos on one topic, written in Ukrainian for Google Ukraine. You get the English topic core (from an English photo bank) and example English keys. Return the topic config.
 
 Fields:
 - key: the main Ukrainian search query for this topic, the way Ukrainian women actually type it into Google: lowercase, natural readable word order, no year, no «фото», «ідеї», «2027». Prefer the most common wording (the head query), not a literal translation.
 - key_cap: the same query as the start of a headline (first letter capital; add a clarifying noun only if the bare query is ambiguous, e.g. «хвіст» → «Зачіска хвіст»).
 - en: short English name of the topic for a photo describer, e.g. "a bob haircut", "almond-shaped nails".
 - implied: tags that are true for EVERY photo of this topic by definition. Use ONLY keys and values from the vocabulary below; usually one or two keys; if nothing fits exactly, return {}.
-- h1_tail: Ukrainian phrase «за …» naming the three features by which the 20 variants differ (see examples).
+- h1_tail: Ukrainian phrase «за …» naming the three features by which the variants differ (see examples).
 - know_about: English, the topic plus 4-6 aspects a practitioner would explain (see examples).
 - know_about_uk: the key in the Ukrainian ACCUSATIVE case, as it would stand after «про» («стрижка боб» → «стрижку боб»).
 - hard: Ukrainian, one clause: the typical everyday trouble a reader has with this topic (what goes wrong at home after the salon). No seasons, brands, prices.

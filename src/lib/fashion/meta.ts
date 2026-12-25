@@ -1,0 +1,117 @@
+/**
+ * Fashion генератор: метатеги трёх видов и адрес статьи (шаг «meta», 25.12.2026). Один короткий вызов модели автора.
+ *  - SEO: title и description для поиска — главный ключ в начале, длина под выдачу (title до 60 знаков, description 140–155);
+ *  - Discover: заголовок и описание «с крючком», но честные — уходят в og:title / og:description (Google Discover берёт заголовок
+ *    из title, og:title или заголовка страницы; Facebook показывает тот же og:title);
+ *  - соцсети: отдельные title и description для карточки X (Twitter).
+ * Код проверяет ответ модели: длины, число идей (в заголовках только настоящее число секций), запрет обмана, медицины и оценок
+ * внешности, наличие ключа в SEO-заголовке. Что не прошло — заменяется запасным вариантом, собранным кодом из заголовка и вступления.
+ * Адрес: латиница, главный ключ + короткий уточняющий хвост, до 60 знаков, по желанию с годом; уникален в пределах сайта
+ * (сверяется со списком адресов сайта и с адресами других статей генератора для этого сайта).
+ * На сайт поля уходят в мета-поля Yoast SEO через REST (publish.ts: yoastMeta).
+ */
+import { countForm, type NCfg, type NTopic } from "./engine/cfg";
+import { LP, fixCount, type Art, type CallJson, type Keys } from "./engine/core";
+import { has, tok } from "./seo";
+
+export type ArtMeta = { seoTitle: string; seoDesc: string; ogTitle: string; ogDesc: string; xTitle: string; xDesc: string; slug: string; slugTail: string; fallback: string[] };
+
+const UK: Record<string, string> = {
+  а: "a", б: "b", в: "v", г: "h", ґ: "g", д: "d", е: "e", є: "ie", ж: "zh", з: "z", и: "y", і: "i", ї: "i", й: "i", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p",
+  р: "r", с: "s", т: "t", у: "u", ф: "f", х: "kh", ц: "ts", ч: "ch", ш: "sh", щ: "shch", ь: "", ю: "iu", я: "ia", ы: "y", э: "e", ё: "e", ъ: "", "'": "", "’": "", "ʼ": "",
+};
+/** Латиница по украинским правилам (как в адресах рубрик сайтов: «зачіски» → zachisky). «зг» → zgh. */
+export function ukSlug(input: string): string {
+  return String(input ?? "").toLowerCase().replace(/зг/g, "zgh").split("").map((c) => UK[c] ?? c).join("").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+const SLUG_MAX = 60;
+const STOP = new Set(["i", "ta", "y", "z", "iz", "zi", "na", "dlia", "u", "v", "do", "vid", "pro", "za", "pid", "shcho", "yak", "chy"]);
+
+/** Адрес: ключ + хвост (+ год), не длиннее 60 знаков — лишние слова хвоста отбрасываются с конца; занятый адрес получает другой хвост или номер. */
+export function buildSlug(key: string, tails: string[], year: boolean, taken: Set<string>): string {
+  const base = ukSlug(key).split("-").slice(0, 6).join("-") || "stattia";
+  const suffix = year ? "-2027" : "";
+  const room = SLUG_MAX - suffix.length;
+  const fit = (tail: string) => {
+    const baseWords = new Set(base.split("-"));
+    const words = ukSlug(tail).split("-").filter((w) => w && !baseWords.has(w) && !/^\d+$/.test(w));
+    while (words.length && STOP.has(words[words.length - 1])) words.pop();
+    let w = words.slice(0, 4);
+    while (w.length && `${base}-${w.join("-")}`.length > room) { w = w.slice(0, -1); while (w.length && STOP.has(w[w.length - 1])) w.pop(); }
+    return (w.length ? `${base}-${w.join("-")}` : base.slice(0, room).replace(/-+$/, "")) + suffix;
+  };
+  const cands = [...new Set([...tails.filter(Boolean).map(fit), fit("")])];
+  for (const c of cands) if (!taken.has(c)) return c;
+  const first = cands[0];
+  for (let i = 2; i < 200; i++) { const c = `${first.slice(0, SLUG_MAX - String(i).length - 1).replace(/-+$/, "")}-${i}`; if (!taken.has(c)) return c; }
+  return `${first.slice(0, 50)}-${Date.now().toString(36)}`;
+}
+
+const clean = (v: unknown) => String(v ?? "").replace(/—/g, "–").replace(/\s+/g, " ").replace(/^[«"“]+|[»"”]+$/g, "").trim();
+const clip = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n).replace(/\s+\S*$/, "").replace(/[,;:–-]+$/, "").trim()}…`);
+const capFirst = (s: string) => (s ? s[0].toLocaleUpperCase("uk") + s.slice(1) : s);
+/** Обман, медицина, оценки внешности и крик — в заголовках и описаниях не допускаются. */
+const BAD = /шок|не повірите|неймовірн|сенсац|вибух|лікує|лікуван|зміцню|оздоров|схудн|стрункіш|молодит|молодш|омолодж|приховує недолік|недолік\S* фігур|ідеальн|найкращ|бездоганн|100\s*%|гарантован|секрет\S* зірок|!|\?{2,}|[A-ZА-ЯІЇЄҐ]{5,}/;
+const badNum = (s: string, N: number) => [...s.matchAll(/(?<![\d.,])\d{1,3}(?![\d.,])/g)].some((m) => Number(m[0]) >= 5 && Number(m[0]) <= 60 && Number(m[0]) !== N);
+
+export async function stepMeta(
+  E: { cfg: NCfg; t: NTopic; call: CallJson },
+  p: { art: Art; keys: Keys | null; h1: string; angle: string; year: boolean; taken: Set<string> },
+): Promise<{ meta: ArtMeta; cost: number; sec: number; note: string }> {
+  const { cfg, t } = E;
+  const secs: Array<{ h2?: string }> = p.art.w1?.sections ?? [];
+  const N = secs.length;
+  const main = String(p.keys?.main || t.key).trim();
+  const form = `${N} ${cfg.unit_forms ? countForm(N, cfg.unit_forms) : cfg.unit_gen_pl}`;
+  const intro = String(p.art.w1?.intro ?? "").replace(/\s+/g, " ").trim();
+  const sys = `Ти – SEO-редакторка й редакторка соцмереж українського жіночого видання ${cfg.mag}. Перед тобою готова стаття-добірка: заголовок, вступ і заголовки секцій. Напиши метадані трьох видів. Усе – природною українською, коротке тире «–», без окличних знаків, без слів великими літерами.
+Чесність понад усе: жодної обіцянки чи факту, якого немає в статті; нічого медичного («лікує», «зміцнює»); жодних оцінок зовнішності («молодить», «стрункішить», «приховує недоліки»); без «найкращі», «ідеальні», «шок», «ви не повірите». Кількість у статті – рівно ${form}: іншого числа ніде не пиши.
+1) seo_title – для пошуку Google, 50-60 знаків: починається з головного запиту «${main}» (з великої літери, у природній формі), далі «2027» і суть: кількість («${form}») та за чим різняться варіанти. Спокійно, без гачків.
+2) seo_desc – 140-155 знаків: головний запит у першій половині; що саме читачка знайде (кількість, за якими ознаками підібрано, одна конкретна користь зі статті). Без «читайте», «дізнайтеся», «у нашій статті».
+3) discover_title – для стрічки Google Discover і картки Facebook, 60-90 знаків: чіпляє цікавістю або конкретною користю, що справді є в статті (типова помилка, несподіване спостереження, побутова ситуація з вступу), і називає тему її словом. Це не повтор seo_title: інша побудова, жива мова, можна звертання на «ви». Гачок мусить бути чесним: читачка, відкривши статтю, одразу бачить обіцяне.
+4) discover_desc – 90-140 знаків: продовжує discover_title однією конкретною деталлю зі статті.
+5) social_title – для картки X (Twitter), 45-70 знаків: розмовно, як підпис до допису; інші слова, ніж у двох попередніх заголовках.
+6) social_desc – 80-125 знаків: що всередині, одним реченням.
+7) slug_tail – 1-3 українські слова малими літерами: уточнення, яке відрізняє саме цю статтю (за чим підібрано варіанти або для кого вони), без слів головного запиту, без чисел і року. Наприклад: «на короткі нігті», «за типом волосся», «для офісу».
+Тільки JSON: {"seo_title":"","seo_desc":"","discover_title":"","discover_desc":"","social_title":"","social_desc":"","slug_tail":""}`;
+  const user = `Головний запит: ${main}\nЗаголовок статті: ${p.h1}\nКут статті: ${p.angle}\nВступ: ${intro}\nЗаголовки секцій:\n${secs.map((s, i) => `${i + 1}. ${s.h2 ?? ""}`).join("\n")}`;
+  const r = await E.call(LP, sys, user, 900, 0.6);
+  const j = (r.json ?? {}) as Record<string, unknown>;
+  const fallback: string[] = [];
+  const fixN = (s: string) => fixCount(s, cfg, N);
+  const ok = (s: string, min: number, max: number) => s.length >= min && s.length <= max && !BAD.test(s) && !badNum(s, N);
+  const pick = (name: string, raw: unknown, min: number, max: number, fb: string, extra: (s: string) => boolean = () => true): string => {
+    const s = fixN(clean(raw));
+    if (ok(s, min, max) && extra(s)) return s;
+    fallback.push(name);
+    return fb;
+  };
+  const hasKey = (s: string) => has(main, tok(s)) > 0;
+  const h1 = clean(p.h1);
+  const seoFb = clip(`${capFirst(main)} 2027: ${form} ${t.h1_tail}`.replace(/\s+/g, " ").trim(), 62);
+  const descFb = clip(intro, 153);
+  const seoTitle = pick("seo_title", j.seo_title, 30, 66, seoFb, hasKey);
+  const seoDesc = pick("seo_desc", j.seo_desc, 100, 165, descFb);
+  const ogTitle = pick("discover_title", j.discover_title, 40, 100, h1, (s) => s.toLowerCase() !== seoTitle.toLowerCase());
+  const ogDesc = pick("discover_desc", j.discover_desc, 60, 160, descFb);
+  const xTitle = pick("social_title", j.social_title, 30, 80, h1);
+  const xDesc = pick("social_desc", j.social_desc, 50, 140, clip(intro, 120));
+  const slugTail = clean(j.slug_tail).toLowerCase().replace(/[^a-zа-яіїєґ'’ʼ -]/gi, " ").replace(/\s+/g, " ").trim().split(" ").slice(0, 4).join(" ");
+  const slug = buildSlug(main, [slugTail, String(t.h1_tail ?? "").replace(/^за\s+/i, "")], p.year, p.taken);
+  const meta: ArtMeta = { seoTitle, seoDesc, ogTitle, ogDesc, xTitle, xDesc, slug, slugTail, fallback };
+  return { meta, cost: r.cost, sec: r.sec, note: `адрес /${slug}; SEO-заголовок ${seoTitle.length} зн., описание ${seoDesc.length} зн., Discover ${ogTitle.length} зн.${fallback.length ? `; запасной вариант кодом: ${fallback.join(", ")}` : ""}` };
+}
+
+/** Мета-поля Yoast SEO для записи (REST, поле meta): плагин сам выводит их в <title>, description, og:* и twitter:*. */
+export function yoastMeta(m: ArtMeta | undefined, focus: string, excerpt: string): Record<string, string> {
+  if (!m) return { _yoast_wpseo_focuskw: focus, ...(excerpt ? { _yoast_wpseo_metadesc: excerpt } : {}) };
+  return {
+    _yoast_wpseo_focuskw: focus,
+    _yoast_wpseo_title: m.seoTitle,
+    _yoast_wpseo_metadesc: m.seoDesc,
+    "_yoast_wpseo_opengraph-title": m.ogTitle,
+    "_yoast_wpseo_opengraph-description": m.ogDesc,
+    "_yoast_wpseo_twitter-title": m.xTitle,
+    "_yoast_wpseo_twitter-description": m.xDesc,
+  };
+}

@@ -12,7 +12,7 @@
  * В перенесённом коде много `any`: это разбор ответов моделей и записей банков (json без схемы), как в тесте.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { NCfg, NTopic } from "./cfg";
+import { countForm, type NCfg, type NTopic } from "./cfg";
 import { has, tok } from "../seo";
 
 export const LP = "openai/gpt-6-luna-pro";
@@ -81,10 +81,19 @@ export async function stepKnow(E: Pick<Engine, "cfg" | "t" | "call">): Promise<{
 
 // --- план: порядок фото и заголовки секций (nPlan) ---
 // Текст промпта плана один для обоих вариантов подготовки; `seo` — добавка слитого шага «план + ключи» (stepPlanKeys).
+const nForm = (cfg: NCfg, N: number) => `${N} ${cfg.unit_forms ? countForm(N, cfg.unit_forms) : cfg.unit_gen_pl}`;
+/** Число в заголовке статьи равно числу секций: чужое число (модель иногда пишет привычные «20») заменяется на N с верной формой слова. */
+export function fixCount(h: string, cfg: NCfg, N: number): string {
+  const t = String(h ?? ""); const nums = [...t.matchAll(/(?<![\d.,])\d{1,3}(?![\d.,])/g)].filter((m) => Number(m[0]) >= 5 && Number(m[0]) <= 60);
+  if (nums.length !== 1 || Number(nums[0][0]) === N) return t;
+  const f = cfg.unit_forms; const at = nums[0].index ?? 0; const rest = t.slice(at + nums[0][0].length);
+  const m = f ? new RegExp(`^(\\s+)(${f.join("|")})(?![а-яіїєґ])`, "i").exec(rest) : null;
+  return t.slice(0, at) + (m && f ? `${N}${m[1]}${countForm(N, f)}${rest.slice(m[0].length)}` : `${N}${rest}`);
+}
 const planSys = (cfg: NCfg, t: NTopic, N: number, seo?: { rules: string; format: string }) => `Ти – шеф-редакторка українського жіночого видання ${cfg.mag} й ${cfg.pract}. Плануєш вічнозелену статтю-добірку за ключем «${t.key}» на ${N} наявних фото (картки нижче, англійською). Природна українська, тільки коротке тире «–». Жодної пори року, брендів, цін.
 
 1) angle – ОДНА конкретна проблема читачки, навколо якої можна збудувати всю статтю і яку справді видно на цих фото.
-2) h1_angle – заголовок на 55-75 знаків: «${t.key}» у природному відмінку, «2027», кут і кількість ${cfg.unit_gen_pl} (${N}). h1_plain – нейтральний заголовок на 55-75 знаків без кута: «${t.key_cap} 2027» + кількість ${cfg.unit_gen_pl} + предметний хвіст (${t.h1_tail}). Без першої особи, без кліше «на кожен день», «на всі випадки».
+2) h1_angle – заголовок на 55-75 знаків: «${t.key}» у природному відмінку, «2027», кут і кількість ${cfg.unit_gen_pl} (${N}; пиши «${nForm(cfg, N)}»). h1_plain – нейтральний заголовок на 55-75 знаків без кута: «${t.key_cap} 2027» + кількість ${cfg.unit_gen_pl} + предметний хвіст (${t.h1_tail}). Без першої особи, без кліше «на кожен день», «на всі випадки».
 3) intro_scene – одна побутова мить (одне речення), з якої видно проблему. Без пори року.
 4) photos – для КОЖНОГО фото: k (номер); h2 – жива назва на 4-9 слів (${cfg.h2_rule}; усі побудовані по-різному${seo ? "; заголовки з пошуковими фразами – за правилами блоку SEO нижче" : ""}); question – одне справжнє запитання читачки, на яке це фото відповідає («чи можна…», «що робити, якщо…», «як не…»), усі запитання різні; insight – номер спостереження з довідки, яке найкраще лягає САМЕ на це фото (кожен номер не більше одного разу; якщо доречного немає – 0).
 5) order – усі номери фото в РЕДАКТОРСЬКОМУ порядку (${cfg.order_rule}).
@@ -99,6 +108,7 @@ function planFix(E: Pick<Engine, "cfg" | "ps">, json: any, cost: number): Plan20
   p.order = (p.order ?? []).map(Number).filter((k) => all.includes(k) && !so.has(k) && (so.add(k), true));
   for (const k of all) if (!so.has(k)) p.order.push(k);
   p.groups = []; p.tips = []; p.cost = cost;
+  p.h1_plain = fixCount(p.h1_plain, cfg, all.length); p.h1_angle = fixCount(p.h1_angle, cfg, all.length);
   return p;
 }
 export async function stepPlan(E: Pick<Engine, "cfg" | "t" | "ps" | "know" | "call">, model: string = STRONG): Promise<{ plan: Plan20; sec: number }> {
@@ -112,20 +122,20 @@ export async function stepPlan(E: Pick<Engine, "cfg" | "t" | "ps" | "know" | "ca
 // --- план и ключи одним вызовом (подготовка «db» и «db-cheap», 24.12.2026) ---
 // Модель сразу получает подсказки Google и пишет заголовки секций с хвостами. Правила про ключи перенесены дословно из
 // stepKeys (nKeysMake); изменён только пункт 5: заголовок пишется сразу, а не переписывается из готового.
-const PLAN_SEO_RULES = (key: string, en: string) => `
-SEO (extra fields of the same JSON). You are also an SEO editor for a Ukrainian women's magazine. The article is a photo roundup (20 photos, one section each) for the main query «${key}» (${en}). You get raw Google autocomplete suggestions (Ukrainian) and the photo cards. Tasks:
+const PLAN_SEO_RULES = (key: string, en: string, N: number) => `
+SEO (extra fields of the same JSON). You are also an SEO editor for a Ukrainian women's magazine. The article is a photo roundup (${N} photos, one section each) for the main query «${key}» (${en}). You get raw Google autocomplete suggestions (Ukrainian) and the photo cards. Tasks:
 1) main: the main query in its natural readable Ukrainian form (lowercase, no year).
 2) clean: up to 30 suggestions that are informational/visual intents an ideas-roundup can satisfy (shapes, lengths, colours, hair types, occasions, age, «ідеї», «фото», «як зробити», «кому підходить»). Drop: brands, shops, prices, cities, «купити», video/courses, other languages, typos (fix obvious spelling), near-duplicates, anything about men/kids unless the cards show them, seasons, holidays.
 3) general: 4 natural Ukrainian NOUN PHRASES (readable word order, nominative, e.g. «французький манікюр», «короткий боб із чубчиком») that are other common names of the whole topic – for the intro. No «фото», «це», «як», «ідеї», «варіанти», «види».
 4) by: for EACH card id (the photo number), 0-2 items from clean that are literally TRUE for what the card shows (e.g. «френч на короткі нігті» only if nails are short). If nothing is true – empty list. Do not force. Try to use different items across cards; an item may repeat on at most 3 cards.
-5) h2 of each photo (field «h2» in «photos»): if the card has a true item in «by», write the heading so that it naturally contains that search phrase in READABLE Ukrainian form (natural word order and correct case/agreement: «рваний боб стрижка» → «Рваний боб…», «стрижка боб каре потилиця» → «Боб-каре з короткою потилицею»), keeping the detail that distinguishes this card from the others. If nothing is true – write the heading without a search phrase. Max 60 characters, no colon, no year, no «фото/ідеї/варіанти». Each search phrase in at most ONE heading; the exact main query in at most 2 headings; all 20 headings must differ and must read like a magazine, not like a keyword list.
+5) h2 of each photo (field «h2» in «photos»): if the card has a true item in «by», write the heading so that it naturally contains that search phrase in READABLE Ukrainian form (natural word order and correct case/agreement: «рваний боб стрижка» → «Рваний боб…», «стрижка боб каре потилиця» → «Боб-каре з короткою потилицею»), keeping the detail that distinguishes this card from the others. If nothing is true – write the heading without a search phrase. Max 60 characters, no colon, no year, no «фото/ідеї/варіанти». Each search phrase in at most ONE heading; the exact main query in at most 2 headings; all ${N} headings must differ and must read like a magazine, not like a keyword list.
 `;
 const PLAN_SEO_FORMAT = `{"angle":"","h1_angle":"","h1_plain":"","intro_scene":"","main":"","clean":[""],"general":[""],"by":{"1":[""]},"photos":[{"k":1,"h2":"","question":"","insight":0}],"order":[1],"tips_h2":"","tips_points":[""]}`;
 export async function stepPlanKeys(E: Pick<Engine, "cfg" | "t" | "ps" | "know" | "call">, raw: KeysRaw, model: string): Promise<{ plan: Plan20; keys: Keys; sec: number }> {
   const cfg = E.cfg, t = E.t; const ps = E.ps, N = ps.length; const kn = E.know;
   const tails: string[] = raw.tails.slice(0, 140).map((x) => x.q);
   const cards = ps.map((p) => `ФОТО ${p.k}\n${card20(ps, p.k)}`).join("\n\n");
-  const r = await E.call(model, planSys(cfg, t, N, { rules: PLAN_SEO_RULES(raw.key, t.en), format: PLAN_SEO_FORMAT }),
+  const r = await E.call(model, planSys(cfg, t, N, { rules: PLAN_SEO_RULES(raw.key, t.en, N), format: PLAN_SEO_FORMAT }),
     `Довідка (англійською):\n${kn.map((k) => `${k.id}. ${k.text}`).join("\n")}\n\nSUGGESTIONS:\n${tails.join("\n")}\n\n${cards}`, 9000, 0.5);
   const j = r.json ?? {};
   const keys: Keys = { main: String(j.main ?? "").trim(), general: arr(j.general), by: numKeys(j.by), clean: arr(j.clean), cost: 0 };
@@ -142,12 +152,12 @@ export async function stepKeys(E: Pick<Engine, "t" | "ps" | "plan" | "call">, ra
   const t = E.t; const p = E.plan, ps = E.ps;
   const tails: string[] = raw.tails.slice(0, 140).map((x) => x.q);
   const cards = p.order.map((k: number) => `K${k}: ${p.photos[k - 1].h2} | ${card20(ps, k)}`).join("\n");
-  const sys = `You are an SEO editor for a Ukrainian women's magazine. The article is a photo roundup (20 photos, one section each) for the main query «${raw.key}» (${t.en}). You get raw Google autocomplete suggestions (Ukrainian) and the photo cards. Tasks:
+  const sys = `You are an SEO editor for a Ukrainian women's magazine. The article is a photo roundup (${ps.length} photos, one section each) for the main query «${raw.key}» (${t.en}). You get raw Google autocomplete suggestions (Ukrainian) and the photo cards. Tasks:
 1) main: the main query in its natural readable Ukrainian form (lowercase, no year).
 2) clean: up to 30 suggestions that are informational/visual intents an ideas-roundup can satisfy (shapes, lengths, colours, hair types, occasions, age, «ідеї», «фото», «як зробити», «кому підходить»). Drop: brands, shops, prices, cities, «купити», video/courses, other languages, typos (fix obvious spelling), near-duplicates, anything about men/kids unless the cards show them, seasons, holidays.
 3) general: 4 natural Ukrainian NOUN PHRASES (readable word order, nominative, e.g. «французький манікюр», «короткий боб із чубчиком») that are other common names of the whole topic – for the intro. No «фото», «це», «як», «ідеї», «варіанти», «види».
 4) by: for EACH card id, 0-2 items from clean that are literally TRUE for what the card shows (e.g. «френч на короткі нігті» only if nails are short). If nothing is true – empty list. Do not force. Try to use different items across cards; an item may repeat on at most 3 cards.
-5) h2: for EACH card id, the section heading. You are given the current heading. If the card has a true item in «by», rewrite the heading so that it naturally contains that search phrase in READABLE Ukrainian form (natural word order and correct case/agreement: «рваний боб стрижка» → «Рваний боб…», «стрижка боб каре потилиця» → «Боб-каре з короткою потилицею»), keeping the detail that distinguishes this card from the others. If nothing is true – return the current heading unchanged. Max 60 characters, no colon, no year, no «фото/ідеї/варіанти». Each search phrase in at most ONE heading; the exact main query in at most 2 headings; all 20 headings must differ and must read like a magazine, not like a keyword list.
+5) h2: for EACH card id, the section heading. You are given the current heading. If the card has a true item in «by», rewrite the heading so that it naturally contains that search phrase in READABLE Ukrainian form (natural word order and correct case/agreement: «рваний боб стрижка» → «Рваний боб…», «стрижка боб каре потилиця» → «Боб-каре з короткою потилицею»), keeping the detail that distinguishes this card from the others. If nothing is true – return the current heading unchanged. Max 60 characters, no colon, no year, no «фото/ідеї/варіанти». Each search phrase in at most ONE heading; the exact main query in at most 2 headings; all ${ps.length} headings must differ and must read like a magazine, not like a keyword list.
 JSON only: {"main":"","clean":[""],"general":[""],"by":{"1":[""]},"h2":{"1":""}}`;
   const r = await E.call(model, sys, `SUGGESTIONS:\n${tails.join("\n")}\n\nCARDS (id: current heading | card):\n${cards}`, 4500, 0.2);
   if (!r.json || typeof r.json !== "object") throw new Error("ключи: модель не вернула JSON");
@@ -173,7 +183,7 @@ const HEAD_SHAPES = [
 ];
 const HEAD_BAD = /фото|ідеї|ідей|варіант|купити|ціна|відео|20\d\d|:/i;
 const HEAD_SKIP = new Set(["on_topic", "problem", "not_visible", "hands", "view", "details"]);
-const HEAD_GENERIC = /^(нігт|волосс|колір|кольор|зачіск|стрижк|манікюр|дизайн|відтін)/;
+const HEAD_GENERIC = /^(нігт|волосс|колір|кольор|зачіск|стрижк|манікюр|дизайн|відтін|образ|одяг|аутфіт)/;
 const HEAD_FUNC = new Set(["із", "з", "зі", "та", "і", "й", "на", "для", "у", "в", "без", "до", "від", "біля", "під", "над", "по"]);
 const contentWords = (s: string) => tok(s).filter((w) => !HEAD_FUNC.has(w) && w.length > 1);
 const wEq = (a: string, b: string) => { let n = 0; for (let i = 0; i < Math.min(a.length, b.length); i++) { if (a[i] !== b[i]) break; n++; } return n >= Math.max(3, Math.min(a.length, b.length) - 2) && Math.abs(a.length - b.length) <= 4; };
@@ -226,7 +236,7 @@ JSON only: {"h2":{"1":""}} – keys are card numbers.`;
   const okHead = (h: string, k: number) => h.length >= 12 && h.length <= 64 && !HEAD_BAD.test(h) && !/[–-]\s/.test(h) && (!dupWord(h) || (!!tail[k] && dupWord(tail[k])));
   const h2: Record<string, string> = {}; let cost = 0, sec = 0; const seen = new Set<string>();
   const put = (k: number, h: string) => { if (h2[String(k)]) seen.delete(h2[String(k)].toLowerCase()); h2[String(k)] = h; seen.add(h.toLowerCase()); };
-  const r = await E.call(model, sys, `CARDS:\n${order.map((k, i) => line(k, i, i + 1)).join("\n")}`, 2200, 0.4);
+  const r = await E.call(model, sys, `CARDS:\n${order.map((k, i) => line(k, i, i + 1)).join("\n")}`, Math.max(2200, 110 * N), 0.4);
   cost += r.cost; sec += r.sec;
   const got = numKeys(r.json?.h2);
   order.forEach((k, i) => { const h = clean(got[String(i + 1)]); if (okHead(h, k) && !seen.has(h.toLowerCase())) put(k, h); });
@@ -308,6 +318,8 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
   const V = NVAR; const live = V.includes("L") ? E.live() : []; const liveUsed = new Set<string>(); const tagsAll = E.tags; const keys = V.includes("S") ? E.keys : null;
   const liveBy: Record<number, any[]> = {}; const liveM = V.includes("M") ? E.live() : []; const sysAdd = (live.length ? N_LIVE_SYS : "") + (liveM.length ? N_MOVE_SYS : "") + (V.includes("D") ? N_DICT_SYS : "") + (keys ? N_SEO_SYS(keys.main) : "");
   const order = p.order; const nParts = 2, per = Math.ceil(order.length / nParts);
+  // «12-14 конкретних порад» в правилах автора рассчитаны на 20 секций: при другом числе секций — те же 60–70 %.
+  const authorSys = order.length === 20 ? cfg.author_sys(t) : cfg.author_sys(t).replace("12-14 конкретних порад", `${Math.round(order.length * 0.6)}-${Math.round(order.length * 0.7)} конкретних порад`);
   const paras: any[] = []; let intro = "", last: any = {}, cost = 0, sec = 0, prev = ""; const liveSits = new Set<string>();
   for (let part = 0; part < nParts; part++) {
     const chunk = order.slice(part * per, (part + 1) * per); if (!chunk.length) continue;
@@ -322,6 +334,7 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
     const knowTxt = kn.length ? `${cfg.know_title(t)} (англійською; це знання, а не план – візьми ${nK}-${nK + 1} спостереження на цю частину статті, лише туди, де воно справді стосується того, що є в картці, і перекажи по-своєму):\n${kn.map((k) => `- ${k.text}`).join("\n")}\n\n` : "";
     const body = chunk.map((k, i) => {
       const ii = part * per + i;
+      const moveText = (m: string) => (m === "voice" && cfg.voice_as ? N_MOVES[m].replace("майстриня каже клієнтці в кріслі", cfg.voice_as) : N_MOVES[m]);
       const mvs = Object.keys(N_MOVES).filter((m) => !(V.includes("D") && m === "sense")); const mv = mvs[(ii * 3 + an * 5) % mvs.length];
       const LEN = [55, 85, 65, 95, 50, 75], ROLE = ["спостереження і одна порада", "одна порада з поясненням, чому вона працює", "застереження і що зробити натомість", "порівняння з попереднім варіантом і одна порада", "дві короткі поради"];
       const vline = V.includes("V") ? `\nобсяг: близько ${LEN[(ii + an) % LEN.length]} слів; роль абзацу: ${ROLE[(ii * 2 + an) % ROLE.length]}` : "";
@@ -345,7 +358,7 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
       const sn = Math.floor(ii / 3) * 2 + an * 3;
       const sceneLine = scenes.length >= 6 && ii % 3 === 1 ? `\nпобутова сцена на вибір (бери лише якщо вона прямо пов’язана з тим, що є в картці, – довжиною, формою, деталлю – і дає читачці практичний висновок; зв’язок натягнутий – не бери жодної й напиши абзац без неї): ${scenes[sn % scenes.length]}; ${scenes[(sn + 1) % scenes.length]}` : "";
       const checkLine = acts.length ? cfg.check.replace(/\([^)]*\)/, `(${acts[(Math.floor(ii / 3) + an) % acts.length]})`) + "; речення з перевіркою почни інакше, ніж в інших абзацах" : cfg.check;
-      const shape = V.includes("M") ? `\nхід абзацу (вказівка тобі, у текст її слова не йдуть): ${N_MOVES[mv]}\nзразки ходу (про інше; не переписуй):\n${lv.map((b) => `- ${b.text}`).join("\n")}` : V.includes("R") ? "" : `\nзачин абзацу: ${cfg.opens[(ii * 3 + an) % cfg.opens.length]}\nфінал абзацу: ${cfg.ends[((ii + 1) * 3 + an) % cfg.ends.length]}`;
+      const shape = V.includes("M") ? `\nхід абзацу (вказівка тобі, у текст її слова не йдуть): ${moveText(mv)}\nзразки ходу (про інше; не переписуй):\n${lv.map((b) => `- ${b.text}`).join("\n")}` : V.includes("R") ? "" : `\nзачин абзацу: ${cfg.opens[(ii * 3 + an) % cfg.opens.length]}\nфінал абзацу: ${cfg.ends[((ii + 1) * 3 + an) % cfg.ends.length]}`;
       return `${cfg.unit} ${i + 1} (заголовок секції: «${h2of(k)}»)\n${card20(ps, k)}${shape}${vline}${ii % 3 === 0 ? `\n${checkLine}` : ""}${sceneLine}` + (lv.length && !V.includes("M") ? `\nживі фрази-зразки (не переписуй):\n${lv.map((b) => `- ${b.text}`).join("\n")}` : "");
     }).join("\n\n");
     // Учёт использованного: что из бытовых ситуаций уже было в написанной части (считает код по словарю ниши).
@@ -368,7 +381,7 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
     };
     let j: any = null;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const r = await E.call(LP, cfg.author_sys(t) + sysAdd, user, 1500 + chunk.length * 900, 0.9);
+      const r = await E.call(LP, authorSys + sysAdd, user, 1500 + chunk.length * 900, 0.9);
       cost += r.cost; sec += r.sec; j = r.json;
       let ss: any[] = Array.isArray(j?.sections) ? j.sections : [];
       if (ss.length > chunk.length && ss.some((s) => !fullSec(s))) ss = glue(ss);
@@ -385,11 +398,14 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
 }
 
 // --- подбор по признакам: общий для порад, вставок и фактов ---
+/** Одежда: признак-вид даёт и признак-род («skirt-midi» → «skirt»), в банке фактов встречаются оба. */
+const GENERIC_RE = /^(skirt|jeans|trousers|dress|boots)-/;
+const withGeneric = (cfg: NCfg, have: string[]): string[] => (cfg.tag_generic ? [...have, ...have.filter((h) => GENERIC_RE.test(h)).map((h) => h.split("-")[0])] : have);
 export function nScore(E: Pick<Engine, "cfg" | "t">, b: any, tg: any, strict: string[]): number {
   const cfg = E.cfg; const imp: Record<string, string[]> = E.t.implied ?? {}; let s = 0, miss = false, hard = false, any = false;
   for (const key of Object.keys(cfg.w_tag)) {
     const want = arr(b.tags?.[key]); if (!want.length) continue; any = true;
-    const have = [...arr(tg[key]), ...arr(imp[key])]; const hit = want.filter((w) => have.includes(w)).length;
+    const have = withGeneric(cfg, [...arr(tg[key]), ...arr(imp[key])]); const hit = want.filter((w) => have.includes(w)).length;
     if (hit) { s += cfg.w_tag[key] * Math.min(hit, 2); hard = true; }
     else if (strict.includes(key)) miss = true;
   }
@@ -397,7 +413,7 @@ export function nScore(E: Pick<Engine, "cfg" | "t">, b: any, tg: any, strict: st
   return miss || !hard || s < cfg.min ? 0 : s;
 }
 export type NIns = { type: string; item: any; ex: any[] };
-export function nLayout(E: Engine, seed: number, target: number, ban: Set<string>, nRefs = 4): { tipIdx: Set<number>; refs: Record<number, any[]>; bt: Record<number, any>; plan: Record<number, NIns> } {
+export function nLayout(E: Engine, seed: number, target: number, ban: Set<string>, nRefs = 4, tipsN = 6): { tipIdx: Set<number>; refs: Record<number, any[]>; bt: Record<number, any>; plan: Record<number, NIns> } {
   const cfg = E.cfg; const order = E.plan.order; const tags = E.tags; const tOf = (k: number) => tags.find((x) => Number(x.k) === k) ?? {};
   const used = new Set<string>(ban); const moveN: Record<string, number> = {};
   // порады: шесть на статью, по nRefs примеров банка на каждую (в бою два, см. BLOCKS_SLIM)
@@ -409,8 +425,8 @@ export function nLayout(E: Engine, seed: number, target: number, ban: Set<string
     for (const b of sc) used.add(b.id); moveN[sc[0].move] = (moveN[sc[0].move] ?? 0) + 1;
     tipIdx.add(i); refs[order[i]] = sc; bt[order[i]] = sc[0]; return true;
   };
-  let last = -3; for (let i = 0; i < order.length && tipIdx.size < 6; i++) { if (i - last < 3) continue; if (tryTip(i)) last = i; }
-  for (let i = 0; i < order.length && tipIdx.size < 6; i++) { if (tipIdx.has(i) || tipIdx.has(i - 1) || tipIdx.has(i + 1)) continue; tryTip(i); }
+  let last = -3; for (let i = 0; i < order.length && tipIdx.size < tipsN; i++) { if (i - last < 3) continue; if (tryTip(i)) last = i; }
+  for (let i = 0; i < order.length && tipIdx.size < tipsN; i++) { if (tipIdx.has(i) || tipIdx.has(i - 1) || tipIdx.has(i + 1)) continue; tryTip(i); }
   // Добор до шести (24.12.2026): в узкой теме подходящих образцов мало (мідний колір: ~16 записей банка на всю статью, по 4 на пораду —
   // хватало на четыре порады). Берём лучшие по счёту из оставшихся: без порога cfg.min, а записи без строгих признаков
   // (общие для ниши: відростання, вимивання тону) тоже годятся. Запись с чужим строгим признаком (інша база, інша форма) не берём.
@@ -420,7 +436,7 @@ export function nLayout(E: Engine, seed: number, target: number, ban: Set<string
       let s = 0, strictTags = 0, strictHit = 0;
       for (const key of Object.keys(cfg.w_tag)) {
         const want = arr(b.tags?.[key]); if (!want.length) continue;
-        const have = [...arr(tg[key]), ...arr(imp[key])]; const hit = want.filter((w) => have.includes(w)).length;
+        const have = withGeneric(cfg, [...arr(tg[key]), ...arr(imp[key])]); const hit = want.filter((w) => have.includes(w)).length;
         if (cfg.strict.includes(key)) { strictTags++; if (hit) strictHit++; }
         s += cfg.w_tag[key] * Math.min(hit, 2);
       }
@@ -431,7 +447,7 @@ export function nLayout(E: Engine, seed: number, target: number, ban: Set<string
     for (const b of sc) used.add(b.id); moveN[sc[0].move] = (moveN[sc[0].move] ?? 0) + 1;
     tipIdx.add(i); refs[order[i]] = sc; bt[order[i]] = sc[0]; return true;
   };
-  for (let i = 0; i < order.length && tipIdx.size < 6; i++) { if (tipIdx.has(i) || tipIdx.has(i - 1) || tipIdx.has(i + 1)) continue; looseTip(i); }
+  for (let i = 0; i < order.length && tipIdx.size < tipsN; i++) { if (tipIdx.has(i) || tipIdx.has(i - 1) || tipIdx.has(i + 1)) continue; looseTip(i); }
   // вставки: типы по очереди, не рядом одинаковые, не три блока подряд
   const banks: Record<string, any[]> = {}; for (const f of cfg.ins_pract) banks[f] = E.bank(f);
   const facts = E.facts().filter((f) => !(f.type === "price" && f.expires && f.expires < E.today)); const fType = (f: any) => (f.type === "lifespan" ? "care" : f.type);
@@ -452,7 +468,8 @@ export function nLayout(E: Engine, seed: number, target: number, ban: Set<string
         pool.forEach((b, j) => {
           if (used.has(b.id)) return;
           const s0 = nScore(E, b, tg, isP ? cfg.strict : cfg.strict_fact); if (!s0) return;
-          const s = s0 + (b.geo === "UA" ? 1 : 0) + rnd26(seed, i * 1000 + j) * 2.6;
+          // цена премиум-сегмента — после массового и среднего (как в тесте одежды)
+          const s = (s0 + (b.geo === "UA" ? 1 : 0)) * (b.type === "price" && /prem|lux/i.test(String(b.segment ?? "")) ? 0.45 : 1) + rnd26(seed, i * 1000 + j) * 2.6;
           if (!best || s > best.s) best = { i, s, item: b };
         });
       }
@@ -489,7 +506,7 @@ export async function nTips(E: Engine, a0: Art, bt: Record<number, any>, refs: R
   const outline = `ВСТУП: ${a.w1.intro}\n\nСЕКЦІЇ СТАТТІ ПО ПОРЯДКУ:\n${secs.map((s, i) => `${i + 1}. ${s.h2}`).join("\n")}`;
   const body = target.map((x) => `### s${x.i + 1} «${x.s.h2}»\nКАРТКА:\n${card20(ps, x.s.k)}\nАБЗАЦ РЕДАКТОРКИ: ${x.s.p}\n${(refs[x.s.k] ?? []).slice(0, o.refs).map((b) => `ЗРАЗОК (${b.trick}): ${b.text}`).join("\n")}`).join("\n\n");
   const user = `${outline}\n\n${cfg.units_upper}, ДО ЯКИХ ПОТРІБНА ПОРАДА:\n\n${body}\n\nТільки JSON: {"tips":[{"id":"s1","tip":""}]} – ${target.length} записів.`;
-  const r = await E.call(TERRA26, cfg.tips_sys, user, 1900, 0.8); let n = 0;
+  const r = await E.call(TERRA26, cfg.tips_sys, user, Math.max(1900, 320 * target.length), 0.8); let n = 0;
   for (const t of (r.json?.tips ?? []) as any[]) { const s = secs[Number(String(t.id).replace("s", "")) - 1]; if (s && t.tip) { s.tip = String(t.tip); n++; } }
   a.cost += r.cost; a.sec += r.sec; a.steps.push({ step: `порады сильной моделью (${n} из ${target.length})`, model: TERRA26, cost: r.cost, sec: r.sec });
   return a;
@@ -502,11 +519,11 @@ export async function nIns(E: Engine, a0: Art, plan: Record<number, NIns>, o: Bl
     const p = plan[i], s = secs[i]; const f = p.item;
     const src = cfg.ins_pract.includes(p.type)
       ? p.ex.slice(0, o.refs).map((b) => `ЗРАЗОК: ${b.format === "checklist" ? `${b.lead} | ${(b.items ?? []).join(" | ")}` : b.text}`).join("\n")
-      : `ФАКТ: ${f.claim_uk}\nджерело: ${srcName26(f)}${f.type === "price" ? `; салон: ${f.who}` : f.type === "expert" ? `; експерт: ${f.who}` : ""}; коли: ${f.when}`;
+      : `ФАКТ: ${f.claim_uk}\nджерело: ${srcName26(f)}${f.type === "price" ? `; ${cfg.price_who ?? "салон"}: ${f.who}` : f.type === "expert" ? `; експерт: ${f.who}` : ""}; коли: ${f.when}`;
     return `### s${i + 1} «${s.h2}» – ТИП: ${p.type} «${cfg.ins_names[p.type]}»\nКАРТКА:\n${card20(ps, s.k)}\nАБЗАЦ: ${s.p}\n${src}`;
   }).join("\n\n");
   const user = `${outline}\n\n${cfg.units_upper}, ДО ЯКИХ ПОТРІБНА ВСТАВКА:\n\n${body}\n\nТільки JSON: {"ins":[{"id":"s1","text":"","lead":"","items":[]}]} – ${idx.length} записів; для checklist заповни lead та items, для решти – text.`;
-  const r = await E.call(TERRA26, o.refs === 4 ? cfg.ins_sys : cfg.ins_sys.replace("чотири записи редакційного банку", "записи редакційного банку"), user, 2800, 0.8);
+  const r = await E.call(TERRA26, o.refs === 4 ? cfg.ins_sys : cfg.ins_sys.replace("чотири записи редакційного банку", "записи редакційного банку"), user, Math.max(2800, 470 * idx.length), 0.8);
   const g = E.gloss; const rules: Array<{ re: string; to: string }> = [...(g.items as GlossItem[]).filter((x) => x.mode === "replace"), ...g.euphony.rules];
   const fix = (t0: string) => { let s = String(t0 ?? ""); for (const ru of rules) s = s.replace(new RegExp(ru.re, "g"), (...m) => ru.to.replace(/\$(\d)/g, (_x, d) => m[Number(d)] ?? "")); return s.trim(); };
   let n = 0; const kinds: string[] = [];

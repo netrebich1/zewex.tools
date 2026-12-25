@@ -11,6 +11,7 @@ export const COST_GROUPS = [
   { key: "check", label: "Проверка языка, повторов и ключа", steps: ["check", "blocks"] },
   { key: "tips", label: "Порады", steps: ["tips"] },
   { key: "ins", label: "Вставки", steps: ["ins"] },
+  { key: "meta", label: "Метатеги, адрес и ссылки", steps: ["meta", "links"] },
   // У статей без прогона (написаны до 25.12.2026) знания темы лежат в шагах первой статьи темы; у статей прогона — в разовых расходах прогона.
   { key: "know", label: "Знания темы", steps: ["know"] },
 ] as const;
@@ -19,7 +20,7 @@ export type CostGroups = Record<CostGroupKey, number>;
 
 const GROUP_OF = new Map<string, CostGroupKey>(COST_GROUPS.flatMap((g) => g.steps.map((s) => [s, g.key] as [string, CostGroupKey])));
 
-export const emptyGroups = (): CostGroups => ({ photos: 0, plan: 0, draft: 0, check: 0, tips: 0, ins: 0, know: 0 });
+export const emptyGroups = (): CostGroups => ({ photos: 0, plan: 0, draft: 0, check: 0, tips: 0, ins: 0, meta: 0, know: 0 });
 
 export function groupCosts(steps: StepCost[]): CostGroups {
   const out = emptyGroups();

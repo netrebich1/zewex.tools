@@ -31,6 +31,8 @@ export type WpPostInput = {
   featured_media?: number;
   /** Поля Yoast (_yoast_wpseo_title, _yoast_wpseo_metadesc, _yoast_wpseo_focuskw) — WP примет, если плагин их зарегистрировал */
   meta?: Record<string, string>;
+  /** Дата записи по Гринвичу, «YYYY-MM-DDTHH:MM:SS» (Fashion генератор: растянутые даты публикации) */
+  date_gmt?: string;
 };
 
 export type WpPostResult = { id: number; url: string; slug: string; status: string };

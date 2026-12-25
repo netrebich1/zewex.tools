@@ -16,7 +16,7 @@ import { prisma } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
 import { toWpJpeg } from "@/lib/articles/storage";
 import { cachedCategories, fetchCategories, type WpCategory } from "@/lib/articles/wp/categories";
-import { articleMarker, createPost, findMediaBySlug, lookupPostSlug, pickFreeSlug, updatePost, type WpPostInput, type WpPostResult } from "@/lib/articles/wp/posts";
+import { articleMarker, createPost, fetchPostRaw, findMediaBySlug, lookupPostSlug, pickFreeSlug, updatePost, type WpPostInput, type WpPostResult } from "@/lib/articles/wp/posts";
 import { MEDIA_DOWN_STREAK, MediaDownError, PartialUploadError, UPLOAD_CONCURRENCY, UPLOAD_TIMEOUT_MS } from "@/lib/articles/wp/publish";
 import { WpError, mapLimited, normalizeBaseUrl, safeFilename, uploadMedia, type WpCreds } from "@/lib/pins/wp/client";
 import { slugify } from "@/lib/utils";
@@ -24,6 +24,9 @@ import type { Art, Ph20, Plan20 } from "./engine/core";
 import { readData } from "./article";
 import { articleWpBody, coverKs } from "./html";
 import { isBlockedSite } from "./runs";
+import { categoryFor, ensureSite } from "./site";
+import { yoastMeta } from "./meta";
+import { ensureLinks, linksOf, LINKS_MIN } from "./links";
 import { refreshRun } from "./runState";
 
 export const PUB_LABEL: Record<string, string> = { queued: "ждёт выгрузки", working: "выгружается", draft: "черновик на сайте", published: "опубликована", error: "ошибка выгрузки" };
@@ -80,21 +83,21 @@ const clip = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n).rep
 const mediaName = (slug: string, k: number | string, mark: string) => safeFilename(`${slug.slice(0, 60)}-${k}-${mark.slice(0, 8)}.jpg`, "jpg");
 
 export type UploadPlan = {
-  title: string; slug: string; excerpt: string; focus: string;
+  title: string; slug: string; excerpt: string; focus: string; meta: Record<string, string>;
   files: Array<{ k: number; filename: string; from: string; alt: string; caption: string }>;
   cover: { filename: string; from: string[]; alt: string };
   content: (urlOf?: (k: number) => string | undefined) => string;
 };
 
 /** План выгрузки статьи: заголовок, адрес, файлы и содержимое записи. К сайту не обращается. */
-export function uploadPlan(a: Pick<FashionArticle, "id" | "vertical" | "title" | "ukKey" | "data" | "wpSlug">): UploadPlan {
+export function uploadPlan(a: Pick<FashionArticle, "id" | "vertical" | "title" | "ukKey" | "data" | "wpSlug">, site: { themeToc?: boolean } = {}): UploadPlan {
   const data = readData(a.data);
   const art = data.art as Art | undefined;
   const photos = (data.photos ?? []) as Ph20[];
   const plan = data.plan as Plan20 | undefined;
   if (!art?.w1?.sections?.length || !plan) throw new Error("Статья не дописана: выгружать нечего.");
   const title = String(art.w2?.h1 || plan.h1_plain || a.title).trim();
-  const slug = a.wpSlug || slugify(title);
+  const slug = a.wpSlug || data.meta?.slug || slugify(title);
   const ph = new Map(photos.map((p) => [Number(p.k), p]));
   const secs = art.w1.sections as Sec[];
   const files = secs.map((s) => {
@@ -104,22 +107,26 @@ export function uploadPlan(a: Pick<FashionArticle, "id" | "vertical" | "title" |
     return { k: Number(s.k), filename: mediaName(slug, s.k, String(p.sha ?? p.id)), from: p.url, alt: clip(String(s.alt || s.caption || title), 200), caption: credit ? `Джерело: ${credit}` : "" };
   });
   const cover = { filename: mediaName(slug, "cover", a.id), from: coverKs(art).map((k) => ph.get(k)?.url ?? "").filter(Boolean), alt: clip(title, 200) };
+  const excerpt = data.meta?.seoDesc || clip(String(art.w1.intro ?? "").replace(/\s+/g, " ").trim(), 155);
+  const focus = String(data.keys?.main || a.ukKey);
   return {
-    title, slug, excerpt: clip(String(art.w1.intro ?? "").replace(/\s+/g, " ").trim(), 155), focus: a.ukKey, files, cover,
-    content: (urlOf) => `${articleMarker(a.id)}\n${articleWpBody({ niche: a.vertical, art, photos, plan, urlOf })}`,
+    title, slug, excerpt, focus, files, cover, meta: yoastMeta(data.meta, focus, excerpt),
+    content: (urlOf) => `${articleMarker(a.id)}\n${articleWpBody({ niche: a.vertical, art, photos, plan, urlOf, themeToc: !!site.themeToc, links: linksOf(a) })}`,
   };
 }
 
 /** Предпросмотр выгрузки: всё, что было бы отправлено (фото — по адресам сайта-донора), без запросов к сайту-получателю. */
 export async function uploadPreview(a: FashionArticle): Promise<{ plan: UploadPlan; site: string; status: string; category: string; content: string }> {
-  const plan = uploadPlan(a);
+  const fs = a.siteId ? await prisma.fashionSite.findUnique({ where: { siteId: a.siteId } }) : null;
+  const plan = uploadPlan(a, { themeToc: fs?.themeToc });
+  const mapped = categoryFor(fs, a.vertical, a.core);
   const [site, run] = await Promise.all([
     a.siteId ? prisma.siteAccess.findUnique({ where: { id: a.siteId }, select: { name: true } }) : null,
     a.runId ? prisma.fashionRun.findUnique({ where: { id: a.runId }, select: { wpCategoryId: true, wpCategoryName: true } }) : null,
   ]);
   return {
     plan, site: site?.name ?? "сайт не задан (статья без прогона)", status: "draft",
-    category: run?.wpCategoryId ? `${run.wpCategoryName ?? ""} (id ${run.wpCategoryId})` : "не выбрана — WordPress поставит рубрику по умолчанию",
+    category: run?.wpCategoryId ? `${run.wpCategoryName ?? ""} (id ${run.wpCategoryId}, выбрана в прогоне)` : mapped ? `${mapped.name} (id ${mapped.id}, по раскладке рубрик сайта)` : "не задана — WordPress поставит рубрику по умолчанию",
     content: plan.content(),
   };
 }
@@ -170,7 +177,15 @@ export async function publishOne(a0: FashionArticle, signal: AbortSignal, log: (
     return { postId: r.id, url: r.url, status: r.status || "publish", created: false, uploaded: 0, reused: 0 };
   }
 
-  let plan = uploadPlan(a);
+  // Настройки сайта (рубрики, оглавление темы) и внутренние ссылки: ни то ни другое выгрузку не блокирует.
+  const fsite = await ensureSite(a.siteId).catch(() => null);
+  const siteOpts = { themeToc: !!fsite?.themeToc };
+  if (target === "publish" || linksOf(a).length) {
+    // модель может отвечать долго (тариф flex): продлеваем аренду выгрузки
+    await save({ pubLeaseUntil: new Date(Date.now() + 50 * 60_000) });
+    a = (await ensureLinks(a, log).catch((e) => { log(`перелинковка не выполнена: ${e instanceof Error ? e.message : String(e)}`); return { a }; })).a;
+  }
+  let plan = uploadPlan(a, siteOpts);
   if (!a.wpSlug) await save({ wpSlug: plan.slug });
   let targetId = a.wpPostId;
   if (!targetId) {
@@ -183,7 +198,7 @@ export async function publishOne(a0: FashionArticle, signal: AbortSignal, log: (
       const free = pickFreeSlug(plan.slug, look.taken);
       log(`адрес /${plan.slug} занят другой записью #${look.foreign.id} — её не трогаем, берём /${free}`);
       await save({ wpSlug: free });
-      plan = uploadPlan(a);
+      plan = uploadPlan(a, siteOpts);
     }
   }
 
@@ -244,7 +259,8 @@ export async function publishOne(a0: FashionArticle, signal: AbortSignal, log: (
   log(`фото: загружено ${uploaded}, найдено на сайте ${reused}, уже было ${plan.files.length - todo.length}`);
 
   const run = a.runId ? await prisma.fashionRun.findUnique({ where: { id: a.runId }, select: { wpCategoryId: true } }) : null;
-  const categoryId = a.wpCategoryId ?? run?.wpCategoryId ?? null;
+  // Рубрика: выбранная в прогоне руками → по раскладке сайта «тип статьи → рубрика» → нет (WordPress поставит свою по умолчанию).
+  const categoryId = a.wpCategoryId ?? run?.wpCategoryId ?? categoryFor(fsite, a.vertical, a.core)?.id ?? null;
   const body: WpPostInput = {
     title: plan.title,
     content: plan.content((k) => media.photos[String(k)]?.url),
@@ -253,7 +269,9 @@ export async function publishOne(a0: FashionArticle, signal: AbortSignal, log: (
     excerpt: plan.excerpt || undefined,
     ...(categoryId ? { categories: [categoryId] } : {}),
     ...(media.cover ? { featured_media: media.cover.id } : {}),
-    meta: { _yoast_wpseo_focuskw: plan.focus, ...(plan.excerpt ? { _yoast_wpseo_metadesc: plan.excerpt } : {}) },
+    meta: plan.meta,
+    // Дата записи (растянутые даты публикации прогона): только при публикации и только прошедшая — будущая дата увела бы запись в «запланировано».
+    ...(target === "publish" && a.wpDate && a.wpDate.getTime() < Date.now() ? { date_gmt: a.wpDate.toISOString().slice(0, 19) } : {}),
   };
   let created = false;
   let result: WpPostResult | null = null;
@@ -323,4 +341,42 @@ export async function processPublish(a: FashionArticle, signal: AbortSignal, log
     }
   }
   await refreshRun(a.runId).catch(() => undefined);
+  // Очередь выгрузки сайта опустела — второй проход перелинковки: ранние статьи пачки получают ссылки на поздние.
+  if (a.siteId && !signal.aborted) {
+    const left = await prisma.fashionArticle.count({ where: { siteId: a.siteId, pubState: { in: ["queued", "working"] } } });
+    if (left === 0) await relinkSite(a.siteId, signal, log).catch((e) => log(`второй проход перелинковки: ${e instanceof Error ? e.message : String(e)}`));
+  }
+}
+
+/**
+ * Второй проход перелинковки сайта: опубликованным статьям, у которых ссылок меньше нормы (или есть ссылка на снятую статью),
+ * подбираются ссылки, и содержимое записи на сайте обновляется. Запись, которой на сайте больше нет, пропускается.
+ */
+export async function relinkSite(siteId: string, signal: AbortSignal, log: (m: string) => void = () => {}): Promise<{ checked: number; updated: number }> {
+  const rows = await prisma.fashionArticle.findMany({ where: { siteId, status: "done", wpPostId: { not: null }, wpStatus: "publish" }, orderBy: { publishedAt: "asc" } });
+  if (rows.length < 2) return { checked: rows.length, updated: 0 };
+  const creds = await fashionSiteCreds(siteId);
+  const fsite = await prisma.fashionSite.findUnique({ where: { siteId } });
+  const live = new Set(rows.map((r) => r.id));
+  let updated = 0;
+  for (const row of rows) {
+    if (signal.aborted) break;
+    const have = linksOf(row);
+    if (have.length >= LINKS_MIN && have.every((l) => live.has(l.toId))) continue;
+    const r = await ensureLinks(row, log).catch(() => null);
+    if (!r?.changed || !r.a.wpPostId) continue;
+    try {
+      const media = readWpMedia(r.a.wpMedia);
+      const plan = uploadPlan(r.a, { themeToc: !!fsite?.themeToc });
+      // Правки, сделанные в записи руками на сайте, не затираем: обновляем, только если текст записи всё ещё наш (метка статьи на месте).
+      const raw = await fetchPostRaw(creds, r.a.wpPostId, { signal });
+      if (!raw.content.includes(articleMarker(r.a.id))) { log(`запись #${r.a.wpPostId}: метки статьи нет — запись не трогаем`); continue; }
+      await updatePost(creds, r.a.wpPostId, { content: plan.content((k) => media.photos[String(k)]?.url) }, { signal });
+      updated++;
+    } catch (e) {
+      log(`запись #${r.a.wpPostId}: ссылки не записаны — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  if (updated) log(`второй проход перелинковки: обновлено записей ${updated} из ${rows.length}`);
+  return { checked: rows.length, updated };
 }

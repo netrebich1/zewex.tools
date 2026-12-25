@@ -5,6 +5,7 @@
  * `articlePage` — отдельная страница предпросмотра со стилями.
  */
 import type { Art, Ph20, Plan20 } from "./engine/core";
+import { NCFG, countForm } from "./engine/cfg";
 
 /** Названия блоков по нишам: порада, проверка, «чего» в оглавлении, чей прайс в источнике цен. */
 const NI: Record<string, [string, string, string, string]> = {
@@ -12,7 +13,12 @@ const NI: Record<string, [string, string, string, string]> = {
   hairstyles: ["Порада стилістки", "Перевірте перед виходом", "зачісок", "прайс салону"],
   haircuts: ["Порада перукарки", "Перевірте в кріслі", "стрижок", "прайс салону"],
   "hair-color": ["Порада колористки", "Перевірте в салоні", "варіантів", "прайс салону"],
+  outfits: ["Порада стилістки", "Перевірте в примірочній", "образів", "каталог магазину"],
 };
+/** Слово после числа секций в оглавлении: «21 дизайн», «22 дизайни», «25 дизайнів». */
+const tocWord = (niche: string, n: number): string => { const f = NCFG[niche]?.unit_forms; return niche === "haircuts" ? countForm(n, ["стрижка", "стрижки", "стрижок"]) : f ? countForm(n, f) : (NI[niche] ?? NI.nails)[2]; };
+/** Внутренняя ссылка: предложение в конце абзаца секции `i` (с нуля), анкор — фраза внутри предложения. */
+export type InLink = { i: number; before: string; anchor: string; after: string; url: string; toId: string };
 
 const e = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
 const safeUrl = (u: unknown) => (/^https?:\/\//i.test(String(u ?? "")) ? e(u) : "");
@@ -44,7 +50,7 @@ export function articleBody(p: { niche: string; art: Art; photos: Ph20[]; plan: 
   }
   out.push(`<h1>${e(h1)}</h1>`);
   out.push(`<p class="lead">${e(w1.intro)}</p>`);
-  out.push(`<details class="toc"><summary>Зміст: ${secs.length} ${ni[2]}</summary><ol>${secs.map((s, i) => `<li><a href="#s${i + 1}">${e(s.h2)}</a></li>`).join("")}</ol></details>`);
+  out.push(`<details class="toc"><summary>Зміст: ${secs.length} ${tocWord(p.niche, secs.length)}</summary><ol>${secs.map((s, i) => `<li><a href="#s${i + 1}">${e(s.h2)}</a></li>`).join("")}</ol></details>`);
   secs.forEach((s, i) => {
     const photo = ph.get(Number(s.k));
     const cap = e(s.caption).replace(/[. ]+$/, "");
@@ -101,7 +107,7 @@ export function coverKs(art: Art): number[] {
  * (p, h2, figure, img, figcaption, div, ul/ol/li, a, details/summary; style: margin, padding, border, background, color, font-*).
  * Каждый блок — одной строкой, чтобы wpautop не вставлял лишние абзацы. `urlOf` — адрес фото на сайте (после загрузки в медиатеку).
  */
-export function articleWpBody(p: { niche: string; art: Art; photos: Ph20[]; plan: Plan20; urlOf?: (k: number) => string | undefined }): string {
+export function articleWpBody(p: { niche: string; art: Art; photos: Ph20[]; plan: Plan20; urlOf?: (k: number) => string | undefined; themeToc?: boolean; links?: InLink[] }): string {
   const ni = NI[p.niche] ?? NI.nails;
   const ICON: Record<string, [string, string]> = {
     say_to_master: ["Що сказати майстрові", "say"], upkeep: ["Як носитиметься", "up"], expert: ["Порада експерта", "exp"], tip: [ni[0], "tip"],
@@ -121,7 +127,8 @@ export function articleWpBody(p: { niche: string; art: Art; photos: Ph20[]; plan
   const secs = (w1.sections ?? []) as Sec[];
   const out: string[] = [];
   out.push(`<p class="zx-lead" style="font-size:1.1em;line-height:1.6">${e(w1.intro)}</p>`);
-  out.push(`<details class="zx-toc" style="border:1px solid #e7e1d8;border-radius:12px;padding:12px 18px;margin:22px 0"><summary style="font-weight:600;cursor:pointer">Зміст: ${secs.length} ${ni[2]}</summary><ol style="margin:12px 0 4px">${secs.map((s, i) => `<li><a href="#s${i + 1}">${e(s.h2)}</a></li>`).join("")}</ol></details>`);
+  // Тема сайта сама строит оглавление и нумерует заголовки (themeToc): своё оглавление, номера и якоря не ставим — иначе они задвоятся.
+  if (!p.themeToc) out.push(`<details class="zx-toc" style="border:1px solid #e7e1d8;border-radius:12px;padding:12px 18px;margin:22px 0"><summary style="font-weight:600;cursor:pointer">Зміст: ${secs.length} ${tocWord(p.niche, secs.length)}</summary><ol style="margin:12px 0 4px">${secs.map((s, i) => `<li><a href="#s${i + 1}">${e(s.h2)}</a></li>`).join("")}</ol></details>`);
   secs.forEach((s, i) => {
     const photo = ph.get(Number(s.k));
     const cap = e(s.caption).replace(/[. ]+$/, "");
@@ -129,9 +136,10 @@ export function articleWpBody(p: { niche: string; art: Art; photos: Ph20[]; plan
     const link = safeUrl(photo?.creditUrl);
     const src = name ? ` Джерело: ${link ? `<a href="${link}" rel="nofollow noopener" target="_blank">${name}</a>` : name}` : "";
     const url = safeUrl(p.urlOf?.(Number(s.k)) ?? photo?.url);
-    out.push(`<h2 id="s${i + 1}">${i + 1}. ${e(s.h2)}</h2>`);
+    out.push(p.themeToc ? `<h2>${e(s.h2)}</h2>` : `<h2 id="s${i + 1}">${i + 1}. ${e(s.h2)}</h2>`);
     out.push(`<figure class="zx-photo" style="margin:0 0 18px"><img src="${url}" alt="${e(s.alt || s.caption)}" loading="lazy" style="width:100%;height:auto;border-radius:14px" /><figcaption style="margin-top:8px;font-size:14px;color:#6f6a63">${cap}.${src}</figcaption></figure>`);
-    out.push(`<p>${e(s.p)}</p>`);
+    const ln = (p.links ?? []).filter((l) => l.i === i && safeUrl(l.url) && l.anchor).map((l) => ` ${e(l.before)}<a href="${safeUrl(l.url)}">${e(l.anchor)}</a>${e(l.after)}`).join("");
+    out.push(`<p>${e(s.p)}${ln}</p>`);
     if (s.tip) out.push(block("tip", para(s.tip)));
     const x = s.ins;
     if (x) {
@@ -148,7 +156,8 @@ export function articleWpBody(p: { niche: string; art: Art; photos: Ph20[]; plan
     }
   });
   if (w2.tips_p || w2.tips_list?.length) {
-    out.push(`<h2>${e(p.plan.tips_h2 || "Що варто запам’ятати")}</h2>`);
+    // При оглавлении темы итоговый блок — не H2: тема пронумеровала бы его как ещё одну идею.
+    out.push(p.themeToc ? `<h3 class="zx-sum-h">${e(p.plan.tips_h2 || "Що варто запам’ятати")}</h3>` : `<h2>${e(p.plan.tips_h2 || "Що варто запам’ятати")}</h2>`);
     if (w2.tips_p) out.push(`<p>${e(w2.tips_p)}</p>`);
     if (w2.tips_list?.length) out.push(`<ul>${(w2.tips_list as string[]).map((t) => `<li>${e(t)}</li>`).join("")}</ul>`);
   }
