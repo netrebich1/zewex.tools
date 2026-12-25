@@ -34,7 +34,7 @@ export function buildSlug(key: string, tails: string[], year: boolean, taken: Se
   const room = SLUG_MAX - suffix.length;
   const fit = (tail: string) => {
     const baseWords = new Set(base.split("-"));
-    const words = ukSlug(tail).split("-").filter((w) => w && !baseWords.has(w) && !/^\d+$/.test(w));
+    const words = ukSlug(tail).split("-").filter((w) => w && !(w.length > 2 && baseWords.has(w)) && !/^\d+$/.test(w)); // предлоги («з чим носити») не выбрасываем: без них хвост ломается
     while (words.length && STOP.has(words[words.length - 1])) words.pop();
     let w = words.slice(0, 4);
     while (w.length && `${base}-${w.join("-")}`.length > room) { w = w.slice(0, -1); while (w.length && STOP.has(w[w.length - 1])) w.pop(); }
