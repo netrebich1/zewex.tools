@@ -69,7 +69,7 @@ export default async function FashionHome({ searchParams }: { searchParams: Prom
           </div>
 
           <div className="mt-4">
-            <Card title={`Сайты команды${find ? ` — поиск «${find}»` : ""}`} description="Откройте сайт, чтобы увидеть его прогоны и запустить новый. Сайты берутся из раздела «Сайты» портала." actions={
+            <Card title={`Сайты команды${find ? ` — поиск «${find}»` : ""}`} description="Откройте сайт, чтобы увидеть его прогоны и запустить новый. Здесь только сайты, которым в разделе «Сайты» отмечен инструмент «Fashion генератор»." actions={
               <form method="get" className="flex items-center gap-2">
                 <input type="hidden" name="team" value={teamId} />
                 <input name="q" defaultValue={find} placeholder="поиск сайта" className="input sm:!w-[200px]" />

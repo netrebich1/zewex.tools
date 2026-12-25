@@ -47,22 +47,25 @@ export const canTeam = (me: CurrentUser, teamId: string) => me.role === "ADMIN" 
 
 /* ---------- Сайты ---------- */
 
+/** Слово владельца 25.12.2026: в Fashion генераторе только сайты, которым в карточке сайта явно отмечен этот инструмент. */
+const inFashion = (projects: unknown) => Array.isArray(projects) && projects.includes("fashion");
+
 export type TeamSite = { id: string; name: string; baseUrl: string; ready: boolean; blocked: boolean };
 
 /** Сайты команды, которые видит пользователь (свои и открытые команде). */
 export async function teamSites(me: CurrentUser, teamId: string): Promise<TeamSite[]> {
   const rows = await prisma.siteAccess.findMany({
     where: { AND: [await siteAccessWhere(me), { OR: [{ teamId }, { teams: { some: { teamId } } }] }] },
-    select: { id: true, name: true, baseUrl: true, username: true, appPasswordEnc: true },
+    select: { id: true, name: true, baseUrl: true, username: true, appPasswordEnc: true, projects: true },
     orderBy: { name: "asc" },
   });
-  return rows.map((r) => ({ id: r.id, name: siteDomain(r.name) || r.name, baseUrl: r.baseUrl, ready: !!r.username && !!r.appPasswordEnc, blocked: isBlockedSite(r.name, r.baseUrl) }));
+  return rows.filter((r) => inFashion(r.projects)).map((r) => ({ id: r.id, name: siteDomain(r.name) || r.name, baseUrl: r.baseUrl, ready: !!r.username && !!r.appPasswordEnc, blocked: isBlockedSite(r.name, r.baseUrl) }));
 }
 
 export async function teamSite(me: CurrentUser, teamId: string, siteId: string): Promise<TeamSite | null> {
   if (!siteId || !(await canAccessSiteAccess(me, siteId))) return null;
-  const r = await prisma.siteAccess.findFirst({ where: { id: siteId, OR: [{ teamId }, { teams: { some: { teamId } } }] }, select: { id: true, name: true, baseUrl: true, username: true, appPasswordEnc: true } });
-  return r ? { id: r.id, name: siteDomain(r.name) || r.name, baseUrl: r.baseUrl, ready: !!r.username && !!r.appPasswordEnc, blocked: isBlockedSite(r.name, r.baseUrl) } : null;
+  const r = await prisma.siteAccess.findFirst({ where: { id: siteId, OR: [{ teamId }, { teams: { some: { teamId } } }] }, select: { id: true, name: true, baseUrl: true, username: true, appPasswordEnc: true, projects: true } });
+  return r && inFashion(r.projects) ? { id: r.id, name: siteDomain(r.name) || r.name, baseUrl: r.baseUrl, ready: !!r.username && !!r.appPasswordEnc, blocked: isBlockedSite(r.name, r.baseUrl) } : null;
 }
 
 export type SiteStat = { runs: number; active: number; articles: number; done: number; uploaded: number; published: number; costUsd: number };
