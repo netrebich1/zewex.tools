@@ -101,15 +101,17 @@ export async function recheckCopyArticle(articleId: string, opts: { dry?: boolea
  */
 export async function refillCopyArticle(articleId: string, photos = 25): Promise<{ articleId: string; ok: boolean; photos: number; note: string }> {
   const [a, ca, st] = await Promise.all([
-    prisma.article.findUnique({ where: { id: articleId }, select: { id: true, status: true, cursor: true, wpPostId: true, site: { select: { id: true, teamId: true, name: true, nicheCode: true } } } }),
+    prisma.article.findUnique({ where: { id: articleId }, select: { id: true, status: true, cursor: true, wpPostId: true, focusKeyword: true, site: { select: { id: true, teamId: true, name: true, nicheCode: true } } } }),
     prisma.copyArticle.findUnique({ where: { articleId }, select: { core: true, niche: true } }),
     copySettings(),
   ]);
   if (!a || !ca) return { articleId, ok: false, photos: 0, note: "не мешап-статья" };
   if (a.status !== "COMPLETED" || !a.wpPostId) return { articleId, ok: false, photos: 0, note: `статус ${a.status}` };
-  const row = await prisma.copyCore.findFirst({ where: { teamId: st.sharedBank ? SHARED_TEAM : a.site.teamId, niche: ca.niche, core: ca.core }, select: { niche: true, core: true, formulations: true } });
+  // Статья из банка тем (Spring 2027): доноры по focusKeyword, а не по ядру из карты.
+  const topic = a.focusKeyword.trim().toLowerCase() === ca.core ? await prisma.copyTopic.findFirst({ where: { focus: ca.core, niche: ca.niche }, select: { focus: true, titles: true } }) : null;
+  const row = topic ? { niche: ca.niche, core: ca.core, formulations: [] } : await prisma.copyCore.findFirst({ where: { teamId: st.sharedBank ? SHARED_TEAM : a.site.teamId, niche: ca.niche, core: ca.core }, select: { niche: true, core: true, formulations: true } });
   const r = row
-    ? await buildCopyArticle(a.site, st, row, { replaceArticleId: articleId, pubOnly: true, photos }).catch((e) => ({ ok: false as const, core: ca.core, reason: e instanceof Error ? e.message : String(e) }))
+    ? await buildCopyArticle(a.site, st, row, { ...(topic ? { topic: { focus: topic.focus, titles: (topic.titles as string[] | null) ?? [] } } : {}), replaceArticleId: articleId, pubOnly: true, photos }).catch((e) => ({ ok: false as const, core: ca.core, reason: e instanceof Error ? e.message : String(e) }))
     : { ok: false as const, core: ca.core, reason: "ядра нет в карте" };
   if (r.ok) return { articleId, ok: true, photos: r.photos, note: `из похожих тем ${r.related}` };
   const cur = (a.cursor ?? {}) as Record<string, unknown> & { copy?: Record<string, unknown> };

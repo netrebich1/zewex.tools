@@ -32,6 +32,9 @@ import { absPath } from "@/lib/articles/storage";
 import { aiChat, imagePart } from "@/lib/articles/ai";
 import { SLOTS } from "@/lib/articles/types";
 
+import { phashDistance } from "@/lib/articles/photo/vision";
+/** Порог «тот же снимок» по отпечатку (64 бита): у дублей в пробе 2–3 бита, у разных кадров — десятки. */
+const COPY_NEAR_DUP = 5;
 const SKIP_MS = 6 * 60 * 60_000;
 const MAX_PER_TICK = 2;
 const CORES_PER_SITE_TRY = 4;
@@ -72,7 +75,7 @@ export async function siteNiches(siteId: string): Promise<Map<string, number>> {
 }
 
 /** Собрать одну статью по ядру для сайта. dry — без скачивания и записи (проверка подбора). */
-export type BuildOpts = { /** Пересобрать кадры СУЩЕСТВУЮЩЕЙ мешап-статьи (добор после повторной проверки): тот же id, ключ, адрес и запись WP; старые кадры и секции заменяются, текст пишется заново с этапа «План по фото». */ replaceArticleId?: string; /** Только опубликованные кадры обычных статей (одобрены ИИ в генераторе): без резерва и без счётчиков повторов кадра — владелец 16.12.2026. Совпадение с одной статьёй (maxOverlapPct) и проверка зрением остаются. */ pubOnly?: boolean; dry?: boolean; review?: boolean; /** Фото в статье вместо правила по умолчанию. */ photos?: number; /** Партия, в которой собирается статья, и имя её запуска в «Статьях». */ batchId?: string; runName?: string; /** Год в ключе вместо года статьи-донора. */ year?: number; /** Модель писателя (секции, вступление/заключение) вместо модели сценария — A/B тесты. */ writerModel?: string; /** Модель плана по фото и плана секций вместо модели сценария. */ planModel?: string; /** Приоритет статьи в очереди «Статей» (партия с приоритетом). */ priority?: number };
+export type BuildOpts = { /** Тема из банка тем (CopyTopic): доноры — статьи с этим focusKeyword (а не по разбору ключа), ключ статьи — один из готовых заголовков темы, кадры похожих тем не берутся. */ topic?: { focus: string; titles: string[] }; /** Не добирать кадры из похожих тем. */ noRelated?: boolean; /** Пересобрать кадры СУЩЕСТВУЮЩЕЙ мешап-статьи (добор после повторной проверки): тот же id, ключ, адрес и запись WP; старые кадры и секции заменяются, текст пишется заново с этапа «План по фото». */ replaceArticleId?: string; /** Только опубликованные кадры обычных статей (одобрены ИИ в генераторе): без резерва и без счётчиков повторов кадра — владелец 16.12.2026. Совпадение с одной статьёй (maxOverlapPct) и проверка зрением остаются. */ pubOnly?: boolean; dry?: boolean; review?: boolean; /** Фото в статье вместо правила по умолчанию. */ photos?: number; /** Партия, в которой собирается статья, и имя её запуска в «Статьях». */ batchId?: string; runName?: string; /** Год в ключе вместо года статьи-донора. */ year?: number; /** Модель писателя (секции, вступление/заключение) вместо модели сценария — A/B тесты. */ writerModel?: string; /** Модель плана по фото и плана секций вместо модели сценария. */ planModel?: string; /** Приоритет статьи в очереди «Статей» (партия с приоритетом). */ priority?: number };
 /** Этапы, которые пишет «писатель»: их модель подменяет BuildOpts.writerModel. */
 const WRITER_STAGES = ["stage_7_writer_system", "stage_7_writer_user", "stage_7_intro_outro"];
 /** Этапы плана: их модель подменяет BuildOpts.planModel. */
@@ -194,6 +197,7 @@ export async function copyVisionVerdict(ctx: { userId: string; teamId: string; s
         "- nails: shape, color and design must match;",
         "- outfits: the named garment/shoe must be clearly visible and central, color must match if named;",
         "- interiors and outdoor spaces: the room or outdoor space type must match (a facade, garden, patio or yard is fine for an outdoor topic), style/color must match if named; a photo where a person is the main subject is not an interior photo.",
+        "A season word in the topic (spring, summer, fall, winter) describes palette and mood: accept a photo that suits that season and do not demand visible proof of the season; fit=no for clearly opposite-season imagery (for a spring or summer topic: snow, Christmas or Halloween decor, heavy winter coats, fur, thick scarves; for a fall or winter topic: swimwear, beach looks).",
         "who = the main subject of the photo: woman (adult woman), senior (clearly 60+), man (adult man), child (under about 12), teen, couple (a man and a woman together), group (several people of mixed gender or age), none (no person in focus: only hands, nails, a garment, an object, a room).",
         "wedding=true when the photo shows a bride, a wedding dress or a wedding ceremony.",
         "quality=bad when the photo is blurry, very dark, tiny or heavily pixelated, a screenshot, or a careless amateur snapshot that would look poor in a magazine-style article; otherwise ok.",
@@ -225,10 +229,11 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
 
   // ── Свежий срез ядра: карта CopyCore может отставать на часы ──
   const formIds = ((coreRow.formulations as CoreForm[] | null) ?? []).map((f) => f.a);
+  const topic = opts.topic;
   const all = (await prisma.article.findMany({
-    where: { OR: [{ id: { in: formIds } }, { keyword: { contains: core } }] },
-    select: { id: true, teamId: true, siteId: true, keyword: true, wpUrl: true, publishedAt: true, recipeId: true, createdById: true, recipeRef: { select: { nicheCode: true } }, site: { select: { nicheCode: true } } },
-  })).filter((a) => splitKeyword(a.keyword).core === core && (a.recipeRef?.nicheCode || a.site.nicheCode || "other") === niche);
+    where: topic ? { focusKeyword: topic.focus } : { OR: [{ id: { in: formIds } }, { keyword: { contains: core } }] },
+    select: { id: true, teamId: true, siteId: true, keyword: true, focusKeyword: true, wpUrl: true, publishedAt: true, recipeId: true, createdById: true, recipeRef: { select: { nicheCode: true } }, site: { select: { nicheCode: true } } },
+  })).filter((a) => (topic ? a.focusKeyword.trim().toLowerCase() === core : splitKeyword(a.keyword).core === core) && (a.recipeRef?.nicheCode || a.site.nicheCode || "other") === niche);
   if (all.some((a) => a.siteId === site.id && a.id !== opts.replaceArticleId)) return fail("тема уже есть на сайте");
   const oldKeyword = opts.replaceArticleId ? all.find((a) => a.id === opts.replaceArticleId)?.keyword : undefined;
   if (opts.replaceArticleId && !oldKeyword) return fail("заменяемая статья не найдена среди статей темы");
@@ -247,7 +252,16 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
   let modifier: string | null = null;
   let keyword = "";
   const withYear = (k: string) => (opts.year ? `${k.replace(/\s*20\d\d(-20\d\d)?\s*/g, " ").replace(/\s+/g, " ").trim()} ${opts.year}` : k);
-  if (oldKeyword) { keyword = oldKeyword; modifier = splitKeyword(oldKeyword).modifier; } else for (;;) {
+  if (oldKeyword) { keyword = oldKeyword; modifier = topic ? "" : splitKeyword(oldKeyword).modifier; } else if (topic) {
+    // Тема из банка: заголовок, который реже всего встречается у статей этой темы (на разных сайтах — разные формулировки).
+    const cnt = new Map<string, number>();
+    for (const a of all) { const k = a.keyword.trim().toLowerCase(); cnt.set(k, (cnt.get(k) ?? 0) + 1); }
+    const ranked = shuffle(topic.titles.map((t) => String(t ?? "").trim()).filter(Boolean).map((t) => ({ t, n: cnt.get(t.toLowerCase()) ?? 0 }))).sort((a, b) => a.n - b.n);
+    if (!ranked.length) return fail("у темы нет заголовков");
+    keyword = ranked[0].t;
+    if (opts.year && !/20\d\d/.test(keyword)) keyword = `${keyword} ${opts.year}`;
+    modifier = "";
+  } else for (;;) {
     modifier = pickModifier(used);
     if (modifier === null) {
       // 30.11: у частотных ядер все 16 формулировок заняты на других сайтах (темы между сайтами владелец разрешил
@@ -338,7 +352,9 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
   const usedInCore = (c: Cand) => { let n = 0; for (const a of articlesOf.get(c.sha) ?? []) if (coreIds.has(a)) n++; return n; };
   // pubOnly: счётчики повторов кадра (на сайте, всего, в теме) не действуют — кадр ограничен только совпадением со статьёй.
   const free = !!opts.pubOnly;
-  const canTake = (c: Cand) => !taken.has(c.sha) && !(c.phash && phashes.has(c.phash)) && (free || ((onSite.get(c.sha) ?? 0) < st.maxPerSite && c.used < st.maxUsesTotal && usedInCore(c) < st.maxUsesPerCore)) && [...(articlesOf.get(c.sha) ?? [])].every((a) => (perArticle.get(a) ?? 0) < cap);
+  // Почти одинаковые кадры (тот же снимок другого размера или обрезки): отпечатки отличаются на 1–3 бита из 64 (проба Spring 25.12).
+  const nearTaken = (h: string) => { for (const x of phashes) if (phashDistance(x, h) <= COPY_NEAR_DUP) return true; return false; };
+  const canTake = (c: Cand) => !taken.has(c.sha) && !(c.phash && nearTaken(c.phash)) && (free || ((onSite.get(c.sha) ?? 0) < st.maxPerSite && c.used < st.maxUsesTotal && usedInCore(c) < st.maxUsesPerCore)) && [...(articlesOf.get(c.sha) ?? [])].every((a) => (perArticle.get(a) ?? 0) < cap);
   const mark = (c: Cand, d: 1 | -1) => {
     if (d > 0) { taken.add(c.sha); if (c.phash) phashes.add(c.phash); } else { if (c.phash) phashes.delete(c.phash); }
     for (const a of articlesOf.get(c.sha) ?? []) perArticle.set(a, (perArticle.get(a) ?? 0) + d);
@@ -408,7 +424,7 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
   // ── Своих кадров темы не хватило: кадры похожих тем, каждый проверяется по описанию и зрением ──
   let related = 0, relRejected = 0;
   const words = relWords(core);
-  if (picked.length < n && words.length) {
+  if (picked.length < n && words.length && !topic && !opts.noRelated) {
     const relArts = (await prisma.article.findMany({
       where: { status: "COMPLETED", publishedAt: { not: null }, wpUrl: { not: null }, id: { notIn: [...coreIds] }, OR: words.map((w) => ({ keyword: { contains: w } })) },
       select: { id: true, teamId: true, siteId: true, keyword: true, recipeRef: { select: { nicheCode: true } }, site: { select: { nicheCode: true } } },
@@ -537,7 +553,7 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
     await prisma.$transaction([
       prisma.article.create({
         data: {
-          id: articleId, teamId: site.teamId, siteId: site.id, runId: run.id, recipeId: shape.id, createdById, keyword, format: "REAL_PHOTO", photoCount: picked.length,
+          id: articleId, teamId: site.teamId, siteId: site.id, runId: run.id, recipeId: shape.id, createdById, keyword, ...(topic ? { focusKeyword: donors[0].focusKeyword.trim() } : {}), format: "REAL_PHOTO", photoCount: picked.length,
           photoReview: false, publishMode: "auto", recipe: snapshot as unknown as Prisma.InputJsonValue, status: "PENDING", stage: "plan", priority: opts.priority ?? 0,
           cursor: { ...(review ? {} : { reviewApproved: true }), copy: { core, modifier, donors: [...new Set(picked.map((p) => p.c.donorId))], related, relRejected, ownChecks, ownRejected, why, relatedShas: picked.filter((p) => p.c.kind === "rel").map((p) => p.c.sha) } } as Prisma.InputJsonValue,
           facts: facts as unknown as Prisma.InputJsonValue, note: "Article Copy: собрана из готовых фото",

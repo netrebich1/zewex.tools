@@ -4527,10 +4527,34 @@ model CopyBatchItem {
   keyword   String?
   reason    String?   @db.Text
   doneAt    DateTime?
+  /// Пункт из банка тем (CopyTopic): доноры по focusKeyword, заголовок из готовых формулировок; core = focus темы
+  topicId   String?   @db.Char(36)
   batch     CopyBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
 
   @@index([batchId, status, position])
   @@index([siteId])
+}
+
+/// Банк готовых тем для мешапа (владелец 25.12.2026, Spring 2027): тема = Article.focusKeyword прямого запуска,
+/// у темы 6 заголовков-формулировок от ИИ (ключ статьи, с годом). Обычный разбор ключа (splitKeyword) дробил такую тему
+/// на несколько ядер («spring green nails», «spring green nails to wear»…), а сезонный фильтр её не пропускал.
+model CopyTopic {
+  id        String   @id @default(uuid()) @db.Char(36)
+  /// Набор: spring27 …
+  setKey    String   @db.VarChar(32)
+  niche     String   @db.VarChar(32)
+  /// Тема в нижнем регистре, как focusKeyword статей-доноров: «spring green nails»
+  focus     String   @db.VarChar(191)
+  /// Заголовки-ключи статьи с годом: ["Spring Green Nails 2027", "Fresh Spring Green Nails 2027", …]
+  titles    Json
+  /// s — со словом сезона в теме, p — без слова (сезонный пик)
+  grp       String   @default("s") @db.VarChar(8)
+  volClass  String?  @db.VarChar(8)
+  volume    Int?
+  createdAt DateTime @default(now())
+
+  @@unique([setKey, focus])
+  @@index([setKey, niche])
 }
 
 // ───────────────────────────── Соцсети (раздел Discovery, проект `social`) ─────────────────────────────

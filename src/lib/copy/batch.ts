@@ -5,7 +5,7 @@
  */
 import { prisma } from "@/lib/db";
 import { copySettings } from "./build";
-import { AI_DOWN, buildCopyArticle, copySitesToday, siteNiches } from "./auto";
+import { AI_DOWN, audienceOf, buildCopyArticle, copySitesToday, siteNiches } from "./auto";
 import { SHARED_TEAM, VOL_CLASSES, VOL_LABEL, clusterWords, groupOf, isSeasonal, isSkipped, nicheLabel, topicSig } from "./keys";
 
 const ITEMS_PER_TICK = 30;
@@ -15,10 +15,31 @@ let running = false;
 
 export type QuotaClass = (typeof VOL_CLASSES)[number] | "any";
 export type Quotas = Record<string, Partial<Record<QuotaClass, number>>>;
-export type BatchInput = { /** Только опубликованные кадры обычных статей, без резерва и счётчиков повторов (CopyBatch.pubOnly). */ pubOnly?: boolean; name: string; siteIds: string[]; quotas: Quotas; word: string; /** Только эти ядра (точное совпадение), в этом порядке — для ручных и тестовых партий. */ cores?: string[]; /** volume — сначала самые частотные темы (дописывание на растущий сайт); по умолчанию — с самым большим резервом. */ order?: "reserve" | "volume"; photos: number; photosMax?: number | null; maxPerWord?: number; review: boolean; noSeason: boolean; year: number | null; /** Модель писателя вместо модели сценария (A/B тесты). */ writerModel?: string | null; /** Модель плана по фото и плана секций вместо модели сценария. */ planModel?: string | null; createdById: string };
+export type BatchInput = { /** Темы из банка тем (CopyTopic.setKey, например spring27): доноры по focusKeyword, заголовки готовые, сезонный фильтр не действует. */ topicSet?: string; /** Только темы этой группы банка: s — со словом сезона, p — без. */ topicGrp?: string; /** Только опубликованные кадры обычных статей, без резерва и счётчиков повторов (CopyBatch.pubOnly). */ pubOnly?: boolean; name: string; siteIds: string[]; quotas: Quotas; word: string; /** Только эти ядра (точное совпадение), в этом порядке — для ручных и тестовых партий. */ cores?: string[]; /** volume — сначала самые частотные темы (дописывание на растущий сайт); по умолчанию — с самым большим резервом. */ order?: "reserve" | "volume"; photos: number; photosMax?: number | null; maxPerWord?: number; review: boolean; noSeason: boolean; year: number | null; /** Модель писателя вместо модели сценария (A/B тесты). */ writerModel?: string | null; /** Модель плана по фото и плана секций вместо модели сценария. */ planModel?: string | null; createdById: string };
 export const QUOTA_CLASSES: QuotaClass[] = [...VOL_CLASSES, "any"];
 
-type CoreRow = { id: string; niche: string; core: string; volClass: string | null; volume: number | null; byPhotos: number; siteIds: unknown };
+type CoreRow = { id: string; niche: string; core: string; volClass: string | null; volume: number | null; byPhotos: number; siteIds: unknown; topicId?: string };
+/** Слова сезона и года стоят в каждой теме сезонного набора — в «разнообразии слов» партии их не считаем. */
+const SEASON_WORDS = new Set(["spring", "summer", "fall", "autumn", "winter", "early", "late"]);
+
+/** Темы банка как строки для раскладки: только с опубликованными статьями-донорами; сайты, где тема уже стоит. */
+async function topicRows(setKey: string, grp: string | undefined, only: string[] | undefined): Promise<CoreRow[]> {
+  const topics = await prisma.copyTopic.findMany({ where: { setKey, ...(grp ? { grp } : {}), ...(only?.length ? { focus: { in: only } } : {}) }, orderBy: [{ volume: "desc" }, { focus: "asc" }] });
+  if (!topics.length) return [];
+  const arts = await prisma.$queryRaw<Array<{ f: string; siteId: string; pub: number; mash: number }>>`
+    SELECT LOWER(TRIM(a.focusKeyword)) f, a.siteId, (a.publishedAt IS NOT NULL AND a.wpUrl IS NOT NULL) pub, (c.articleId IS NOT NULL) mash
+    FROM Article a LEFT JOIN CopyArticle c ON c.articleId = a.id
+    WHERE a.focusKeyword <> '' AND a.status <> 'FAILED' AND LOWER(TRIM(a.focusKeyword)) IN (SELECT focus FROM CopyTopic WHERE setKey = ${setKey})`;
+  const by = new Map<string, { sites: Set<string>; donors: number }>();
+  for (const a of arts) {
+    let r = by.get(a.f);
+    if (!r) by.set(a.f, (r = { sites: new Set(), donors: 0 }));
+    r.sites.add(a.siteId);
+    if (Number(a.pub) && !Number(a.mash)) r.donors++;
+  }
+  const rows = topics.filter((t) => (by.get(t.focus)?.donors ?? 0) > 0).map((t) => ({ id: t.id, topicId: t.id, niche: t.niche, core: t.focus, volClass: t.volClass, volume: t.volume, byPhotos: by.get(t.focus)!.donors, siteIds: [...by.get(t.focus)!.sites] }));
+  return only?.length ? only.map((c) => rows.find((r) => r.core === c)).filter((r): r is NonNullable<typeof r> => !!r) : rows;
+}
 
 /** Сколько ядер есть в каждой клетке «ниша × класс» (без учёта сайтов) — для формы новой партии. */
 export async function availability(word = "", noSeason = true): Promise<Record<string, Record<string, number>>> {
@@ -55,12 +76,12 @@ export async function planBatch(input: BatchInput): Promise<{ id: string; planne
   const teamIds = [...new Set(usable.map((s) => s.teamId))];
   const word = input.word.trim().toLowerCase();
   const only = input.cores?.map((c) => c.trim().toLowerCase()).filter(Boolean);
-  let cores: CoreRow[] = await prisma.copyCore.findMany({
+  let cores: CoreRow[] = input.topicSet ? await topicRows(input.topicSet, input.topicGrp, only) : await prisma.copyCore.findMany({
     where: { teamId: st.sharedBank ? SHARED_TEAM : { in: teamIds }, ...(input.pubOnly ? { photosPublished: { gt: 0 } } : { byPhotos: { gt: 0 } }), ...(only?.length ? { core: { in: only } } : { core: { contains: word || " " } }) },
     orderBy: input.order === "volume" ? [{ volume: "desc" }, { photosReserve: "desc" }] : [{ photosReserve: "desc" }, { photosPublished: "desc" }],
     select: { id: true, niche: true, core: true, volClass: true, volume: true, byPhotos: true, siteIds: true },
   });
-  if (only?.length) cores = only.map((c) => cores.find((r) => r.core === c)).filter((r): r is CoreRow => !!r);
+  if (only?.length && !input.topicSet) cores = only.map((c) => cores.find((r) => r.core === c)).filter((r): r is CoreRow => !!r);
   // Темы, уже собранные мешапом (карта может отставать на часы): ядро на сайте — больше не ставим.
   const done = new Set((await prisma.copyArticle.findMany({ select: { siteId: true, niche: true, core: true } })).map((a) => `${a.siteId}|${a.niche}|${a.core}`));
   // Темы сайта по смыслу (topicSig): все его статьи, кроме сбойных, и пункты идущих партий — «Cute Cute Almond Nails»
@@ -70,16 +91,19 @@ export async function planBatch(input: BatchInput): Promise<{ id: string; planne
   for (const a of await prisma.article.findMany({ where: { siteId: { in: usableIds }, status: { not: "FAILED" } }, select: { siteId: true, keyword: true } })) siteSigs.get(a.siteId)?.add(topicSig(a.keyword));
   for (const i of await prisma.copyBatchItem.findMany({ where: { siteId: { in: usableIds }, status: "pending", batch: { status: { in: ["running", "paused"] } } }, select: { siteId: true, core: true } })) siteSigs.get(i.siteId)?.add(topicSig(i.core));
 
-  const items: Array<{ niche: string; core: string; volClass: string | null; volume: number | null; siteId: string }> = [];
+  const items: Array<{ niche: string; core: string; volClass: string | null; volume: number | null; siteId: string; topicId?: string }> = [];
   const usedCores = new Set<string>();
   // Разнообразие семантики: слово ядра («almond», «bob», «linen») — не чаще maxPerWord раз на партию.
   const maxPerWord = Math.max(1, input.maxPerWord ?? 3);
   const wordCount = new Map<string, number>();
-  const diverse = (core: string) => clusterWords(core).every((w) => (wordCount.get(w) ?? 0) < maxPerWord);
-  const takeWords = (core: string) => { for (const w of clusterWords(core)) wordCount.set(w, (wordCount.get(w) ?? 0) + 1); };
+  const divWords = (core: string) => clusterWords(core).filter((w) => !input.topicSet || !SEASON_WORDS.has(w));
+  const diverse = (core: string) => divWords(core).every((w) => (wordCount.get(w) ?? 0) < maxPerWord);
+  const takeWords = (core: string) => { for (const w of divWords(core)) wordCount.set(w, (wordCount.get(w) ?? 0) + 1); };
   const shortfalls: string[] = [];
+  // Женская партия — только женские темы (16.12: в женские мешапы попадали мужские, детские и свадебные темы).
+  const womenOnly = !!input.topicSet;
   const fits = (s: (typeof usable)[number], c: CoreRow) =>
-    s.grp === groupOf(c.niche) && (!s.niches.size || s.niches.has(c.niche)) && !((c.siteIds as string[] | null) ?? []).includes(s.id) && !done.has(`${s.id}|${c.niche}|${c.core}`) && !siteSigs.get(s.id)?.has(topicSig(c.core));
+    !(womenOnly && groupOf(c.niche) === "women" && audienceOf(c.core) !== "women") && s.grp === groupOf(c.niche) && (!s.niches.size || s.niches.has(c.niche)) && !((c.siteIds as string[] | null) ?? []).includes(s.id) && !done.has(`${s.id}|${c.niche}|${c.core}`) && !siteSigs.get(s.id)?.has(topicSig(c.core));
 
   for (const [niche, q] of Object.entries(input.quotas)) {
     for (const cls of QUOTA_CLASSES) {
@@ -89,7 +113,7 @@ export async function planBatch(input: BatchInput): Promise<{ id: string; planne
       for (const c of cores) {
         if (got >= want) break;
         // Тема в партии один раз — по смыслу и во всех нишах (bantu knots бывает и в «Волосах», и в «Образах»).
-        if (c.niche !== niche || !c.core.includes(" ") || isSkipped(c.core) || (input.noSeason && isSeasonal(c.core)) || usedCores.has(topicSig(c.core))) continue;
+        if (c.niche !== niche || !c.core.includes(" ") || isSkipped(c.core) || (input.noSeason && !input.topicSet && isSeasonal(c.core)) || usedCores.has(topicSig(c.core))) continue;
         if (cls !== "any" && c.volClass !== cls) continue;
         if (!diverse(c.core)) continue;
         // Сайт с наименьшим числом статей в партии, которому тема подходит, — раскладка получается ровной.
@@ -99,7 +123,7 @@ export async function planBatch(input: BatchInput): Promise<{ id: string; planne
         usedCores.add(topicSig(c.core));
         siteSigs.get(site.id)?.add(topicSig(c.core));
         takeWords(c.core);
-        items.push({ niche: c.niche, core: c.core, volClass: c.volClass, volume: c.volume, siteId: site.id });
+        items.push({ niche: c.niche, core: c.core, volClass: c.volClass, volume: c.volume, siteId: site.id, ...(c.topicId ? { topicId: c.topicId } : {}) });
         got++;
       }
       if (got < want) shortfalls.push(`${nicheLabel(niche)} · ${VOL_LABEL[cls]}: нашлось ${got} из ${want}`);
@@ -133,10 +157,20 @@ const REPLACEABLE = /^(набралось|свободных формулиро�
  * сначала того же класса частотности и с большим резервом кадров; по смыслу (topicSig) его нет ни на сайте,
  * ни в идущих партиях, ни в этой партии (включая уже снятые и несобравшиеся темы).
  */
-async function pickReplacement(b: { id: string; noSeason: boolean }, it: { siteId: string; niche: string; volClass: string | null }, teamId: string) {
+async function pickReplacement(b: { id: string; noSeason: boolean }, it: { siteId: string; niche: string; volClass: string | null; topicId?: string | null }, teamId: string): Promise<{ niche: string; core: string; volClass: string | null; volume: number | null; topicId?: string } | null> {
   const taken = new Set<string>();
   for (const a of await prisma.article.findMany({ where: { siteId: it.siteId, status: { not: "FAILED" } }, select: { keyword: true } })) taken.add(topicSig(a.keyword));
   for (const i of await prisma.copyBatchItem.findMany({ where: { OR: [{ batchId: b.id }, { siteId: it.siteId, status: "pending", batch: { status: { in: ["running", "paused"] } } }] }, select: { core: true } })) taken.add(topicSig(i.core));
+  if (it.topicId) {
+    // Тема банка заменяется темой того же набора и той же ниши: сначала той же группы и класса частотности.
+    const cur = await prisma.copyTopic.findUnique({ where: { id: it.topicId }, select: { setKey: true, grp: true } });
+    if (!cur) return null;
+    const rows = (await topicRows(cur.setKey, undefined, undefined)).filter((c) => c.niche === it.niche && audienceOf(c.core) === "women" && !((c.siteIds as string[]) ?? []).includes(it.siteId) && !taken.has(topicSig(c.core)));
+    const grpOf = new Map((await prisma.copyTopic.findMany({ where: { setKey: cur.setKey }, select: { id: true, grp: true } })).map((t) => [t.id, t.grp]));
+    const rank = (c: CoreRow) => (grpOf.get(c.id) === cur.grp ? 0 : 2) + (c.volClass === it.volClass ? 0 : 1);
+    const c = [...rows].sort((a, b) => rank(a) - rank(b) || b.byPhotos - a.byPhotos)[0];
+    return c ? { niche: c.niche, core: c.core, volClass: c.volClass, volume: c.volume, topicId: c.id } : null;
+  }
   const cores = await prisma.copyCore.findMany({
     where: { teamId, niche: it.niche, byPhotos: { gt: 0 }, core: { contains: " " } },
     orderBy: [{ photosReserve: "desc" }, { photosPublished: "desc" }],
@@ -177,11 +211,13 @@ export async function copyBatchTick(): Promise<{ built: number; failed: number }
       if (aiDown || stopped.has(b.id)) return;
       {
         const site = await prisma.artSite.findUnique({ where: { id: it.siteId }, select: { id: true, teamId: true, name: true, nicheCode: true } });
-        const row = site && (await prisma.copyCore.findFirst({ where: { teamId: st.sharedBank ? SHARED_TEAM : site.teamId, niche: it.niche, core: it.core }, select: { niche: true, core: true, formulations: true } }));
+        const topic = it.topicId ? await prisma.copyTopic.findUnique({ where: { id: it.topicId }, select: { focus: true, titles: true } }) : null;
+        const row = !site ? null : it.topicId ? (topic ? { niche: it.niche, core: topic.focus, formulations: [] } : null)
+          : await prisma.copyCore.findFirst({ where: { teamId: st.sharedBank ? SHARED_TEAM : site.teamId, niche: it.niche, core: it.core }, select: { niche: true, core: true, formulations: true } });
         let result: Awaited<ReturnType<typeof buildCopyArticle>>;
         if (!site) result = { ok: false, core: it.core, reason: "сайт удалён или выключен" };
-        else if (!row) result = { ok: false, core: it.core, reason: "ядра больше нет в карте" };
-        else result = await buildCopyArticle(site, st, row, { review: b.review, pubOnly: b.pubOnly, photos: b.photosMax ? b.photos + Math.floor(Math.random() * (b.photosMax - b.photos + 1)) : b.photos, batchId: b.id, runName: `Article Copy · ${b.name}`, year: b.year ?? undefined, writerModel: b.writerModel ?? undefined, planModel: b.planModel ?? undefined, priority: b.priority || undefined }).catch((e) => ({ ok: false as const, core: it.core, reason: e instanceof Error ? e.message : String(e) }));
+        else if (!row) result = { ok: false, core: it.core, reason: it.topicId ? "темы больше нет в банке тем" : "ядра больше нет в карте" };
+        else result = await buildCopyArticle(site, st, row, { ...(topic ? { topic: { focus: topic.focus, titles: (topic.titles as string[] | null) ?? [] } } : {}), review: b.review, pubOnly: b.pubOnly, photos: b.photosMax ? b.photos + Math.floor(Math.random() * (b.photosMax - b.photos + 1)) : b.photos, batchId: b.id, runName: `Article Copy · ${b.name}`, year: b.year ?? undefined, writerModel: b.writerModel ?? undefined, planModel: b.planModel ?? undefined, priority: b.priority || undefined }).catch((e) => ({ ok: false as const, core: it.core, reason: e instanceof Error ? e.message : String(e) }));
         if (!result.ok && result.reason.startsWith(AI_DOWN)) { aiDown = true; return; }
         if (result.ok) {
           built++;
@@ -198,7 +234,7 @@ export async function copyBatchTick(): Promise<{ built: number; failed: number }
             await tx.copyBatch.update({ where: { id: b.id }, data: { failed: { increment: 1 }, ...(repl ? { planned: { increment: 1 } } : {}) } });
             if (repl) {
               const last = await tx.copyBatchItem.aggregate({ where: { batchId: b.id }, _max: { position: true } });
-              await tx.copyBatchItem.create({ data: { batchId: b.id, siteId: it.siteId, niche: repl.niche, core: repl.core, volClass: repl.volClass, volume: repl.volume, position: (last._max.position ?? 0) + 1 } });
+              await tx.copyBatchItem.create({ data: { batchId: b.id, siteId: it.siteId, niche: repl.niche, core: repl.core, volClass: repl.volClass, volume: repl.volume, ...(repl.topicId ? { topicId: repl.topicId } : {}), position: (last._max.position ?? 0) + 1 } });
             }
           });
         }
