@@ -15,6 +15,7 @@
 import { countForm, isThingKey, type NCfg, type NTopic } from "./cfg";
 import { has, tok } from "../seo";
 import { ANGLES_VS, ANGLE_SYS, angleFlags, angleTask, dropTwins, isQuestionKey, isReversed, secondForm, vsOpeners, type AnglePlan, type Freq } from "./angles";
+import { KB_SYS, kbFlags } from "./kb";
 
 export const LP = "openai/gpt-6-luna-pro";
 export const L6 = "openai/gpt-6-luna";
@@ -29,7 +30,7 @@ export type CallResult = { json: any; cost: number; sec: number };
 /** Вызов модели: (модель, system, user, max tokens, температура, рассуждения, слот) — та же сигнатура, что callJson в тесте. */
 export type CallJson = (model: string, system: string, user: string | ContentPart[], maxTokens: number, temperature: number, think?: boolean, slot?: "text_main" | "vision") => Promise<CallResult>;
 
-export type Ph20 = { k: number; id: string; sha?: string; url: string; sourceDomain: string; creditName?: string; creditUrl?: string; card?: Record<string, unknown>; visionCost?: number };
+export type Ph20 = { k: number; id: string; sha?: string; url: string; sourceDomain: string; creditName?: string; creditUrl?: string; card?: Record<string, unknown>; visionCost?: number; /** расширенная карточка слоя базы знаний (engine/kb.ts) */ kb?: Record<string, unknown> };
 export type Plan20 = {
   angle: string; h1_angle: string; h1_plain: string; intro_scene: string; order: number[];
   photos: Array<{ k: number; h2: string; question: string; insight?: number }>;
@@ -351,7 +352,7 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
   const cfg = E.cfg, t = E.t; const p = E.plan, ps = E.ps; const kn = E.know;
   const V = NVAR; const live = V.includes("L") ? E.live() : []; const liveUsed = new Set<string>(); const tagsAll = E.tags; const keys = V.includes("S") ? E.keys : null;
   const ang = E.angles ?? null;
-  const liveBy: Record<number, any[]> = {}; const liveM = V.includes("M") ? E.live() : []; const sysAdd = (live.length ? N_LIVE_SYS : "") + (liveM.length ? N_MOVE_SYS : "") + (V.includes("D") ? N_DICT_SYS : "") + (keys ? N_SEO_SYS(keys.main) + (cfg.seo_add ?? "") : "") + (ang ? ANGLE_SYS : "");
+  const liveBy: Record<number, any[]> = {}; const liveM = V.includes("M") ? E.live() : []; const sysAdd = (live.length ? N_LIVE_SYS : "") + (liveM.length ? N_MOVE_SYS : "") + (V.includes("D") ? N_DICT_SYS : "") + (keys ? N_SEO_SYS(keys.main) + (cfg.seo_add ?? "") : "") + (ang ? ANGLE_SYS : "") + (ang?.kb ? KB_SYS : "");
   const order = p.order; const nParts = 2, per = Math.ceil(order.length / nParts);
   // «12-14 конкретних порад» в правилах автора рассчитаны на 20 секций: при другом числе секций — те же 60–70 %.
   const authorSys = order.length === 20 ? cfg.author_sys(t) : cfg.author_sys(t).replace("12-14 конкретних порад", `${Math.round(order.length * 0.6)}-${Math.round(order.length * 0.7)} конкретних порад`);
@@ -683,6 +684,7 @@ function scanArt(E: Pick<Engine, "gloss" | "cfg" | "ps" | "t" | "angles">, a: Ar
   if (ang) {
     const cardOf = (k: number) => Object.entries(E.ps[k - 1]?.card ?? {}).filter(([key]) => key !== "not_visible").map(([, v]) => (Array.isArray(v) ? v.join(" ") : String(v ?? ""))).join(" ");
     out.push(...angleFlags(ang, units.map((u) => ({ id: u.id, k: u.k, sec: u.sec, text: u.get() })), cardOf, String(E.t?.en ?? "")));
+    if (ang.kb) out.push(...kbFlags(ang, units.map((u) => ({ id: u.id, k: u.k, sec: u.sec, text: u.get() }))));
   }
   return out;
 }

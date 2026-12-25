@@ -29,10 +29,14 @@ type Base = {
   items: Record<string, Array<[string, string, string]>>; tricks: Record<string, Array<[string, string, number]>>; tells: Array<[string, string]>; calques: Array<[string, string]>; use_re: string; service_re: string;
 };
 const B = baseJson as unknown as Base;
+/** База углов (формулы голоса, зачины, наблюдения) — её же берёт слой базы знаний (engine/kb.ts). */
+export const ANGLE_BASE = B;
 
 export type Voice = "none" | "experience" | "opinion" | "address";
-export type AngSlot = { i: number; k: number; angle: string; ru: string; form: "para" | "list" | "short"; len: number; voice: Voice; formula?: string; formula2?: string; note?: { id: string; family: string; gist: string }; opener?: string; openerId?: string; feats: string[] };
-export type AnglePlan = { niche: string; slots: AngSlot[]; note: string };
+export type AngSlot = { i: number; k: number; angle: string; ru: string; form: "para" | "list" | "short"; len: number; voice: Voice; formula?: string; formula2?: string; note?: { id: string; family: string; gist: string }; opener?: string; openerId?: string; feats: string[];
+  /** слой базы знаний (engine/kb.ts): своё задание блока, вопрос читательницы, строка с фактом, сами факты и почему выбран угол */
+  task?: string; q?: string; factLine?: string; why?: string; facts?: Array<{ id: string; kind: string; text: string; nums: string[]; salon: string | null; source_name: string | null; source_url: string; date: string }> };
+export type AnglePlan = { niche: string; slots: AngSlot[]; note: string; kb?: boolean };
 export type Freq = Array<{ q: string; n: number }>;
 type LayoutLike = { tipIdx: Set<number> | number[]; plan: Record<number, { type: string }> };
 
@@ -111,7 +115,7 @@ export function featuresOf(niche: string, card: Record<string, any> | undefined,
   return [...f];
 }
 
-const notesFor = (t: { key?: string; en?: string }): Note[] => B.notes.find((x) => new RegExp(x.re, "i").test(`${t.en ?? ""} ${t.key ?? ""}`))?.notes ?? [];
+export const notesFor = (t: { key?: string; en?: string }): Note[] => B.notes.find((x) => new RegExp(x.re, "i").test(`${t.en ?? ""} ${t.key ?? ""}`))?.notes ?? [];
 const fam = (n: Note) => n.family.split("_")[0];
 
 /**
@@ -195,9 +199,10 @@ export const ANGLE_SYS = `
 /** Строки задания для одного блока: угол, обсяг, зачин, голос. prevH2 — заголовок соседней секции выше (для сравнения). */
 export function angleTask(s: AngSlot, niche: string, checkLine: string, prevH2: string, first?: string): string {
   const def = B.angles.find((a) => a.id === s.angle); const out: string[] = [];
-  const task = s.voice === "experience" ? B.experience_task[niche] : def?.check ? checkLine : def?.task[niche] ?? "";
+  const task = s.task ?? (s.voice === "experience" ? B.experience_task[niche] : def?.check ? checkLine : def?.task[niche] ?? "");
   out.push(`кут абзацу (вказівка тобі, її слів у текст не перенось): ${task}`);
   if (s.angle === "compare" && prevH2) out.push(`попередній варіант: «${prevH2}»`);
+  if (s.factLine) out.push(s.factLine);
   const two = `«${s.formula}»${s.formula2 && s.formula2 !== s.formula ? ` або «${s.formula2}»` : ""} – візьми той зачин, що лягає на зміст, слова можна змінити; жоден не лягає – почни по-своєму, але так само`;
   if (s.voice === "experience") out.push(`голос: досвід авторки від першої особи; зачин на вибір: ${two}\nспостереження (перекажи суть своїми словами, нічого не додаючи): ${s.note?.gist}`);
   if (s.form === "short") out.push("обсяг: короткий блок – рівно два речення, 28-40 слів; під абзацом стоїть окрема порада чи вставка, її теми не торкайся");

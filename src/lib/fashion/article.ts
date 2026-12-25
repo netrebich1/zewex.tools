@@ -34,6 +34,7 @@ import { collectSuggestions } from "./suggest";
 import { readTopicConfig, type TopicConfig } from "./topic";
 import { articleBody } from "./html";
 import { ANGLES_ON, angleStats, faqPhrases, planAngles, stepFaq, type AnglePlan } from "./engine/angles";
+import { KB_ON, dropPriceIns, kbAudit, kbCards, kbNiche, planKb } from "./engine/kb";
 import { seoReport } from "./seo";
 import { stepMeta, type ArtMeta } from "./meta";
 import { readUrls } from "./site";
@@ -182,7 +183,7 @@ function engine(c: Ctx, know: KnowItem[]): Engine {
     bank: (f) => bankOf(niche, f), facts: () => factsOf(niche), live: () => liveOf(niche),
     gloss, today: new Date().toISOString().slice(0, 10),
     // Слой углов (FASHION_ANGLES=on): раскладка сохранена шагом «draft»; у статей, написанных без неё, поля нет — движок работает по-старому.
-    angles: ANGLES_ON ? c.data.angles ?? null : null,
+    angles: ANGLES_ON || KB_ON ? c.data.angles ?? null : null,
   };
 }
 
@@ -293,6 +294,20 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
       return { data: { keys: r.keys }, note: tailNote(raw, r.keys), model: keysModel };
     }
     case "draft": {
+      if (KB_ON && kbNiche(vertical, c.topic)) {
+        // Слой базы знаний (FASHION_KB=on, только темы, для которых база собрана): расширенная карточка фото отдельным коротким вызовом
+        // зрения, раскладка «вопрос читательницы + факт базы» кодом; вставка с ценой из старого банка фактов убирается.
+        const photos = (data.photos ?? []).map((p) => ({ ...p }));
+        const kc = await kbCards({ niche: vertical, t: c.topic, ps: photos, call: c.call }, L6);
+        const E0 = { ...engine(c, await knowOf(c)), ps: photos }; const nb = blocksOf(data.plan?.order?.length ?? nOf(data));
+        const L = dropPriceIns(nLayout(E0, a.seq * 17 + 3, nb, await banOf(a), BLOCKS.refs, nb));
+        const angles = planKb(E0, L, a.seq);
+        if (angles) {
+          const layout: LayoutSaved = { tipIdx: [...L.tipIdx], refs: L.refs, bt: L.bt, plan: L.plan, str: nLayoutStr(E0, L) };
+          const art = await nDraft({ ...E0, angles }, a.seq);
+          return { data: { art, layout, angles, photos }, note: `${lastNote(art)}; расширенных карточек ${kc.done}, не получено ${kc.failed}`, model: LP };
+        }
+      }
       if (ANGLES_ON) {
         // Слой углов: раскладка порад и вставок считается до автора (она зависит только от плана, признаков и банков), чтобы короткие
         // блоки стояли только над порадой или вставкой, а углы «чем заменить», «кому не подойдёт» не дублировали вставку под абзацем.
@@ -316,7 +331,7 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
       const E = engine(c, []);
       const nb = blocksOf((data.art as Art)?.w1?.sections?.length ?? nOf(data));
       // Слой углов: раскладка уже посчитана и сохранена шагом «draft» — берём её, чтобы блоки встали туда, куда рассчитывал автор.
-      const saved = ANGLES_ON && data.angles && data.layout ? data.layout : null;
+      const saved = (ANGLES_ON || KB_ON) && data.angles && data.layout ? data.layout : null;
       const L = saved ? { tipIdx: new Set<number>(saved.tipIdx), refs: saved.refs, bt: saved.bt, plan: saved.plan } : nLayout(E, a.seq * 17 + 3, nb, await banOf(a), BLOCKS.refs, nb);
       const layout: LayoutSaved = saved ?? { tipIdx: [...L.tipIdx], refs: L.refs, bt: L.bt, plan: L.plan, str: nLayoutStr(E, L) };
       const used = { ex: Object.values(L.plan).flatMap((x) => x.ex.map((b) => String(b.id))), facts: Object.values(L.plan).filter((x) => !x.ex.length).map((x) => String(x.item.id)) };
@@ -332,13 +347,14 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
       const checked = await blockCheck26(engine(c, []), data.art as Art);
       const blocksNote = checked.steps.length > before ? lastNote(checked) : "блоков для проверки нет";
       const art = await keyFix(engine(c, []), checked);
-      if (ANGLES_ON && data.angles) {
+      if ((ANGLES_ON || KB_ON) && data.angles) {
         // Слой углов: блок «Питання й відповіді» (вопросы — поисковые фразы темы, ответы — из знаний темы и текста статьи) и сводка проверок.
         const secs: Array<{ h2?: string; p?: string }> = art.w1?.sections ?? []; const main = String(data.keys?.main || c.topic.key);
         const fr = await stepFaq({ cfg, call: c.call }, LP, { main, phrases: faqPhrases(freqOf(main), data.keys?.clean ?? [], main), know: (await knowOf(c)).map((k) => k.text), intro: String(art.w1?.intro ?? ""), heads: secs.map((s) => String(s.h2 ?? "")), paras: secs.map((s) => String(s.p ?? "")) });
         if (fr.faq.length) art.w2.faq = fr.faq;
         art.cost += fr.cost; art.sec += fr.sec; const st = angleStats(data.angles, secs.map((s) => String(s.p ?? "")));
-        art.steps.push({ step: `${fr.note}; углы: абзацев без действия ${st.noUse}, повторов зачина ${st.sameStart}, «я» вне назначенных блоков ${st.firstOut}, вопросов вне назначенных ${st.questionsOut}, слов в абзацах ${st.words}`, model: LP, cost: fr.cost, sec: fr.sec });
+        const ka = data.angles.kb ? kbAudit(data.angles, art) : null;
+        art.steps.push({ step: `${fr.note}${ka ? `; база знаний: блоков с фактом ${ka.withFact}, факт в тексте ${ka.factUsed}, чужих чисел ${ka.foreign}, цен вне абзацев ${ka.moneyOutside.length}` : ""}; углы: абзацев без действия ${st.noUse}, повторов зачина ${st.sameStart}, «я» вне назначенных блоков ${st.firstOut}, вопросов вне назначенных ${st.questionsOut}, слов в абзацах ${st.words}`, model: LP, cost: fr.cost, sec: fr.sec });
         return { data: { art }, note: `${blocksNote}; ${art.steps[art.steps.length - 2].step}; ${lastNote(art)}`, model: LP };
       }
       return { data: { art }, note: `${blocksNote}; ${lastNote(art)}`, model: LP };

@@ -1,0 +1,4086 @@
+{
+ "version": "kb-v1 2026-12-25",
+ "about_ru": "Слой «вопросы читательницы + база знаний» (рубильник FASHION_KB=on). Собирается build_kb.py из bases/raw-*.json; в тексты идут только факты ok=true.",
+ "niches": {
+  "nails": {
+   "topic_re": "french|френч|французьк",
+   "family": [
+    "french"
+   ],
+   "card_prompt": "Look at the manicure in the photo and classify it for an editor. Only what is really visible; do not guess. Answer in English, JSON only:\n{\"french\":true,\"subtypes\":[\"fr_classic|fr_color|fr_micro|fr_double|fr_v|fr_ombre|fr_reverse|fr_art\"],\"length\":\"short|medium|long\",\"shape\":\"square|oval|almond|coffin|stiletto|round\",\"tip_width\":\"thin|medium|wide|none\",\"colours\":[\"tip and base colours, 2-4 words each\"],\"decor\":[\"stones|glitter|chrome|drawing|stickers\"],\"extended\":\"yes|no|unclear\",\"conf\":{\"family\":\"high|medium|low\",\"subtype\":\"high|medium|low\",\"length\":\"high|medium|low\",\"decor\":\"high|medium|low\"}}\nDefinitions. french = a French manicure of any kind (a contrasting tip / smile line). subtypes (one or several): fr_classic – white or off-white tip on a nude, pink or milky base; fr_color – coloured tip; fr_micro – a hairline-thin tip; fr_double – two parallel lines; fr_v – V-shaped or chevron tip; fr_ombre – tip fades into the base (baby boomer); fr_reverse – the line follows the cuticle; fr_art – French plus drawings, flowers or patterns. length: short – the free edge does not pass the fingertip or passes by 1-2 mm; long – clearly long. decor – only what is really there, empty list if none: stones = raised rhinestones or crystals glued on (painted dots, stars or metallic paint are «drawing», not stones); glitter = visible glitter particles; chrome = mirror or pearl rub-on powder over the nail; stickers = only if clearly a sticker. conf.decor – how sure you are about the decor list. extended = yes only if the nails are obviously built far beyond a natural length. conf.family – how sure you are that this is (or is not) a French manicure; conf.subtype – how sure you are of the subtypes; use \"high\" only when the photo shows it clearly on several nails, \"low\" when the view, blur or crop makes it a guess.",
+   "angles": [
+    {
+     "id": "price",
+     "ru": "цена в салоне",
+     "q": "Скільки це коштує в салоні?",
+     "task": "дай читачці орієнтир ціни: з чого складається вартість саме такого манікюру (покриття, френч як дизайн, декор чи нарощена довжина – лише те, що є в картці) і від чого можна відмовитися, щоб вийшло дешевше; ціну бери тільки з факту бази нижче",
+     "kinds": [
+      "price"
+     ],
+     "min": 3,
+     "max": 4,
+     "w": {
+      "stones": 2,
+      "extended": 0.5,
+      "fr_ombre": 2,
+      "chrome": 1.5,
+      "glitter": 1.5,
+      "stickers": 1.5,
+      "fr_art": 1.5
+     },
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "time",
+     "ru": "сколько времени",
+     "q": "Скільки часу це займе?",
+     "task": "скажи, скільки часу закласти на такий манікюр і яка частина цього дизайну (лінія кінчика, декор, довжина – що є в картці) забирає його найбільше; тривалість бери тільки з факту бази нижче",
+     "kinds": [
+      "time"
+     ],
+     "min": 3,
+     "max": 4,
+     "w": {
+      "extended": 2,
+      "long": 1,
+      "fr_double": 1,
+      "fr_art": 1,
+      "stones": 1,
+      "drawing": 1,
+      "art": 0.5
+     },
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "home",
+     "ru": "дома или у мастера, что нужно",
+     "q": "Вдома чи в майстрині – і що для цього потрібно?",
+     "task": "скажи чесно, чи реально повторити цей дизайн удома: що для цього потрібно і який етап найважчий саме з такою формою, довжиною й кінчиком; якщо без майстрині не обійтися – поясни чому; спирайся на факт бази нижче",
+     "kinds": [
+      "home"
+     ],
+     "min": 2,
+     "max": 3,
+     "w": {
+      "short": 1.5,
+      "fr_classic": 1.5,
+      "medium": 0.5,
+      "extended": 1.5,
+      "white_tip": 0.5
+     },
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "wear",
+     "ru": "сколько держится",
+     "q": "Скільки це триматиметься?",
+     "task": "скажи, скільки такий манікюр проноситься і де саме на цьому дизайні першим стане видно відростання чи стирання; терміни бери тільки з факту бази нижче; нічого про здоров’я нігтів",
+     "kinds": [
+      "wear"
+     ],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "fr_reverse": 3,
+      "white_tip": 1,
+      "long": 1,
+      "sheer_base": 1
+     },
+     "block": [
+      "upkeep"
+     ],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "materials",
+     "ru": "материалы и лаки",
+     "q": "Якими матеріалами це роблять?",
+     "task": "скажи, якими матеріалами роблять такий дизайн (основа, чим малюють кінчик, чим перекривають) і про що з цього варто спитати майстриню ще до початку роботи; спирайся на факт бази нижче",
+     "kinds": [
+      "materials"
+     ],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "fr_classic": 1.5,
+      "milky_base": 1,
+      "nude_base": 1,
+      "thin_tip": 1
+     },
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "difficulty",
+     "ru": "сложность",
+     "q": "Наскільки це складно?",
+     "task": "поясни, наскільки цей варіант складний у виконанні й чому; що це означає для читачки: скільки чекати, як обрати майстриню, що перевірити в готовій роботі; спирайся на факт бази нижче",
+     "kinds": [
+      "difficulty"
+     ],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "fr_micro": 3,
+      "fr_double": 3,
+      "extended": 2,
+      "thin_tip": 1
+     },
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "care",
+     "ru": "уход",
+     "q": "Як за цим доглядати?",
+     "task": "скажи, як доглядати за таким манікюром удома, щоб він довше мав охайний вигляд, і яка деталь цього дизайну потребує уваги найбільше; спирайся на факт бази нижче; нічого про здоров’я нігтів",
+     "kinds": [
+      "care"
+     ],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "long": 1,
+      "glossy": 0.5,
+      "stones": 1
+     },
+     "block": [
+      "upkeep"
+     ],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "proportion",
+     "ru": "на какую длину и форму",
+     "q": "На яку довжину і форму це лягає?",
+     "task": "скажи, як ширина кінчика й вигин лінії усмішки співвідносяться з довжиною та формою нігтя; назви мірку в міліметрах, з якою ця пропорція збережеться на коротшій довжині",
+     "kinds": [],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "short": 1,
+      "thin_tip": 1,
+      "wide_tip": 1,
+      "square": 0.5,
+      "almond": 0.5
+     },
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "color",
+     "ru": "с чем сочетать",
+     "q": "З чим це поєднувати?",
+     "task": "скажи, які відтінки основи й кінчика поєднано і який із них головний; до яких прикрас чи кольорів одягу це пасує і якого відтінку декору сюди додавати не варто",
+     "kinds": [],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "color_tip": 1.5,
+      "fr_color": 1.5,
+      "chrome": 0.5,
+      "glitter": 0.5
+     },
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "fit",
+     "ru": "кому удобно, кому нет",
+     "q": "Кому з цим буде зручно?",
+     "task": "скажи, кому за довжиною нігтьового ложа й щоденними звичками така форма й довжина зручні, а кому ні, і яка одна зміна у формі, довжині чи кінчику зробить дизайн зручним",
+     "kinds": [],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "long": 1.5,
+      "stiletto": 1.5,
+      "coffin": 1,
+      "stones": 1
+     },
+     "block": [
+      "not_for"
+     ],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "mistake",
+     "ru": "типичная ошибка",
+     "q": "Яку помилку тут легко зробити?",
+     "task": "назви одну помилку, яку легко зробити саме з такою формою, довжиною чи кінчиком, як її видно на нігтях і одне точне виправлення",
+     "kinds": [],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "wide_tip": 1,
+      "square": 0.5,
+      "fr_v": 1,
+      "fr_double": 0.5
+     },
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "swap",
+     "ru": "чем заменить",
+     "q": "Чим це замінити простішим?",
+     "task": "назви, що в цьому дизайні найскладніше (декор, довжина, малюнок), і простішу заміну: що від задуму збережеться, а що зміниться у вигляді",
+     "kinds": [],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "stones": 1,
+      "art": 1,
+      "drawing": 1,
+      "long": 0.5
+     },
+     "block": [
+      "substitute"
+     ],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "detail",
+     "ru": "одна деталь",
+     "q": "Яка деталь тут головна?",
+     "task": "обери ОДНУ деталь дизайну (акцентний ніготь, камінці, друга лінія, малюнок, блиск) і поясни, що вона робить і що буде без неї; решту дизайну не переказуй",
+     "kinds": [],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "accent_nail": 1.5,
+      "double_line": 1.5,
+      "stones": 0.5,
+      "glitter": 0.5,
+      "art": 0.5
+     },
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "occasion",
+     "ru": "к образу жизни",
+     "q": "До якого способу життя це пасує?",
+     "task": "скажи, до якого способу життя й дрес-коду пасує дизайн, і назви одне чесне обмеження: з якими щоденними справами (клавіатура, робота руками, спорт) йому буде незручно",
+     "kinds": [],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "short": 0.5,
+      "matte": 0.5
+     },
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "what_why",
+     "ru": "из чего собрано",
+     "q": "З чого складається цей дизайн?",
+     "task": "поясни, з чого складено дизайн (форма, основа, кінчик чи декор) і що саме в цій парі тримає охайний вигляд; що з цього можна попросити на власну довжину",
+     "kinds": [],
+     "min": 0,
+     "max": 2,
+     "w": {},
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    }
+   ],
+   "facts": [
+    {
+     "id": "nail-kb-001",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Дизайн (френч, лунки, втирка)",
+     "min": 150,
+     "max": 150,
+     "unit": "грн",
+     "text": "У київському салоні V.O.G DOG NAILS (Виноградар) френч як дизайн коштує 150 грн додатково до покриття (прайс на сайті салону, грудень 2026 року).",
+     "nums": [
+      "150"
+     ],
+     "salon": "V.O.G DOG NAILS",
+     "city": "Київ",
+     "source_name": "V.O.G DOG Beauty",
+     "source_url": "https://beauty.vogdog.com/price/",
+     "quote": "Дизайн (френч, лунки, втирка) 150",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-002",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Манікюр - Комплекс (зняття, манік, покриття, легкий ремонт 1-2 нігтів)",
+     "min": 650,
+     "max": 650,
+     "unit": "грн",
+     "text": "У київському салоні V.O.G DOG NAILS комплекс «зняття, манікюр, покриття» коштує 650 грн (прайс на сайті салону, грудень 2026 року).",
+     "nums": [
+      "650"
+     ],
+     "salon": "V.O.G DOG NAILS",
+     "city": "Київ",
+     "source_name": "V.O.G DOG Beauty",
+     "source_url": "https://beauty.vogdog.com/price/",
+     "quote": "Манікюр - Комплекс (зняття, манік, покриття, легкий ремонт 1-2 нігтів) 650",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-003",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Френч",
+     "min": 100,
+     "max": 150,
+     "unit": "грн",
+     "text": "У київській студії Kolesnik Nails (метро «Мінська») френч додає до покриття від 100 до 150 грн залежно від категорії майстра (прайс на сайті студії, грудень 2026 року).",
+     "nums": [
+      "100",
+      "150"
+     ],
+     "salon": "Kolesnik Nails",
+     "city": "Київ",
+     "source_name": "OKNails (Kolesnik Nails)",
+     "source_url": "https://oknails.in.ua/",
+     "quote": "Френч 100 150 150",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-004",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Манікюр + зняття + покриття",
+     "min": 950,
+     "max": 1500,
+     "unit": "грн",
+     "text": "У київській студії Kolesnik Nails манікюр зі зняттям і покриттям коштує від 950 до 1500 грн залежно від категорії майстра (прайс на сайті студії, грудень 2026 року).",
+     "nums": [
+      "1500",
+      "950"
+     ],
+     "salon": "Kolesnik Nails",
+     "city": "Київ",
+     "source_name": "OKNails (Kolesnik Nails)",
+     "source_url": "https://oknails.in.ua/",
+     "quote": "Манікюр + зняття + покриття* 950 1050 1100 1500",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-005",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Укріплення нігтів",
+     "min": 350,
+     "max": 450,
+     "unit": "грн",
+     "text": "У київській студії Kolesnik Nails укріплення нігтів коштує від 350 до 450 грн залежно від категорії майстра (прайс на сайті студії, грудень 2026 року).",
+     "nums": [
+      "350",
+      "450"
+     ],
+     "salon": "Kolesnik Nails",
+     "city": "Київ",
+     "source_name": "OKNails (Kolesnik Nails)",
+     "source_url": "https://oknails.in.ua/",
+     "quote": "Укріплення нігтів 350 400 450",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-006",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Френч дизайн",
+     "min": 150,
+     "max": 150,
+     "unit": "грн",
+     "text": "У київській студії Style Manicure (вул. Остафія Дашкевича) френч-дизайн коштує 150 грн (прайс студії на Bookon, грудень 2026 року).",
+     "nums": [
+      "150"
+     ],
+     "salon": "Style Manicure",
+     "city": "Київ",
+     "source_name": "Bookon.ua",
+     "source_url": "https://bookon.ua/m/studiia-manikiuru/style-manicure-667",
+     "quote": "Френч дизайн 150 грн",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-007",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Комбі манікюр+покриття гель лаку +укріплення гелем",
+     "min": 900,
+     "max": 900,
+     "unit": "грн",
+     "text": "У київській студії Style Manicure комбінований манікюр з покриттям гель-лаком і укріпленням гелем коштує 900 грн (прайс студії на Bookon, грудень 2026 року).",
+     "nums": [
+      "900"
+     ],
+     "salon": "Style Manicure",
+     "city": "Київ",
+     "source_name": "Bookon.ua",
+     "source_url": "https://bookon.ua/m/studiia-manikiuru/style-manicure-667",
+     "quote": "Комбі манікюр+покриття гель лаку +укріплення гелем 900 грн",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-008",
+     "kind": "price",
+     "need": [
+      "extended"
+     ],
+     "sub": false,
+     "service": "Нарощення+манікюр+покриття довжина 1-2",
+     "min": 1300,
+     "max": 1300,
+     "unit": "грн",
+     "text": "У київській студії Style Manicure нарощення з манікюром і покриттям на довжину 1–2 коштує 1300 грн (прайс студії на Bookon, грудень 2026 року).",
+     "nums": [
+      "1",
+      "1300",
+      "2"
+     ],
+     "salon": "Style Manicure",
+     "city": "Київ",
+     "source_name": "Bookon.ua",
+     "source_url": "https://bookon.ua/m/studiia-manikiuru/style-manicure-667",
+     "quote": "Нарощення+манікюр+покриття довжина 1-2 1 300 грн",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-009",
+     "kind": "price",
+     "need": [
+      "extended"
+     ],
+     "sub": false,
+     "service": "Нарощування викладний френч",
+     "min": 2200,
+     "max": 2200,
+     "unit": "грн",
+     "text": "У київській студії IP nails studio (вул. Каховська) нарощування з викладним френчем коштує 2200 грн, звичайне нарощування гелем — 1700 грн (прайс студії на Bookon, грудень 2026 року).",
+     "nums": [
+      "1700",
+      "2200"
+     ],
+     "salon": "IP nails studio",
+     "city": "Київ",
+     "source_name": "Bookon.ua",
+     "source_url": "https://bookon.ua/m/studiia-manikiuru/ip-nails-studio-767",
+     "quote": "Нарощування викладний френч 2 200 грн",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-010",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Френч (дизайни)",
+     "min": 250,
+     "max": 250,
+     "unit": "грн",
+     "text": "У київській студії Velart Studio (Оболонь) френч у розділі дизайнів коштує 250 грн додатково до покриття (прайс на сайті студії, грудень 2026 року).",
+     "nums": [
+      "250"
+     ],
+     "salon": "Velart Studio",
+     "city": "Київ",
+     "source_name": "Velart Studio",
+     "source_url": "https://velart.studio/price",
+     "quote": "Френч фольга, втірка, легка геометрія блискітки, слайдер, cat's eye 250грн",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": false,
+     "why_off": "цена френча — толкование строки прайса, не отдельная строка"
+    },
+    {
+     "id": "nail-kb-011",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Манікюр КОМПЛЕКС (зняття+манікюр+покриття однотонне)",
+     "min": 1100,
+     "max": 1300,
+     "unit": "грн",
+     "text": "У київській студії Velart Studio комплекс «зняття, манікюр, однотонне покриття» коштує 1100 грн у майстра і 1300 грн у топ-майстра (прайс на сайті студії, грудень 2026 року).",
+     "nums": [
+      "1100",
+      "1300"
+     ],
+     "salon": "Velart Studio",
+     "city": "Київ",
+     "source_name": "Velart Studio",
+     "source_url": "https://velart.studio/price",
+     "quote": "Зняття+манікюр+покриття однотонне +нанесення масла/крему 1100грн 1300грн",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-012",
+     "kind": "price_removal",
+     "need": [],
+     "sub": false,
+     "service": "Зняття гель-лаку",
+     "min": 300,
+     "max": 350,
+     "unit": "грн",
+     "text": "У київській студії Velart Studio зняття гель-лаку коштує 300–350 грн залежно від рівня майстра (прайс на сайті студії, грудень 2026 року).",
+     "nums": [
+      "300",
+      "350"
+     ],
+     "salon": "Velart Studio",
+     "city": "Київ",
+     "source_name": "Velart Studio",
+     "source_url": "https://velart.studio/price",
+     "quote": "Зняття гель-лаку 300грн 350грн",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-013",
+     "kind": "price",
+     "need": [
+      "extended"
+     ],
+     "sub": false,
+     "service": "Нарощування 1-2 довжина",
+     "min": 1650,
+     "max": 1900,
+     "unit": "грн",
+     "text": "У київській студії Velart Studio нарощування на довжину 1–2 коштує 1650 грн у майстра і 1900 грн у топ-майстра (прайс на сайті студії, грудень 2026 року).",
+     "nums": [
+      "1",
+      "1650",
+      "1900",
+      "2"
+     ],
+     "salon": "Velart Studio",
+     "city": "Київ",
+     "source_name": "Velart Studio",
+     "source_url": "https://velart.studio/price",
+     "quote": "Нарощування 1-2 довжина 1650грн 1900грн",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-014",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Френч / лунки",
+     "min": 100,
+     "max": 100,
+     "unit": "грн",
+     "text": "У київській студії AP Nail Studio френч або лунки додають до вартості комплексу 100 грн (прайс на сайті студії, грудень 2026 року).",
+     "nums": [
+      "100"
+     ],
+     "salon": "AP Nail Studio",
+     "city": "Київ",
+     "source_name": "AP Nail Studio",
+     "source_url": "https://ap-nail-studio.com/pricelist.html",
+     "quote": "Френч / лунки +100 грн",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-015",
+     "kind": "price",
+     "need": [
+      "fr_art"
+     ],
+     "sub": true,
+     "service": "Френч + дизайн",
+     "min": 150,
+     "max": 150,
+     "unit": "грн",
+     "text": "У київській студії AP Nail Studio френч із дизайном додає до вартості комплексу 150 грн (прайс на сайті студії, грудень 2026 року).",
+     "nums": [
+      "150"
+     ],
+     "salon": "AP Nail Studio",
+     "city": "Київ",
+     "source_name": "AP Nail Studio",
+     "source_url": "https://ap-nail-studio.com/pricelist.html",
+     "quote": "Френч + дизайн +150 грн",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-016",
+     "kind": "price",
+     "need": [
+      "fr_ombre"
+     ],
+     "sub": true,
+     "service": "Градієнт",
+     "min": 100,
+     "max": 150,
+     "unit": "грн",
+     "text": "У київській студії AP Nail Studio градієнт додає до вартості комплексу 100–150 грн (прайс на сайті студії, грудень 2026 року).",
+     "nums": [
+      "100",
+      "150"
+     ],
+     "salon": "AP Nail Studio",
+     "city": "Київ",
+     "source_name": "AP Nail Studio",
+     "source_url": "https://ap-nail-studio.com/pricelist.html",
+     "quote": "Градієнт +100–150 грн",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-017",
+     "kind": "price",
+     "need": [
+      "extended"
+     ],
+     "sub": false,
+     "service": "Викладний френч",
+     "min": 250,
+     "max": 300,
+     "unit": "грн",
+     "text": "У київській студії AP Nail Studio викладний френч додає до вартості комплексу 250–300 грн (прайс на сайті студії, грудень 2026 року).",
+     "nums": [
+      "250",
+      "300"
+     ],
+     "salon": "AP Nail Studio",
+     "city": "Київ",
+     "source_name": "AP Nail Studio",
+     "source_url": "https://ap-nail-studio.com/pricelist.html",
+     "quote": "Викладний френч +250–300 грн",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-018",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Комплекс манікюр з покриттям",
+     "min": 850,
+     "max": 1000,
+     "unit": "грн",
+     "text": "У київській студії AP Nail Studio комплекс «зняття, манікюр, однотонне покриття» коштує 850 грн у майстра і 1000 грн у топ-майстра (прайс на сайті студії, грудень 2026 року).",
+     "nums": [
+      "1000",
+      "850"
+     ],
+     "salon": "AP Nail Studio",
+     "city": "Київ",
+     "source_name": "AP Nail Studio",
+     "source_url": "https://ap-nail-studio.com/pricelist.html",
+     "quote": "Комплекс 850 грн 1000 грн",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-019",
+     "kind": "price",
+     "need": [
+      "fr_ombre"
+     ],
+     "sub": true,
+     "service": "Френч/лунка/омбре всі нігті",
+     "min": 150,
+     "max": 150,
+     "unit": "грн",
+     "text": "У київській студії NailsVibe френч, лунки або омбре на всіх нігтях коштують 150 грн додатково до покриття (прайс студії на Bookon, грудень 2026 року).",
+     "nums": [
+      "150"
+     ],
+     "salon": "NailsVibe",
+     "city": "Київ",
+     "source_name": "Bookon.ua",
+     "source_url": "https://bookon.ua/m/studiia-manikiuru/nailsvibe-9273",
+     "quote": "Френч/лунка/омбре всі нігті 150 грн",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-020",
+     "kind": "price",
+     "need": [
+      "chrome"
+     ],
+     "sub": false,
+     "service": "Втірка всі нігті",
+     "min": 100,
+     "max": 100,
+     "unit": "грн",
+     "text": "У київській студії NailsVibe втирка на всіх нігтях коштує 100 грн додатково до покриття (прайс студії на Bookon, грудень 2026 року).",
+     "nums": [
+      "100"
+     ],
+     "salon": "NailsVibe",
+     "city": "Київ",
+     "source_name": "Bookon.ua",
+     "source_url": "https://bookon.ua/m/studiia-manikiuru/nailsvibe-9273",
+     "quote": "Втірка всі нігті 100 грн",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-021",
+     "kind": "price",
+     "need": [
+      "stones"
+     ],
+     "sub": false,
+     "service": "Складний дизайн за 1 ніготь (стрази, стрічки, слайдери, реверсивний або тіньовий стемпінг, тощо)",
+     "min": 100,
+     "max": 100,
+     "unit": "грн",
+     "text": "У київській студії BV Nails Studio складний дизайн зі стразами коштує 100 грн за один ніготь (прайс на сайті студії, грудень 2026 року).",
+     "nums": [
+      "100"
+     ],
+     "salon": "BV Nails Studio",
+     "city": "Київ",
+     "source_name": "BV Nails Studio",
+     "source_url": "https://www.bvnails.kyiv.ua/index.html",
+     "quote": "Складний дизайн за 1 ніготь (стрази, стрічки, слайдери, реверсивний або тіньовий стемпінг, тощо) 100₴",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-022",
+     "kind": "price",
+     "need": [
+      "stickers"
+     ],
+     "sub": false,
+     "service": "Складний дизайн за 1 ніготь (стрази, стрічки, слайдери, реверсивний або тіньовий стемпінг, тощо)",
+     "min": 100,
+     "max": 100,
+     "unit": "грн",
+     "text": "У київській студії BV Nails Studio дизайн зі слайдерами належить до складного і коштує 100 грн за один ніготь (прайс на сайті студії, грудень 2026 року).",
+     "nums": [
+      "100"
+     ],
+     "salon": "BV Nails Studio",
+     "city": "Київ",
+     "source_name": "BV Nails Studio",
+     "source_url": "https://www.bvnails.kyiv.ua/index.html",
+     "quote": "Складний дизайн за 1 ніготь (стрази, стрічки, слайдери, реверсивний або тіньовий стемпінг, тощо) 100₴",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-023",
+     "kind": "price",
+     "need": [
+      "glitter"
+     ],
+     "sub": false,
+     "service": "Швидкий дизайн за 1 ніготь (блискітки, стемпінг, фольга)",
+     "min": 50,
+     "max": 50,
+     "unit": "грн",
+     "text": "У київській студії BV Nails Studio швидкий дизайн із блискітками коштує 50 грн за один ніготь (прайс на сайті студії, грудень 2026 року).",
+     "nums": [
+      "50"
+     ],
+     "salon": "BV Nails Studio",
+     "city": "Київ",
+     "source_name": "BV Nails Studio",
+     "source_url": "https://www.bvnails.kyiv.ua/index.html",
+     "quote": "Швидкий дизайн за 1 ніготь (блискітки, стемпінг, фольга) 50₴",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-024",
+     "kind": "price",
+     "need": [
+      "extended"
+     ],
+     "sub": false,
+     "service": "Викладний френч",
+     "min": 1600,
+     "max": 1600,
+     "unit": "грн",
+     "text": "У київській студії BV Nails Studio викладний френч коштує 1600 грн — стільки ж, скільки там починається нарощування нігтів (прайс на сайті студії, грудень 2026 року).",
+     "nums": [
+      "1600"
+     ],
+     "salon": "BV Nails Studio",
+     "city": "Київ",
+     "source_name": "BV Nails Studio",
+     "source_url": "https://www.bvnails.kyiv.ua/index.html",
+     "quote": "Викладний френч 1600₴ Нарощування нігтів (ціна від, залежить від довжини) 1600₴",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-025",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Манікюр з покриттям (зняття, манікюр, покриття)",
+     "min": 1100,
+     "max": 1100,
+     "unit": "грн",
+     "text": "У київському салоні Studio 1 (вул. Чикаленка) манікюр зі зняттям і покриттям коштує 1100 грн (прайс салону на Bookon, грудень 2026 року).",
+     "nums": [
+      "1",
+      "1100"
+     ],
+     "salon": "Studio 1",
+     "city": "Київ",
+     "source_name": "Bookon.ua",
+     "source_url": "https://bookon.ua/m/salon-krasy/studio-1-10332",
+     "quote": "Манікюр з покриттям (зняття, манікюр, покриття) 1 100 грн",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-026",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Манікюр + покриття + френч",
+     "min": 1000,
+     "max": 1000,
+     "unit": "грн",
+     "text": "У київській студії Refresh studio (просп. Воскресенський) манікюр із покриттям і френчем однією послугою коштує 1000 грн (каталог Bookon «Французький манікюр у Києві», грудень 2026 року).",
+     "nums": [
+      "1000"
+     ],
+     "salon": "Refresh studio",
+     "city": "Київ",
+     "source_name": "Bookon.ua",
+     "source_url": "https://bookon.ua/cs/kyiv/nihtyovyy-servis/dohliad-za-rukamy/pokryttia-nihtiv-ruk/pokryttia-nihtiv-lakom/frantsuzkyy-manikiur",
+     "quote": "Манікюр + покриття + френч 1 000 грн",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-027",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Комплекс манікюр френч",
+     "min": 1100,
+     "max": 1100,
+     "unit": "грн",
+     "text": "У київському салоні LeMonde (вул. Регенераторна) комплекс «манікюр френч» коштує 1100 грн (каталог Bookon «Французький манікюр у Києві», грудень 2026 року).",
+     "nums": [
+      "1100"
+     ],
+     "salon": "LeMonde",
+     "city": "Київ",
+     "source_name": "Bookon.ua",
+     "source_url": "https://bookon.ua/cs/kyiv/nihtyovyy-servis/dohliad-za-rukamy/pokryttia-nihtiv-ruk/pokryttia-nihtiv-lakom/frantsuzkyy-manikiur",
+     "quote": "Комплекс манікюр френч 1 100 грн",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-028",
+     "kind": "time",
+     "need": [],
+     "sub": false,
+     "service": "Тривалість процедури за категорією майстра",
+     "min": 1,
+     "max": 2,
+     "unit": "год",
+     "text": "У київській студії Kolesnik Nails майстер виконує процедуру за 1,5–2 години, топ-майстер — за 1–1,5 години (сайт студії).",
+     "nums": [
+      "1",
+      "1,5",
+      "2"
+     ],
+     "salon": "Kolesnik Nails",
+     "city": "Київ",
+     "source_name": "OKNails (Kolesnik Nails)",
+     "source_url": "https://oknails.in.ua/",
+     "quote": "Майстер виконує будь-яку процедуру за 1,5-2 години. Топ-майстер - за 1-1,5 години.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-029",
+     "kind": "time",
+     "need": [],
+     "sub": false,
+     "service": "Френч дизайн",
+     "min": 30,
+     "max": 30,
+     "unit": "хв",
+     "text": "У київській студії Style Manicure на френч-дизайн закладають 30 хвилин додатково до манікюру (прайс студії на Bookon).",
+     "nums": [
+      "30"
+     ],
+     "salon": "Style Manicure",
+     "city": "Київ",
+     "source_name": "Bookon.ua",
+     "source_url": "https://bookon.ua/m/studiia-manikiuru/style-manicure-667",
+     "quote": "Френч дизайн 150 грн ₴ • 30 хв.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-030",
+     "kind": "time",
+     "need": [],
+     "sub": false,
+     "service": "Комбі манікюр+покриття гель лаку +укріплення гелем",
+     "min": 150,
+     "max": 150,
+     "unit": "хв",
+     "text": "У київській студії Style Manicure комбінований манікюр з покриттям гель-лаком і укріпленням гелем триває 2 години 30 хвилин (прайс студії на Bookon).",
+     "nums": [
+      "2",
+      "30"
+     ],
+     "salon": "Style Manicure",
+     "city": "Київ",
+     "source_name": "Bookon.ua",
+     "source_url": "https://bookon.ua/m/studiia-manikiuru/style-manicure-667",
+     "quote": "Комбі манікюр+покриття гель лаку +укріплення гелем 900 грн ₴ • 2 год. 30 хв.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-031",
+     "kind": "time",
+     "need": [
+      "extended"
+     ],
+     "sub": false,
+     "service": "Нарощення+манікюр+покриття довжина 1-2",
+     "min": 3,
+     "max": 3,
+     "unit": "год",
+     "text": "У київській студії Style Manicure нарощення з манікюром і покриттям триває 3 години (прайс студії на Bookon).",
+     "nums": [
+      "3"
+     ],
+     "salon": "Style Manicure",
+     "city": "Київ",
+     "source_name": "Bookon.ua",
+     "source_url": "https://bookon.ua/m/studiia-manikiuru/style-manicure-667",
+     "quote": "Нарощення+манікюр+покриття довжина 1-2 1 300 грн ₴ • 3 год.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-032",
+     "kind": "time",
+     "need": [
+      "extended"
+     ],
+     "sub": false,
+     "service": "Нарощування викладний френч",
+     "min": 150,
+     "max": 150,
+     "unit": "хв",
+     "text": "У київській студії IP nails studio нарощування з викладним френчем триває 2 години 30 хвилин (прайс студії на Bookon).",
+     "nums": [
+      "2",
+      "30"
+     ],
+     "salon": "IP nails studio",
+     "city": "Київ",
+     "source_name": "Bookon.ua",
+     "source_url": "https://bookon.ua/m/studiia-manikiuru/ip-nails-studio-767",
+     "quote": "Нарощування викладний френч 2 200 грн ₴ • 2 год. 30 хв.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": false,
+     "why_off": "числа не найдены на странице"
+    },
+    {
+     "id": "nail-kb-033",
+     "kind": "time",
+     "need": [],
+     "sub": false,
+     "service": "Комплекс ман+гель.лак",
+     "min": 2,
+     "max": 2,
+     "unit": "год",
+     "text": "У київській студії NailsVibe комплекс «манікюр і гель-лак» триває 2 години, а френч, лунки чи омбре на всіх нігтях — ще 30 хвилин (прайс студії на Bookon).",
+     "nums": [
+      "2",
+      "30"
+     ],
+     "salon": "NailsVibe",
+     "city": "Київ",
+     "source_name": "Bookon.ua",
+     "source_url": "https://bookon.ua/m/studiia-manikiuru/nailsvibe-9273",
+     "quote": "Комплекс ман+гель.лак 850 грн ₴ • 2 год.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-034",
+     "kind": "time",
+     "need": [],
+     "sub": false,
+     "service": "Френч у майстра",
+     "min": 50,
+     "max": 80,
+     "unit": "хв",
+     "text": "За даними блогу STALEKS, на френч зазвичай іде від 50 до 80 хвилин, якщо манікюр виконує майстер.",
+     "nums": [
+      "50",
+      "80"
+     ],
+     "salon": null,
+     "city": null,
+     "source_name": "STALEKS (блог)",
+     "source_url": "https://staleks.ua/ua/blog/skhema-frencha-abo-yak-zrobiti-frantsuzkiy-manikyur.html",
+     "quote": "На процедуру зазвичай йде від 50 до 80 хвилин — це якщо манікюр виконує майстер.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-035",
+     "kind": "wear",
+     "need": [],
+     "sub": false,
+     "service": "Скільки тримається френч на гель-лаку",
+     "min": 2,
+     "max": 3,
+     "unit": "тижні",
+     "text": "За правильної підготовки нігтьової пластини, якісної бази й запечатаного торця френч на гель-лаку тримається від 2 до 3 тижнів (блог бренду DO IT).",
+     "nums": [
+      "2",
+      "3"
+     ],
+     "salon": null,
+     "city": null,
+     "source_name": "DO IT (doit-nails.com.ua)",
+     "source_url": "https://doit-nails.com.ua/french-na-nihtiakh-povnyi-haid-pro-vydy-formy-y-tekhniky/",
+     "quote": "якісної бази й запечатаного торця – від 2 до 3 тижнів.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-036",
+     "kind": "wear",
+     "need": [],
+     "sub": false,
+     "service": "Де френч зношується першим",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Найвразливіше місце френчу — кінчик нігтя: саме на нього припадає найбільше механічне навантаження (блог бренду DO IT).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "DO IT (doit-nails.com.ua)",
+     "source_url": "https://doit-nails.com.ua/french-na-nihtiakh-povnyi-haid-pro-vydy-formy-y-tekhniky/",
+     "quote": "Найвразливіше місце – кінчик нігтя: він зазнає найбільшого механічного навантаження.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-037",
+     "kind": "wear",
+     "need": [],
+     "sub": false,
+     "service": "Коли оновлювати манікюр із гель-лаком",
+     "min": 2,
+     "max": 3,
+     "unit": "тижні",
+     "text": "Новий манікюр із гель-лаком зазвичай роблять через 2–3 тижні; термін залежить від того, як швидко ростуть нігті і як довго тримається покриття (Новини.LIVE, 12.11.2026).",
+     "nums": [
+      "2",
+      "3"
+     ],
+     "salon": null,
+     "city": null,
+     "source_name": "Новини.LIVE",
+     "source_url": "https://novyny.live/moda/iak-chasto-mozhna-robiti-manikiur-iz-gel-lakom-chi-potribni-perervi-353965.html",
+     "quote": "Зазвичай новий манікюр роблять через 2–3 тижні",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-038",
+     "kind": "wear",
+     "need": [],
+     "sub": false,
+     "service": "Інтервал оновлення френчу",
+     "min": 3,
+     "max": 4,
+     "unit": "тижні",
+     "text": "Видання Beauty PROF радить поновлювати френч кожні 3–4 тижні, поки відросла частина не стала помітною.",
+     "nums": [
+      "3",
+      "4"
+     ],
+     "salon": null,
+     "city": null,
+     "source_name": "Beauty PROF",
+     "source_url": "https://beautyprof.in.ua/frantsuzkyy-manikyur-klasyka-ta-suchasni-variatsiyi/",
+     "quote": "поновлюйте манікюр кожні 3‒4 тижні, поки відросла частина не стала помітною",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-039",
+     "kind": "wear",
+     "need": [],
+     "sub": false,
+     "service": "Де з'являються сколи на френчі",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Якщо топ не запечатує край нігтя, покриття починає сколюватися саме на лінії посмішки, тому майстри проходять топом по торцю (Beauty PROF).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Beauty PROF",
+     "source_url": "https://beautyprof.in.ua/frantsuzkyy-manikyur-klasyka-ta-suchasni-variatsiyi/",
+     "quote": "Коли топ не запечатує край, покриття починає сколюватися саме на лінії посмішки.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-040",
+     "kind": "wear",
+     "need": [
+      "fr_reverse"
+     ],
+     "sub": true,
+     "service": "Зворотний френч і відрослий гель-лак",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Зворотний френч добре маскує відрослий гель-лак: межа між натуральним нігтем і покриттям виглядає частиною задуму (OBOZ.UA, 10.06.2026).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "OBOZ.UA",
+     "source_url": "https://www.obozrevatel.com/ukr/lady-oboz/yak-zamaskuvati-vidroslij-gel-lak-tsikavi-idei.htm",
+     "quote": "Такий дизайн добре маскує проблему, бо межа між натуральним нігтем і покриттям уже не здається випадковою.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-041",
+     "kind": "home",
+     "need": [],
+     "sub": false,
+     "service": "Що потрібно для френчу гель-лаком удома",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Для френчу гель-лаком удома потрібні база, базовий і білий гель-лак, тонкий пензель або смужки для френчу, топ, УФ- або LED-лампа та клінсер для зняття липкого шару (Manik Fest).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Manik Fest",
+     "source_url": "https://manik-fest.com.ua/dyzain-nihtiv/frantsuzkyi-manikiur.html",
+     "quote": "тонкий пензель або смужки для френча; топове покриття; УФ або LED-лампа; засіб для зняття липкого шару (клінсер)",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-042",
+     "kind": "home",
+     "need": [],
+     "sub": false,
+     "service": "Скільки часу займає домашній френч",
+     "min": 1.5,
+     "max": 2,
+     "unit": "год",
+     "text": "На домашній френч блог STALEKS радить закладати 1,5–2 години, особливо початківцям.",
+     "nums": [
+      "1,5",
+      "2"
+     ],
+     "salon": null,
+     "city": null,
+     "source_name": "STALEKS (блог)",
+     "source_url": "https://staleks.ua/ua/blog/skhema-frencha-abo-yak-zrobiti-frantsuzkiy-manikyur.html",
+     "quote": "Орієнтуйтеся на 1,5-2 години, особливо якщо ви тільки починаєте.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-043",
+     "kind": "home",
+     "need": [],
+     "sub": false,
+     "service": "Найскладніший крок удома",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Найбільше труднощів у новачків викликає лінія посмішки: неправильна схема дає асиметрію або неприродний вигин (блог STALEKS).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "STALEKS (блог)",
+     "source_url": "https://staleks.ua/ua/blog/skhema-frencha-abo-yak-zrobiti-frantsuzkiy-manikyur.html",
+     "quote": "саме вона часто викликає труднощі у новачків. Неправильна схема може призвести до асиметрії або не природного вигину.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-044",
+     "kind": "home",
+     "need": [],
+     "sub": false,
+     "service": "Пензель чи трафарети",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "У салоні лінію посмішки частіше малюють тонким пензлем, а вдома зручніше почати з трафаретів — помилку легше виправити (Beauty PROF).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Beauty PROF",
+     "source_url": "https://beautyprof.in.ua/frantsuzkyy-manikyur-klasyka-ta-suchasni-variatsiyi/",
+     "quote": "Вдома зручніше почати з трафаретів — помилку легше виправити.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-045",
+     "kind": "home",
+     "need": [],
+     "sub": false,
+     "service": "Способи провести лінію посмішки",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Лінію посмішки можна зробити стемпінговою пластиною, трафаретом-стікером або тонким лайнером з точкою опори; початківцям зручніший стемпінг (блог бренду DO IT).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "DO IT (doit-nails.com.ua)",
+     "source_url": "https://doit-nails.com.ua/french-na-nihtiakh-povnyi-haid-pro-vydy-formy-y-tekhniky/",
+     "quote": "Початківцям зручніший стемпінг.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-046",
+     "kind": "home",
+     "need": [],
+     "sub": false,
+     "service": "База для початківців",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Початківцям для домашнього френчу радять камуфлювальну базу: вона приховує дрібні нерівності й одразу задає потрібний колір (блог «Перші Леді»).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Перші Леді (блог)",
+     "source_url": "https://pershiledy.com/blog/franczuzkij-manikyur-trendi-2025-2026-pokrokova-tehnika-ta-100-idej-dizajnu",
+     "quote": "Початківцям краще взяти камуфлювальну базу: вона приховує дрібні нерівності й одразу задає потрібний колір.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-047",
+     "kind": "home",
+     "need": [
+      "extended"
+     ],
+     "sub": false,
+     "service": "Гель-лак, полігель і нарощування вдома",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Для домашнього виконання оптимальним називають гель-лак, тоді як полігель і нарощування вимагають стабільної руки, досвіду роботи з формами і розуміння архітектури нігтя («Лінія факту», 08.09.2026).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Лінія факту",
+     "source_url": "https://liniyafaktu.com.ua/stylnyy-french/",
+     "quote": "Полігель і нарощування вимагають стабільної руки, досвіду роботи з формами і розуміння архітектури нігтя.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": false,
+     "why_off": "новостной портал, текст похож на SEO-рерайт"
+    },
+    {
+     "id": "nail-kb-048",
+     "kind": "materials",
+     "need": [],
+     "sub": false,
+     "service": "Камуфлююча база",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Камуфлююча база — це різновид основи для гель-лаку з помірною кількістю кольорового пігменту (Kodi Professional).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Kodi Professional",
+     "source_url": "https://kodi-professional.ua/uk/baza-i-top-dlya-gel-laka/bazatop-dlya-gel-lakuquot-french-quot/",
+     "quote": "Камуфлююча база — один з різновидів основи для гель-лаку, в який додано в помірній кількості кольоровий пігмент.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-049",
+     "kind": "materials",
+     "need": [],
+     "sub": false,
+     "service": "Камуфлююча база у френчі та baby boomer",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Камуфлюючі бази найчастіше використовують як тло у французькому манікюрі або в дизайні baby boomer (Kodi Professional).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Kodi Professional",
+     "source_url": "https://kodi-professional.ua/uk/baza-i-top-dlya-gel-laka/bazatop-dlya-gel-lakuquot-french-quot/",
+     "quote": "камуфлюючі бази використовують як тло у французькому манікюрі або в дизайні baby boomer",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-050",
+     "kind": "materials",
+     "need": [],
+     "sub": false,
+     "service": "Інструмент для лінії посмішки",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Лінію посмішки малюють пензлем-лайнером, тонким пензлем для гель-лаку або переносять стемпінговою пластиною (блог бренду DO IT).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "DO IT (doit-nails.com.ua)",
+     "source_url": "https://doit-nails.com.ua/french-na-nihtiakh-povnyi-haid-pro-vydy-formy-y-tekhniky/",
+     "quote": "Для малювання лінії усмішки: пензль-лайнер, тонкий пензль для гель лаку або стемпінгова пластина.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-051",
+     "kind": "materials",
+     "need": [
+      "fr_classic"
+     ],
+     "sub": true,
+     "service": "Топ для френчу",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Для френчу радять топ з UV-фільтрами: він захищає білий кінчик від жовтіння на сонці (блог бренду DO IT).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "DO IT (doit-nails.com.ua)",
+     "source_url": "https://doit-nails.com.ua/french-na-nihtiakh-povnyi-haid-pro-vydy-formy-y-tekhniky/",
+     "quote": "Для французького дизайну вибирай топ з UV-фільтрами – він захищає білий кінчик від жовтіння під сонцем.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-052",
+     "kind": "materials",
+     "need": [],
+     "sub": false,
+     "service": "Пензель для френчу",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Для лінії посмішки підходить пензель з коротким ворсом — не довше 8 мм — і тонким кінчиком (блог STALEKS).",
+     "nums": [
+      "8"
+     ],
+     "salon": null,
+     "city": null,
+     "source_name": "STALEKS (блог)",
+     "source_url": "https://staleks.ua/ua/blog/skhema-frencha-abo-yak-zrobiti-frantsuzkiy-manikyur.html",
+     "quote": "Довжина ворсу: не більше 8 мм, щоб забезпечити точність рухів.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-053",
+     "kind": "materials",
+     "need": [],
+     "sub": false,
+     "service": "Гель-фарба для стемпінгу лінії",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Якщо лінію френчу переносять стемпінгом, беруть щільну гель-фарбу або спеціальний лак для стемпінгу, який не розтікається і дає чіткий відбиток (блог бренду DO IT).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "DO IT (doit-nails.com.ua)",
+     "source_url": "https://doit-nails.com.ua/french-na-nihtiakh-povnyi-haid-pro-vydy-formy-y-tekhniky/",
+     "quote": "Для стемпінгу використовують щільну гель-фарбу або спеціальний лак для стемпінгу, що не розтікається",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-054",
+     "kind": "difficulty",
+     "need": [
+      "fr_micro"
+     ],
+     "sub": true,
+     "service": "Тонкий (мікро) френч",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Тонкий френч технічно один із найскладніших варіантів: похибка навіть у 0,5 мм уже помітна, тому потрібен лайнер або тонкий пензель (блог бренду DO IT).",
+     "nums": [
+      "0,5"
+     ],
+     "salon": null,
+     "city": null,
+     "source_name": "DO IT (doit-nails.com.ua)",
+     "source_url": "https://doit-nails.com.ua/french-na-nihtiakh-povnyi-haid-pro-vydy-formy-y-tekhniky/",
+     "quote": "Технічно тонкий французький манікюр – один із найскладніших варіантів.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-055",
+     "kind": "difficulty",
+     "need": [
+      "long"
+     ],
+     "sub": false,
+     "service": "Deep french на довгому квадраті та «балерині»",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "На довгому квадраті та «балерині» френч зазвичай роблять у варіанті deep french, де лінія посмішки йде по верхній частині нігтя; це складніша техніка і в роботі, і в носінні («Фронт Ньюс», 23.09.2026).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Фронт Ньюс",
+     "source_url": "https://frontnewsua.com.ua/manikyur-2024-french/",
+     "quote": "Це складніша техніка і в роботі, і в носінні",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": false,
+     "why_off": "новостной портал, текст похож на SEO-рерайт"
+    },
+    {
+     "id": "nail-kb-056",
+     "kind": "difficulty",
+     "need": [
+      "fr_double"
+     ],
+     "sub": true,
+     "service": "Подвійний френч",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "У подвійному френчі тонким пензлем малюють класичний кант і паралельну лінію нижче; важливо, щоб обидві були однакової товщини (блог «Перші Леді»).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Перші Леді (блог)",
+     "source_url": "https://pershiledy.com/blog/franczuzkij-manikyur-trendi-2025-2026-pokrokova-tehnika-ta-100-idej-dizajnu",
+     "quote": "спочатку класичний кант, потім – паралельну лінію нижче. Важливо робити їх однакової товщини.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-057",
+     "kind": "difficulty",
+     "need": [
+      "extended"
+     ],
+     "sub": false,
+     "service": "Викладний френч на нарощених нігтях",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Викладний френч на нарощених нігтях складається з кількох етапів: спочатку камуфлювальним гелем або акригелем моделюють подовження нігтьового ложа і формують чіткий борт лінії посмішки (блог бренду DO IT).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "DO IT (doit-nails.com.ua)",
+     "source_url": "https://doit-nails.com.ua/french-na-nihtiakh-povnyi-haid-pro-vydy-formy-y-tekhniky/",
+     "quote": "Під час викладного французького манікюру спочатку моделюють подовження нігтьового ложа камуфлювальним гелем або акригелем.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-058",
+     "kind": "difficulty",
+     "need": [],
+     "sub": false,
+     "service": "Малювання лінії посмішки в салоні",
+     "min": 15,
+     "max": 25,
+     "unit": "хв",
+     "text": "Малювання лінії посмішки — найвідповідальніший етап френчу; у майстра на нього йде 15–25 хвилин («Фронт Ньюс», 23.09.2026).",
+     "nums": [
+      "15",
+      "25"
+     ],
+     "salon": null,
+     "city": null,
+     "source_name": "Фронт Ньюс",
+     "source_url": "https://frontnewsua.com.ua/manikyur-2024-french/",
+     "quote": "Малювання лінії посмішки (15–25 хв). Найвідповідальніший етап.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": false,
+     "why_off": "новостной портал, текст похож на SEO-рерайт"
+    },
+    {
+     "id": "nail-kb-059",
+     "kind": "care",
+     "need": [],
+     "sub": false,
+     "service": "Олія для кутикули",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Олію для кутикули радять наносити щовечора: вона тримає шкіру навколо нігтя м'якою (Beauty PROF).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Beauty PROF",
+     "source_url": "https://beautyprof.in.ua/frantsuzkyy-manikyur-klasyka-ta-suchasni-variatsiyi/",
+     "quote": "наносьте олію для кутикули щовечора",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-060",
+     "kind": "care",
+     "need": [],
+     "sub": false,
+     "service": "Рукавички",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Під час миття посуду й прибирання радять користуватися рукавичками і не відкривати банки та коробки нігтями, бо удар припадає на край покриття (Beauty PROF).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Beauty PROF",
+     "source_url": "https://beautyprof.in.ua/frantsuzkyy-manikyur-klasyka-ta-suchasni-variatsiyi/",
+     "quote": "користуйтеся рукавичками під час миття посуду й прибирання",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-061",
+     "kind": "care",
+     "need": [],
+     "sub": false,
+     "service": "Щоденний догляд між візитами",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "У щоденному догляді за руками з гель-лаком допоможуть олія для кутикули та звичайний крем для рук (Новини.LIVE, 12.11.2026).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Новини.LIVE",
+     "source_url": "https://novyny.live/moda/iak-chasto-mozhna-robiti-manikiur-iz-gel-lakom-chi-potribni-perervi-353965.html",
+     "quote": "У щоденному догляді допоможуть олія для кутикули та звичайний крем для рук",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-062",
+     "kind": "care",
+     "need": [
+      "fr_classic"
+     ],
+     "sub": true,
+     "service": "Олійка і білий кінчик",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Олійку варто наносити лише на шкіру кутикули, а не на покриття: жири з доглядових засобів можуть змінювати відтінок білого кінчика (блог бренду DO IT).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "DO IT (doit-nails.com.ua)",
+     "source_url": "https://doit-nails.com.ua/french-na-nihtiakh-povnyi-haid-pro-vydy-formy-y-tekhniky/",
+     "quote": "Олійку наноси лише на шкіру кутикули, не на покриття",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "nail-kb-063",
+     "kind": "care",
+     "need": [],
+     "sub": false,
+     "service": "Рукавички для домашніх справ",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Щоб не пошкодити покриття, під час домашніх робіт радять носити рукавички (Manik Fest).",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Manik Fest",
+     "source_url": "https://manik-fest.com.ua/dyzain-nihtiv/frantsuzkyi-manikiur.html",
+     "quote": "Носіть рукавички під час виконання домашніх робіт, щоб уникнути пошкодження лаку.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    }
+   ],
+   "notes": []
+  },
+  "hair-color": {
+   "topic_re": "highlight|мелір",
+   "family": [
+    "highlights",
+    "balayage"
+   ],
+   "card_prompt": "Look at the hair colouring in the photo and classify it for an editor. Only what is really visible; do not guess. Answer in English, JSON only:\n{\"family\":\"highlights|balayage|full_colour|other\",\"subtypes\":[\"hl_fine|hl_classic|hl_chunky|face_framing\"],\"length\":\"short|medium|long\",\"tone\":\"warm|cool|neutral\",\"contrast\":\"low|medium|high\",\"root\":\"root_soft|root_close|unclear\",\"colours\":[\"base and lightened colours, 2-4 words each\"],\"conf\":{\"family\":\"high|medium|low\",\"subtype\":\"high|medium|low\",\"length\":\"high|medium|low\"}}\nDefinitions. family: highlights – separate lightened strands that can be traced from the upper part of the hair downwards; balayage – a painted gradient where the top stays dark and the lengths and ends are lighter (balayage, shatush, ombre); full_colour – one even colour. subtypes (zero, one or several): hl_fine – very fine frequent strands (babylights); hl_classic – medium strands; hl_chunky – wide contrasting ribbons; face_framing – clearly brighter strands around the face. length: short – above the shoulders; medium – shoulders to collarbone; long – below the collarbone. root: root_soft – the root area stays dark and blends softly, lightening starts some centimetres below; root_close – lightened strands start right at the parting. conf.family – how sure you are of the family; conf.subtype – how sure you are of the subtypes; use \"high\" only when the strands and the root area are clearly visible, \"low\" when the view (from the back, strong styling, filter, artificial light) makes it a guess.",
+   "angles": [
+    {
+     "id": "price",
+     "ru": "цена в салоне",
+     "q": "Скільки це коштує в салоні?",
+     "task": "дай читачці орієнтир ціни на таке фарбування: від чого залежить вартість саме цього варіанта (довжина й густота волосся, скільки пасом освітлено, чи потрібне тонування – лише те, що випливає з картки); ціну бери тільки з факту бази нижче",
+     "kinds": [
+      "price"
+     ],
+     "min": 3,
+     "max": 4,
+     "w": {
+      "face_framing": 1,
+      "long": 0.5,
+      "contrast_high": 0.5
+     },
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "time",
+     "ru": "сколько времени в кресле",
+     "q": "Скільки часу це займе в салоні?",
+     "task": "скажи, скільки часу закласти на таке фарбування і що в цьому варіанті (довжина, кількість і тонкість пасом – за карткою) робить роботу довшою; тривалість бери тільки з факту бази нижче",
+     "kinds": [
+      "time"
+     ],
+     "min": 3,
+     "max": 4,
+     "w": {
+      "long": 1,
+      "hl_fine": 1,
+      "contrast_high": 0.5
+     },
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "home",
+     "ru": "дома или в салоне",
+     "q": "Чи можна зробити це вдома?",
+     "task": "скажи чесно, що з цього варіанта реально зробити чи підтримати вдома, а що лишається роботою майстра, і чому; спирайся на факт бази нижче",
+     "kinds": [
+      "home"
+     ],
+     "min": 2,
+     "max": 3,
+     "w": {
+      "short": 2,
+      "contrast_low": 0.5
+     },
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "refresh",
+     "ru": "как часто обновлять",
+     "q": "Як часто це доведеться оновлювати?",
+     "task": "скажи, як часто доведеться оновлювати саме такий варіант і що в ньому (відстань пасом від коренів, контраст, тон – за карткою) на це впливає; терміни бери тільки з факту бази нижче",
+     "kinds": [
+      "refresh"
+     ],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "root_soft": 1.5,
+      "root_close": 1.5,
+      "cool": 1,
+      "contrast_high": 0.5
+     },
+     "block": [
+      "upkeep"
+     ],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "care",
+     "ru": "уход дома",
+     "q": "Як доглядати за цим удома?",
+     "task": "скажи, як доглядати вдома за таким фарбуванням, щоб тон пасом і блиск трималися довше; спирайся на факт бази нижче; нічого про здоров’я волосся",
+     "kinds": [
+      "care"
+     ],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "cool": 1.5,
+      "contrast_high": 0.5
+     },
+     "block": [
+      "upkeep"
+     ],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "base",
+     "ru": "на какой исходный цвет и длину",
+     "q": "На який вихідний колір і довжину це лягає?",
+     "task": "скажи, на якому вихідному кольорі й довжині такий варіант вийде найчистіше і що варто знати власниці темного волосся ще до запису; спирайся на факт бази нижче",
+     "kinds": [
+      "base"
+     ],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "contrast_high": 1.5,
+      "cool": 0.5,
+      "medium": 1
+     },
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "styling",
+     "ru": "укладка",
+     "q": "Як це укладати?",
+     "task": "скажи, з якою укладкою цей варіант виглядає найвиразніше і що зміниться, якщо волосся носити інакше (пряме замість хвиль чи навпаки); спирайся на факт бази нижче",
+     "kinds": [
+      "styling"
+     ],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "hl_fine": 1.5
+     },
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "lifestyle",
+     "ru": "кому не подойдёт по образу жизни",
+     "q": "Кому це не підійде за способом життя?",
+     "task": "скажи, якому способу життя цей варіант підходить, а якому ні: як часто доведеться бувати в салоні, скільки уваги він просить удома, як поводиться з частим миттям чи сонцем – лише те, що випливає з картки (контраст, відстань пасом від коренів, тон); заверши однією конкретною порадою: що змінити в цьому варіанті (ширину пасом, контраст, відстань від коренів), щоб він пасував до щільнішого графіка; жодних оцінок зовнішності",
+     "kinds": [],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "contrast_high": 1,
+      "root_close": 1,
+      "cool": 0.5
+     },
+     "block": [
+      "not_for"
+     ],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "growout",
+     "ru": "как отрастает",
+     "q": "Як це відростатиме?",
+     "task": "скажи, як цей варіант виглядатиме, коли корені відростуть: що в ньому (м’який перехід біля коренів, тонкість пасом, контраст) робить межу помітною або непомітною і про що попросити майстра, щоб відростання було спокійнішим; без чисел і термінів",
+     "kinds": [],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "root_soft": 1.5,
+      "root_close": 1,
+      "contrast_low": 0.5
+     },
+     "block": [
+      "upkeep"
+     ],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "tone",
+     "ru": "тон и с чем сочетается",
+     "q": "Який це тон і з чим він поєднується?",
+     "task": "скажи, який тон мають пасма (теплий, холодний, нейтральний – за карткою) і як він змінюється за різного світла; з якими кольорами одягу біля обличчя він виглядає чистішим; дай одну конкретну дію: як перевірити тон до запису або що сказати майстрові, щоб отримати саме його",
+     "kinds": [],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "warm": 0.5,
+      "cool": 0.5,
+      "neutral": 0.5
+     },
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "ask",
+     "ru": "что сказать мастеру (список)",
+     "q": "Що сказати майстрові?",
+     "task": "це блок-інструкція: у полі p – одне-два речення про те, що в цьому варіанті найважливіше пояснити майстрові; у полі steps – 3-4 пункти: що саме сказати про ширину пасом, відстань від коренів, пасма біля обличчя й тон – усе за карткою",
+     "kinds": [],
+     "min": 0,
+     "max": 1,
+     "w": {},
+     "block": [
+      "say_to_master",
+      "checklist"
+     ],
+     "form": "list",
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "mistake",
+     "ru": "типичная ошибка",
+     "q": "Яку помилку тут легко зробити?",
+     "task": "назви одну помилку, якої легко припуститися, замовляючи саме такий варіант (ширина пасом, контраст, відстань від коренів), як її видно на волоссі й що сказати майстрові, щоб її уникнути",
+     "kinds": [],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "contrast_high": 1,
+      "face_framing": 0.5
+     },
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "compare",
+     "ru": "сравнение с соседним",
+     "q": "Чим це відрізняється від попереднього?",
+     "task": "порівняй із попереднім варіантом (його названо нижче; у тексті назви його за тоном і шириною пасом, не за номером): що тут зроблено інакше і за якої умови обрати цей варіант, а за якої той",
+     "kinds": [],
+     "min": 0,
+     "max": 2,
+     "w": {},
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "detail",
+     "ru": "одна деталь",
+     "q": "Яка деталь тут головна?",
+     "task": "обери ОДНУ деталь фарбування (пасма біля обличчя, світлі кінчики, темна маківка, окреме яскраве пасмо) і поясни, що вона робить і що буде без неї; скажи, як саме попросити про неї майстра (ширина, місце, наскільки світліше за решту); решту не переказуй",
+     "kinds": [],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "face_framing": 1.5
+     },
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "swap",
+     "ru": "более простая альтернатива",
+     "q": "Чим це замінити простішим?",
+     "task": "назви, що в цьому варіанті найскладніше чи найдорожче в підтримці, і простішу заміну: що від задуму збережеться, а що зміниться у вигляді",
+     "kinds": [],
+     "min": 0,
+     "max": 2,
+     "w": {
+      "contrast_high": 1
+     },
+     "block": [
+      "substitute"
+     ],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    },
+    {
+     "id": "what_why",
+     "ru": "из чего собрано",
+     "q": "З чого складається цей варіант?",
+     "task": "поясни, з чого складається цей варіант (база, ширина й розташування пасом, тон) і що саме в цьому поєднанні дає охайний результат; назви точні слова, якими це замовити майстрові на власну довжину й густоту",
+     "kinds": [],
+     "min": 0,
+     "max": 2,
+     "w": {},
+     "block": [],
+     "form": null,
+     "fact_optional": false,
+     "need": []
+    }
+   ],
+   "facts": [
+    {
+     "id": "hcol-kb-001",
+     "kind": "price",
+     "need": [
+      "highlights",
+      "face_framing",
+      "short"
+     ],
+     "sub": true,
+     "service": "Sunlight мелірування (коротке волосся)",
+     "min": 4200,
+     "max": 5250,
+     "unit": "грн",
+     "text": "У київській мережі салонів BACKSTAGE Sunlight мелірування (освітлюють приблизно третину волосся з акцентом біля обличчя) на коротке волосся коштує 4200–5250 грн; тонування й укладання прямого волосся входять у вартість (сайт мережі, грудень 2026).",
+     "nums": [
+      "4200",
+      "5250"
+     ],
+     "salon": "BACKSTAGE",
+     "city": "Київ",
+     "source_name": "backstage.ua",
+     "source_url": "https://backstage.ua/services/female/hair/colouring/meliruvannya-sunlight/",
+     "quote": "У BACKSTAGE в Києві Sunlight мелірування на коротке волосся коштує 4 200–5 250 грн.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-002",
+     "kind": "price",
+     "need": [
+      "balayage"
+     ],
+     "sub": false,
+     "service": "Каліфорнійське мелірування / балаяж",
+     "min": 5400,
+     "max": 6800,
+     "unit": "грн",
+     "text": "У салоні BACKSTAGE TEREMKY в Києві каліфорнійське мелірування / балаяж коштує 5400–6800 грн; остаточна сума залежить від довжини волосся і категорії майстра (сайт мережі, грудень 2026).",
+     "nums": [
+      "5400",
+      "6800"
+     ],
+     "salon": "BACKSTAGE",
+     "city": "Київ",
+     "source_name": "backstage.ua",
+     "source_url": "https://backstage.ua/services/backstage-teremky/female/hair/colouring/kalifornijske-meliruvannya/",
+     "quote": "5 400 - 6 800₴",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-003",
+     "kind": "price",
+     "need": [
+      "airtouch"
+     ],
+     "sub": true,
+     "service": "Air Touch",
+     "min": 9500,
+     "max": 13100,
+     "unit": "грн",
+     "text": "У київській мережі BACKSTAGE фарбування Air Touch коштує 9500–13 100 грн залежно від довжини й густоти волосся та категорії майстра; тонування й укладання входять у вартість (сайт мережі, грудень 2026).",
+     "nums": [
+      "13100",
+      "9500"
+     ],
+     "salon": "BACKSTAGE",
+     "city": "Київ",
+     "source_name": "backstage.ua",
+     "source_url": "https://backstage.ua/services/female/hair/colouring/farbuvannya-air-touch/",
+     "quote": "На сторінці Air Touch у BACKSTAGE в Києві вказано діапазон 9 500–13 100 грн.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-004",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Тонування",
+     "min": 2400,
+     "max": 3300,
+     "unit": "грн",
+     "text": "У київській мережі BACKSTAGE салонне тонування волосся коштує 2400–3300 грн; сума залежить від довжини, густоти волосся і категорії майстра (сайт мережі, грудень 2026).",
+     "nums": [
+      "2400",
+      "3300"
+     ],
+     "salon": "BACKSTAGE",
+     "city": "Київ",
+     "source_name": "backstage.ua",
+     "source_url": "https://backstage.ua/services/female/hair/colouring/tonuvannya/",
+     "quote": "2 400 - 3 300₴",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-005",
+     "kind": "price",
+     "need": [
+      "highlights",
+      "short"
+     ],
+     "sub": false,
+     "service": "Мелірування, 1 довжина до 15 см",
+     "min": 6400,
+     "max": 6400,
+     "unit": "грн",
+     "text": "У київському салоні Fast Line Studio мелірування на волосся до 15 см коштує 6400 грн (прайс салону, грудень 2026).",
+     "nums": [
+      "15",
+      "6400"
+     ],
+     "salon": "Fast Line Studio",
+     "city": "Київ",
+     "source_name": "fastline.studio",
+     "source_url": "https://fastline.studio/services/coloring/",
+     "quote": "1 довжина до 15см 180 хв 6400 UAH",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-006",
+     "kind": "price",
+     "need": [
+      "highlights",
+      "medium"
+     ],
+     "sub": false,
+     "service": "Мелірування, 3 довжина 25-35 см",
+     "min": 8700,
+     "max": 8700,
+     "unit": "грн",
+     "text": "У київському салоні Fast Line Studio мелірування на волосся 25–35 см коштує 8700 грн (прайс салону, грудень 2026).",
+     "nums": [
+      "25",
+      "35",
+      "8700"
+     ],
+     "salon": "Fast Line Studio",
+     "city": "Київ",
+     "source_name": "fastline.studio",
+     "source_url": "https://fastline.studio/services/coloring/",
+     "quote": "3 довжина 25-35 см 240 хв 8700 UAH",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-007",
+     "kind": "price",
+     "need": [
+      "highlights",
+      "long"
+     ],
+     "sub": false,
+     "service": "Мелірування, 5 довжина від 45 см",
+     "min": 10550,
+     "max": 10550,
+     "unit": "грн",
+     "text": "У київському салоні Fast Line Studio мелірування на волосся від 45 см коштує 10 550 грн (прайс салону, грудень 2026).",
+     "nums": [
+      "10550",
+      "45"
+     ],
+     "salon": "Fast Line Studio",
+     "city": "Київ",
+     "source_name": "fastline.studio",
+     "source_url": "https://fastline.studio/services/coloring/",
+     "quote": "5 довжина від 45 см 300 хв 10550 UAH",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-008",
+     "kind": "price",
+     "need": [
+      "face_framing"
+     ],
+     "sub": true,
+     "service": "Контуринг: Освітлення і тонування пасм за контуром обличчя",
+     "min": 3100,
+     "max": 5050,
+     "unit": "грн",
+     "text": "У київському салоні Fast Line Studio контуринг (освітлення і тонування пасм за контуром обличчя) коштує від 3100 грн на волосся до 15 см до 5050 грн на волосся від 45 см (прайс салону, грудень 2026).",
+     "nums": [
+      "15",
+      "3100",
+      "45",
+      "5050"
+     ],
+     "salon": "Fast Line Studio",
+     "city": "Київ",
+     "source_name": "fastline.studio",
+     "source_url": "https://fastline.studio/services/coloring/",
+     "quote": "Контуринг: Освітлення і тонування пасм за контуром обличчя від 200 хв від 3100 UAH",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": false,
+     "why_off": "числа цены не стоят в цитате"
+    },
+    {
+     "id": "hcol-kb-009",
+     "kind": "price",
+     "need": [
+      "airtouch",
+      "medium"
+     ],
+     "sub": true,
+     "service": "AirTouch, 3 довжина 25-35 см",
+     "min": 10230,
+     "max": 10230,
+     "unit": "грн",
+     "text": "У київському салоні Fast Line Studio AirTouch на волосся 25–35 см коштує 10 230 грн (прайс салону, грудень 2026).",
+     "nums": [
+      "10230",
+      "25",
+      "35"
+     ],
+     "salon": "Fast Line Studio",
+     "city": "Київ",
+     "source_name": "fastline.studio",
+     "source_url": "https://fastline.studio/services/coloring/",
+     "quote": "3 довжина 25-35 см 300 хв 10230 UAH",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-010",
+     "kind": "price",
+     "need": [
+      "airtouch",
+      "long"
+     ],
+     "sub": true,
+     "service": "AirTouch, 5 довжина від 45 см",
+     "min": 13750,
+     "max": 13750,
+     "unit": "грн",
+     "text": "У київському салоні Fast Line Studio AirTouch на волосся від 45 см коштує 13 750 грн (прайс салону, грудень 2026).",
+     "nums": [
+      "13750",
+      "45"
+     ],
+     "salon": "Fast Line Studio",
+     "city": "Київ",
+     "source_name": "fastline.studio",
+     "source_url": "https://fastline.studio/services/coloring/",
+     "quote": "5 довжина від 45 см 420 хв 13750 UAH",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-011",
+     "kind": "price",
+     "need": [
+      "balayage"
+     ],
+     "sub": false,
+     "service": "Омбре, Балаяж, Шатуш, Сомбре, Total blond",
+     "min": 6400,
+     "max": 10550,
+     "unit": "грн",
+     "text": "У київському салоні Fast Line Studio омбре, балаяж або шатуш коштують від 6400 грн на волосся до 15 см до 10 550 грн на волосся від 45 см (прайс салону, грудень 2026).",
+     "nums": [
+      "10550",
+      "15",
+      "45",
+      "6400"
+     ],
+     "salon": "Fast Line Studio",
+     "city": "Київ",
+     "source_name": "fastline.studio",
+     "source_url": "https://fastline.studio/services/coloring/",
+     "quote": "Омбре, Балаяж, Шатуш, Сомбре, Total blond від 180 хв від 6400 UAH",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": false,
+     "why_off": "числа цены не стоят в цитате"
+    },
+    {
+     "id": "hcol-kb-012",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Тонування волосся GOLDWELL/WELLA",
+     "min": 1950,
+     "max": 4450,
+     "unit": "грн",
+     "text": "У київському салоні Fast Line Studio тонування волосся коштує від 1950 грн (коріння) до 4450 грн на волосся від 45 см (прайс салону, грудень 2026).",
+     "nums": [
+      "1950",
+      "4450",
+      "45"
+     ],
+     "salon": "Fast Line Studio",
+     "city": "Київ",
+     "source_name": "fastline.studio",
+     "source_url": "https://fastline.studio/services/coloring/",
+     "quote": "Тонування волосся GOLDWELL/WELLA від 80 хв від 1950 UAH",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": false,
+     "why_off": "числа цены не стоят в цитате"
+    },
+    {
+     "id": "hcol-kb-013",
+     "kind": "price",
+     "need": [
+      "highlights"
+     ],
+     "sub": false,
+     "service": "Мелірування по всій голові з тонуванням, укладка",
+     "min": 12000,
+     "max": 15000,
+     "unit": "грн",
+     "text": "У київському салоні Kika-Style мелірування по всій голові з тонуванням і укладкою коштує 12 000–15 000 грн, без тонування — 8800–12 000 грн (прайс салону, грудень 2026).",
+     "nums": [
+      "12000",
+      "15000",
+      "8800"
+     ],
+     "salon": "Kika-Style",
+     "city": "Київ",
+     "source_name": "kika-style.com.ua",
+     "source_url": "https://kika-style.com.ua/ua/melirovanie-volos/",
+     "quote": "МЕЛІРУВАННЯ З ТОНУВАННЯМ, УКЛАДКА 12000 - 15000",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-014",
+     "kind": "price",
+     "need": [
+      "face_framing"
+     ],
+     "sub": true,
+     "service": "Часткове мелірування, контурінг, скандінавська лінія: мелірування з тонуванням, укладка",
+     "min": 8000,
+     "max": 9500,
+     "unit": "грн",
+     "text": "У київському салоні Kika-Style часткове мелірування або контуринг пасом біля обличчя з тонуванням і укладкою коштує 8000–9500 грн, без тонування — 6500–7500 грн (прайс салону, грудень 2026).",
+     "nums": [
+      "6500",
+      "7500",
+      "8000",
+      "9500"
+     ],
+     "salon": "Kika-Style",
+     "city": "Київ",
+     "source_name": "kika-style.com.ua",
+     "source_url": "https://kika-style.com.ua/ua/melirovanie-volos/",
+     "quote": "МЕЛІРУВАННЯ З ТОНУВАННЯМ, УКЛАДКА 8000 - 9500",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-015",
+     "kind": "price",
+     "need": [
+      "airtouch"
+     ],
+     "sub": true,
+     "service": "Складні комбіновані фарбування: мелірування в техніках Airtouch, Handtouch, Shatush + тонування",
+     "min": 17000,
+     "max": 20000,
+     "unit": "грн",
+     "text": "У київському салоні Kika-Style комбіноване мелірування в техніках Airtouch, Handtouch або Shatush з тонуванням на середнє та довге волосся коштує 17 000–20 000 грн, інтенсивний догляд включено в послугу (прайс салону, грудень 2026).",
+     "nums": [
+      "17000",
+      "20000"
+     ],
+     "salon": "Kika-Style",
+     "city": "Київ",
+     "source_name": "kika-style.com.ua",
+     "source_url": "https://kika-style.com.ua/ua/melirovanie-volos/",
+     "quote": "В один тон або з розтяжкою / Рельєфна техніка: 17000 - 20000",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-016",
+     "kind": "price",
+     "need": [
+      "hl_fine"
+     ],
+     "sub": true,
+     "service": "Babylights / дрібне мелірування (окремої ціни немає)",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "У київському салоні Kika-Style ціна не залежить від виду мелірування (густе, дрібне, на фользі, аіртач): її визначають кількість освітлених пасом і складність дизайну, тож бебілайтс рахують як повне або часткове мелірування.",
+     "nums": [],
+     "salon": "Kika-Style",
+     "city": "Київ",
+     "source_name": "kika-style.com.ua",
+     "source_url": "https://kika-style.com.ua/ua/melirovanie-volos/",
+     "quote": "Ціна на послугу не залежить від виду мелірування, вона визначається кількістю освітлених пасом і складністю дизайну.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-017",
+     "kind": "price",
+     "need": [
+      "highlights",
+      "short"
+     ],
+     "sub": false,
+     "service": "Фарбування омбре, балаяж, мелірування коротке волосся",
+     "min": 4000,
+     "max": 5500,
+     "unit": "грн",
+     "text": "У київському салоні MIRA омбре, балаяж або мелірування на коротке волосся коштує 4000–5500 грн; вартість залежить від категорії майстра та кількості витрачених матеріалів (прайс салону, грудень 2026).",
+     "nums": [
+      "4000",
+      "5500"
+     ],
+     "salon": "MIRA",
+     "city": "Київ",
+     "source_name": "mirasalon.com.ua",
+     "source_url": "https://mirasalon.com.ua/uk/farbuvannya/",
+     "quote": "Фарбування омбре, балаяж, мелірування коротке волосся 4000 ₴ 5500 ₴",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-018",
+     "kind": "price",
+     "need": [
+      "highlights",
+      "long"
+     ],
+     "sub": false,
+     "service": "Фарбування омбре, балаяж, мелірування довге волосся",
+     "min": 5500,
+     "max": 8500,
+     "unit": "грн",
+     "text": "У київському салоні MIRA омбре, балаяж або мелірування на довге волосся коштує 5500–8500 грн; вартість залежить від категорії майстра та кількості витрачених матеріалів (прайс салону, грудень 2026).",
+     "nums": [
+      "5500",
+      "8500"
+     ],
+     "salon": "MIRA",
+     "city": "Київ",
+     "source_name": "mirasalon.com.ua",
+     "source_url": "https://mirasalon.com.ua/uk/farbuvannya/",
+     "quote": "Фарбування омбре, балаяж, мелірування довге волосся 5500 ₴ 8500 ₴",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-019",
+     "kind": "price",
+     "need": [
+      "airtouch",
+      "long"
+     ],
+     "sub": true,
+     "service": "Фарбування AIR TOUCH | blond довге волосся",
+     "min": 9500,
+     "max": 16000,
+     "unit": "грн",
+     "text": "У київському салоні MIRA фарбування AIR TOUCH на довге волосся коштує 9500–16 000 грн, на коротке — 7500–12 000 грн (прайс салону, грудень 2026).",
+     "nums": [
+      "12000",
+      "16000",
+      "7500",
+      "9500"
+     ],
+     "salon": "MIRA",
+     "city": "Київ",
+     "source_name": "mirasalon.com.ua",
+     "source_url": "https://mirasalon.com.ua/uk/farbuvannya/",
+     "quote": "Фарбування AIR TOUCH | blond довге волосся 9500 ₴ 16000 ₴",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-020",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Тонування волосся",
+     "min": 1800,
+     "max": 2500,
+     "unit": "грн",
+     "text": "У київському салоні MIRA тонування волосся коштує 1800–2500 грн (прайс салону, грудень 2026).",
+     "nums": [
+      "1800",
+      "2500"
+     ],
+     "salon": "MIRA",
+     "city": "Київ",
+     "source_name": "mirasalon.com.ua",
+     "source_url": "https://mirasalon.com.ua/uk/farbuvannya/",
+     "quote": "Тонування волосся 1800 ₴ 2500 ₴",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-021",
+     "kind": "price",
+     "need": [
+      "highlights"
+     ],
+     "sub": false,
+     "service": "Мелірування, 1 довжина",
+     "min": 4000,
+     "max": 4500,
+     "unit": "грн",
+     "text": "У київському салоні Special мелірування на 1 довжину волосся коштує 4000 грн у топ-стиліста і 4500 грн в арт-стиліста (прайс салону, грудень 2026).",
+     "nums": [
+      "1",
+      "4000",
+      "4500"
+     ],
+     "salon": "Special",
+     "city": "Київ",
+     "source_name": "special-salon.com",
+     "source_url": "https://www.special-salon.com/perukarski-poslugy/",
+     "quote": "Мелірування 1 довжина топ-стиліст 4000 ₴ арт-стиліст/арт-директор 4500 ₴",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-022",
+     "kind": "price",
+     "need": [
+      "highlights"
+     ],
+     "sub": false,
+     "service": "Мелірування, 4 довжина",
+     "min": 8000,
+     "max": 8500,
+     "unit": "грн",
+     "text": "У київському салоні Special мелірування на 4 довжину волосся (найдовша в прайсі) коштує 8000–8500 грн залежно від категорії майстра (прайс салону, грудень 2026).",
+     "nums": [
+      "4",
+      "8000",
+      "8500"
+     ],
+     "salon": "Special",
+     "city": "Київ",
+     "source_name": "special-salon.com",
+     "source_url": "https://www.special-salon.com/perukarski-poslugy/",
+     "quote": "4 довжина топ-стиліст 8000 ₴ арт-стиліст/арт-директор 8500 ₴",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-023",
+     "kind": "price",
+     "need": [
+      "balayage"
+     ],
+     "sub": false,
+     "service": "Шатуш/Балаяж, 1-2 довжина",
+     "min": 6000,
+     "max": 7000,
+     "unit": "грн",
+     "text": "У київському салоні Special шатуш або балаяж на 1–2 довжину волосся коштує 6000–7000 грн залежно від категорії майстра (прайс салону, грудень 2026).",
+     "nums": [
+      "1",
+      "2",
+      "6000",
+      "7000"
+     ],
+     "salon": "Special",
+     "city": "Київ",
+     "source_name": "special-salon.com",
+     "source_url": "https://www.special-salon.com/perukarski-poslugy/",
+     "quote": "Шатуш/Балаяж 1-2 довжина стиліст 6000 ₴ топ-стиліст 6500 ₴ арт-стиліст/арт-директор 7000 ₴",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-024",
+     "kind": "price",
+     "need": [
+      "airtouch"
+     ],
+     "sub": true,
+     "service": "Аертач, 1 довжина",
+     "min": 6000,
+     "max": 7000,
+     "unit": "грн",
+     "text": "У київському салоні Special аіртач на 1 довжину волосся коштує 6000–7000 грн залежно від категорії майстра (прайс салону, грудень 2026).",
+     "nums": [
+      "1",
+      "6000",
+      "7000"
+     ],
+     "salon": "Special",
+     "city": "Київ",
+     "source_name": "special-salon.com",
+     "source_url": "https://www.special-salon.com/perukarski-poslugy/",
+     "quote": "Аертач 1 довжина стиліст 6000 ₴ топ-стиліст 6500 ₴ арт-стиліст/арт-директор 7000 ₴",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-025",
+     "kind": "price",
+     "need": [
+      "highlights",
+      "medium"
+     ],
+     "sub": false,
+     "service": "Каліфорнійське мелірування волосся з укладкою, III довжина (по плечі)",
+     "min": 7100,
+     "max": 7100,
+     "unit": "грн",
+     "text": "У київському салоні Wizard каліфорнійське мелірування з укладкою на волосся по плечі (III довжина) коштує 7100 грн (прайс салону, грудень 2026).",
+     "nums": [
+      "7100"
+     ],
+     "salon": "Wizard",
+     "city": "Київ",
+     "source_name": "wizard-salon.com.ua",
+     "source_url": "https://wizard-salon.com.ua/uk/price/",
+     "quote": "Каліфорнійське мелірування волосся з укладкою (La biosthetique, Wella) 4800 6100 7100 8100 9100 10100",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-026",
+     "kind": "price",
+     "need": [
+      "highlights",
+      "long"
+     ],
+     "sub": false,
+     "service": "Каліфорнійське мелірування волосся з укладкою, IV довжина (по лопатки)",
+     "min": 8100,
+     "max": 8100,
+     "unit": "грн",
+     "text": "У київському салоні Wizard каліфорнійське мелірування з укладкою на волосся по лопатки (IV довжина) коштує 8100 грн, на волосся по пояс — 9100 грн (прайс салону, грудень 2026).",
+     "nums": [
+      "8100",
+      "9100"
+     ],
+     "salon": "Wizard",
+     "city": "Київ",
+     "source_name": "wizard-salon.com.ua",
+     "source_url": "https://wizard-salon.com.ua/uk/price/",
+     "quote": "Каліфорнійське мелірування волосся з укладкою (La biosthetique, Wella) 4800 6100 7100 8100 9100 10100",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-027",
+     "kind": "price",
+     "need": [
+      "face_framing"
+     ],
+     "sub": true,
+     "service": "Фарбування контурінг з тонуванням та укладкою",
+     "min": 2800,
+     "max": 5100,
+     "unit": "грн",
+     "text": "У київському салоні Wizard контуринг пасом з тонуванням та укладкою коштує від 2800 грн на найкоротшу довжину до 5100 грн на найдовшу (прайс салону, грудень 2026).",
+     "nums": [
+      "2800",
+      "5100"
+     ],
+     "salon": "Wizard",
+     "city": "Київ",
+     "source_name": "wizard-salon.com.ua",
+     "source_url": "https://wizard-salon.com.ua/uk/price/",
+     "quote": "Фарбування контурінг з тонуванням та укладкою (La biosthetique, Wella) 2800 3300 3800 4100 4600 5100",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-028",
+     "kind": "price",
+     "need": [
+      "airtouch"
+     ],
+     "sub": true,
+     "service": "Airtouch фарбування прикорневий",
+     "min": 5900,
+     "max": 12500,
+     "unit": "грн",
+     "text": "У київському салоні Wizard прикореневий Airtouch (оновлення відрослої зони) коштує від 5900 грн на II довжину до 12 500 грн на VI довжину; повний Airtouch — від 6900 до 13 500 грн (прайс салону, грудень 2026).",
+     "nums": [
+      "12500",
+      "13500",
+      "5900",
+      "6900"
+     ],
+     "salon": "Wizard",
+     "city": "Київ",
+     "source_name": "wizard-salon.com.ua",
+     "source_url": "https://wizard-salon.com.ua/uk/price/",
+     "quote": "Airtouch фарбування прикорневий (La biosthetique, Wella) – 5900 8300 10200 11500 12500",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-029",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Тонування волосся з укладкою",
+     "min": 1900,
+     "max": 4200,
+     "unit": "грн",
+     "text": "У київському салоні Wizard тонування волосся з укладкою коштує від 1900 грн на найкоротшу довжину до 4200 грн на найдовшу (прайс салону, грудень 2026).",
+     "nums": [
+      "1900",
+      "4200"
+     ],
+     "salon": "Wizard",
+     "city": "Київ",
+     "source_name": "wizard-salon.com.ua",
+     "source_url": "https://wizard-salon.com.ua/uk/price/",
+     "quote": "Тонування волосся з укладкою (La biosthetique, Wella) 1900 2300 2700 3300 3800 4200",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-030",
+     "kind": "price",
+     "need": [
+      "highlights"
+     ],
+     "sub": false,
+     "service": "Мелірування волосся",
+     "min": 1800,
+     "max": 2650,
+     "unit": "грн",
+     "text": "У київському салоні Colorist мелірування волосся коштує від 1800 грн на 1 довжину до 2650 грн на 4 довжину (прайс салону, грудень 2026).",
+     "nums": [
+      "1",
+      "1800",
+      "2650",
+      "4"
+     ],
+     "salon": "Colorist",
+     "city": "Київ",
+     "source_name": "colorist.kiev.ua",
+     "source_url": "https://colorist.kiev.ua/price/",
+     "quote": "від 1800 ₴ 1 довжина волосся 1800 ₴",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": false,
+     "why_off": "числа цены не стоят в цитате"
+    },
+    {
+     "id": "hcol-kb-031",
+     "kind": "price",
+     "need": [
+      "balayage"
+     ],
+     "sub": false,
+     "service": "Брондірування/Омбре/Каліфорнійське мелірування/Air Touch",
+     "min": 2500,
+     "max": 3700,
+     "unit": "грн",
+     "text": "У київському салоні Colorist омбре, каліфорнійське мелірування або Air Touch коштують від 2500 грн на 1 довжину до 3700 грн на 4 довжину (прайс салону, грудень 2026).",
+     "nums": [
+      "1",
+      "2500",
+      "3700",
+      "4"
+     ],
+     "salon": "Colorist",
+     "city": "Київ",
+     "source_name": "colorist.kiev.ua",
+     "source_url": "https://colorist.kiev.ua/price/",
+     "quote": "від 2500 ₴ 1 довжина волосся 2500 ₴",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": false,
+     "why_off": "числа цены не стоят в цитате"
+    },
+    {
+     "id": "hcol-kb-032",
+     "kind": "price",
+     "need": [
+      "highlights"
+     ],
+     "sub": false,
+     "service": "Мелірування волосся на фольгу",
+     "min": 1800,
+     "max": 3100,
+     "unit": "грн",
+     "text": "У київському салоні «Фантазія» мелірування на фольгу коштує від 1800 грн на 1 довжину до 3100 грн на 4 довжину; за послугу «вихід із темного» фарбу рахують окремо (прайс салону, грудень 2026).",
+     "nums": [
+      "1",
+      "1800",
+      "3100",
+      "4"
+     ],
+     "salon": "Фантазія",
+     "city": "Київ",
+     "source_name": "salon-fantaziya.kiev.ua",
+     "source_url": "https://salon-fantaziya.kiev.ua/prices",
+     "quote": "Мелірування волосся на фольгу",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": false,
+     "why_off": "цена в вёрстке разорвана, кодом не подтверждается"
+    },
+    {
+     "id": "hcol-kb-033",
+     "kind": "price",
+     "need": [
+      "highlights",
+      "root_close"
+     ],
+     "sub": false,
+     "service": "Мелірування коріння волосся",
+     "min": 1800,
+     "max": 2400,
+     "unit": "грн",
+     "text": "У київському салоні «Фантазія» мелірування коріння (корекція відрослого мелірування) коштує 1800–2400 грн (прайс салону, грудень 2026).",
+     "nums": [
+      "1800",
+      "2400"
+     ],
+     "salon": "Фантазія",
+     "city": "Київ",
+     "source_name": "salon-fantaziya.kiev.ua",
+     "source_url": "https://salon-fantaziya.kiev.ua/prices",
+     "quote": "Мелірування коріння волосся",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": false,
+     "why_off": "цена в вёрстке разорвана, кодом не подтверждается"
+    },
+    {
+     "id": "hcol-kb-034",
+     "kind": "price",
+     "need": [
+      "highlights"
+     ],
+     "sub": false,
+     "service": "Мелірування волосся / каліфорнійське мелірування",
+     "min": 3400,
+     "max": null,
+     "unit": "грн",
+     "text": "У київській мережі салонів PIED-DE-POULE мелірування коштує від 3400 грн, каліфорнійське мелірування — від 3900 грн; сума залежить від довжини волосся, техніки та кількості витратних матеріалів (сайт мережі, грудень 2026).",
+     "nums": [
+      "3400",
+      "3900"
+     ],
+     "salon": "PIED-DE-POULE",
+     "city": "Київ",
+     "source_name": "p-de-p.com",
+     "source_url": "https://p-de-p.com/perukarski-poslugy/farbuvannya-volossya/melruvannya/",
+     "quote": "Ціна мелірування волосся у Києві — від 3 400 ₴, каліфорнійське мелірування — від 3 900 ₴",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-035",
+     "kind": "price",
+     "need": [],
+     "sub": false,
+     "service": "Тонування волосся",
+     "min": 2300,
+     "max": null,
+     "unit": "грн",
+     "text": "У київській мережі салонів PIED-DE-POULE тонування волосся коштує від 2300 грн (сайт мережі, грудень 2026).",
+     "nums": [
+      "2300"
+     ],
+     "salon": "PIED-DE-POULE",
+     "city": "Київ",
+     "source_name": "p-de-p.com",
+     "source_url": "https://p-de-p.com/perukarski-poslugy/farbuvannya-volossya/tonuvannya/",
+     "quote": "Тонування волосся Київ — ціна від 2 300 ₴",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-036",
+     "kind": "time",
+     "need": [
+      "highlights"
+     ],
+     "sub": false,
+     "service": "Sunlight мелірування",
+     "min": 3,
+     "max": 6,
+     "unit": "год",
+     "text": "На часткове мелірування з акцентом біля обличчя в київській мережі BACKSTAGE радять планувати 3–6 годин: тривалість залежить від довжини, густоти та стану волосся.",
+     "nums": [
+      "3",
+      "6"
+     ],
+     "salon": "BACKSTAGE",
+     "city": "Київ",
+     "source_name": "backstage.ua",
+     "source_url": "https://backstage.ua/services/female/hair/colouring/meliruvannya-sunlight/",
+     "quote": "Плануйте 180–360 хвилин, тобто 3–6 годин.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-037",
+     "kind": "time",
+     "need": [
+      "airtouch"
+     ],
+     "sub": true,
+     "service": "Air Touch",
+     "min": 4.5,
+     "max": 6,
+     "unit": "год",
+     "text": "На Air Touch у київській мережі BACKSTAGE відводять від 4,5 до 6 годин; час залежить від довжини, густоти й вихідного кольору волосся.",
+     "nums": [
+      "4,5",
+      "6"
+     ],
+     "salon": "BACKSTAGE",
+     "city": "Київ",
+     "source_name": "backstage.ua",
+     "source_url": "https://backstage.ua/services/female/hair/colouring/farbuvannya-air-touch/",
+     "quote": "На візит відводимо 270–360 хвилин, тобто від 4,5 до 6 годин.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-038",
+     "kind": "time",
+     "need": [
+      "balayage"
+     ],
+     "sub": false,
+     "service": "Каліфорнійське мелірування / балаяж",
+     "min": 150,
+     "max": 240,
+     "unit": "хв",
+     "text": "Каліфорнійське мелірування або балаяж у салоні BACKSTAGE TEREMKY в Києві займає 150–240 хвилин, тобто від 2,5 до 4 годин.",
+     "nums": [
+      "150",
+      "2,5",
+      "240",
+      "4"
+     ],
+     "salon": "BACKSTAGE",
+     "city": "Київ",
+     "source_name": "backstage.ua",
+     "source_url": "https://backstage.ua/services/backstage-teremky/female/hair/colouring/kalifornijske-meliruvannya/",
+     "quote": "150-240 хвилин",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-039",
+     "kind": "time",
+     "need": [],
+     "sub": false,
+     "service": "Тонування",
+     "min": 90,
+     "max": 120,
+     "unit": "хв",
+     "text": "Салонне тонування волосся в київській мережі BACKSTAGE займає 90–120 хвилин.",
+     "nums": [
+      "120",
+      "90"
+     ],
+     "salon": "BACKSTAGE",
+     "city": "Київ",
+     "source_name": "backstage.ua",
+     "source_url": "https://backstage.ua/services/female/hair/colouring/tonuvannya/",
+     "quote": "90-120 хвилин",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-040",
+     "kind": "time",
+     "need": [
+      "highlights",
+      "long"
+     ],
+     "sub": false,
+     "service": "Мелірування, 5 довжина від 45 см",
+     "min": 300,
+     "max": 300,
+     "unit": "хв",
+     "text": "У київському салоні Fast Line Studio на мелірування волосся від 45 см закладають 300 хвилин (5 годин), на волосся до 15 см — 180 хвилин.",
+     "nums": [
+      "15",
+      "180",
+      "300",
+      "45"
+     ],
+     "salon": "Fast Line Studio",
+     "city": "Київ",
+     "source_name": "fastline.studio",
+     "source_url": "https://fastline.studio/services/coloring/",
+     "quote": "5 довжина від 45 см 300 хв 10550 UAH",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-041",
+     "kind": "time",
+     "need": [
+      "airtouch"
+     ],
+     "sub": true,
+     "service": "AirTouch",
+     "min": 300,
+     "max": 420,
+     "unit": "хв",
+     "text": "У київському салоні Fast Line Studio на AirTouch закладають від 300 до 420 хвилин (5–7 годин) залежно від довжини волосся.",
+     "nums": [
+      "300",
+      "420"
+     ],
+     "salon": "Fast Line Studio",
+     "city": "Київ",
+     "source_name": "fastline.studio",
+     "source_url": "https://fastline.studio/services/coloring/",
+     "quote": "5 довжина від 45 см 420 хв 13750 UAH",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-042",
+     "kind": "time",
+     "need": [
+      "airtouch",
+      "long"
+     ],
+     "sub": true,
+     "service": "Аіртач (AirTouch)",
+     "min": 2,
+     "max": null,
+     "unit": "год",
+     "text": "За описом київського салону Kika-Style, дрібна робота колориста в техніці аіртач триває не менше 2–3 годин, а мелірування на довге густе волосся можуть виконувати у два-три етапи.",
+     "nums": [
+      "2",
+      "3"
+     ],
+     "salon": "Kika-Style",
+     "city": "Київ",
+     "source_name": "kika-style.com.ua",
+     "source_url": "https://kika-style.com.ua/ua/melirovanie-volos/",
+     "quote": "Дрібна робота колориста займає не менше 2-3 годин. Мелірування на довге, густе волосся може бути виконане у два, три етапи.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-043",
+     "kind": "time",
+     "need": [
+      "airtouch"
+     ],
+     "sub": true,
+     "service": "AirTouch",
+     "min": 4,
+     "max": 6,
+     "unit": "год",
+     "text": "Київське видання «ТиКиїв» зі слів столичної стилістки пише, що AirTouch триває від чотирьох до шести годин.",
+     "nums": [],
+     "salon": null,
+     "city": "Київ",
+     "source_name": "ТиКиїв (tykyiv.com)",
+     "source_url": "https://tykyiv.com/beauty/trendove-osvitlennia-airtouch-poradi-dlia-blondinok-vid-stilistki-perukarki-irini-zhmut/",
+     "quote": "фарбування триває від чотирьох до шести годин",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": false,
+     "why_off": "статья 2024 года"
+    },
+    {
+     "id": "hcol-kb-044",
+     "kind": "refresh",
+     "need": [],
+     "sub": false,
+     "service": "Мелірування, балаяж",
+     "min": 3,
+     "max": 6,
+     "unit": "місяці",
+     "text": "За даними київської мережі салонів PIED-DE-POULE, класичне мелірування і балаяж тримаються 3–6 місяців, а частота оновлення залежить від техніки.",
+     "nums": [
+      "3",
+      "6"
+     ],
+     "salon": "PIED-DE-POULE",
+     "city": "Київ",
+     "source_name": "p-de-p.com",
+     "source_url": "https://p-de-p.com/perukarski-poslugy/farbuvannya-volossya/melruvannya/",
+     "quote": "Класичне мелірування і балаяж тримаються 3–6 місяців.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-045",
+     "kind": "refresh",
+     "need": [],
+     "sub": false,
+     "service": "Тонування волосся",
+     "min": 3,
+     "max": 6,
+     "unit": "тижні",
+     "text": "Тонування тримається кілька тижнів і поступово вимивається; у київській мережі PIED-DE-POULE зазначають, що в середньому його оновлюють кожні 3–6 тижнів.",
+     "nums": [
+      "3",
+      "6"
+     ],
+     "salon": "PIED-DE-POULE",
+     "city": "Київ",
+     "source_name": "p-de-p.com",
+     "source_url": "https://p-de-p.com/perukarski-poslugy/farbuvannya-volossya/tonuvannya/",
+     "quote": "У середньому тонування оновлюють кожні 3–6 тижнів.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-046",
+     "kind": "refresh",
+     "need": [
+      "airtouch",
+      "root_soft"
+     ],
+     "sub": true,
+     "service": "Air Touch",
+     "min": null,
+     "max": 6,
+     "unit": "місяці",
+     "text": "У київській мережі BACKSTAGE зазначають, що результат Air Touch може зберігатися до пів року: коли корені відростають, перехід лишається плавним і межа фарбування менш помітна.",
+     "nums": [],
+     "salon": "BACKSTAGE",
+     "city": "Київ",
+     "source_name": "backstage.ua",
+     "source_url": "https://backstage.ua/services/female/hair/colouring/farbuvannya-air-touch/",
+     "quote": "Результат може зберігатися до пів року.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-047",
+     "kind": "refresh",
+     "need": [
+      "highlights",
+      "root_close"
+     ],
+     "sub": false,
+     "service": "Прикореневе мелірування",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Якщо класичним меліруванням волосся роблять значно світлішим, у київському салоні Kika-Style радять повторювати освітлення коренів, поки відросла частина не більша за 2,5–3 см.",
+     "nums": [
+      "2,5",
+      "3"
+     ],
+     "salon": "Kika-Style",
+     "city": "Київ",
+     "source_name": "kika-style.com.ua",
+     "source_url": "https://kika-style.com.ua/ua/melirovanie-volos/",
+     "quote": "знебарвлення бажано повторювати під час відростання не більше 2,5-3 см",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-048",
+     "kind": "refresh",
+     "need": [
+      "balayage",
+      "root_soft"
+     ],
+     "sub": false,
+     "service": "Балаяж",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Балаяж із мінімальним освітленням прикореневої зони, за описом київської мережі BACKSTAGE, красиво відростає й не потребує частих корекцій.",
+     "nums": [],
+     "salon": "BACKSTAGE",
+     "city": "Київ",
+     "source_name": "backstage.ua",
+     "source_url": "https://backstage.ua/services/backstage-teremky/female/hair/colouring/kalifornijske-meliruvannya/",
+     "quote": "красиво відростає й не потребує частих корекцій",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-049",
+     "kind": "refresh",
+     "need": [],
+     "sub": false,
+     "service": "Мелірування",
+     "min": 3,
+     "max": 6,
+     "unit": "місяці",
+     "text": "Мелірування можна повторювати раз на 3–6 місяців, оскільки контраст між натуральним і фарбованим волоссям менш помітний, ніж за суцільного фарбування.",
+     "nums": [
+      "3",
+      "6"
+     ],
+     "salon": null,
+     "city": null,
+     "source_name": "Еспресо (espreso.tv)",
+     "source_url": "https://espreso.tv/korysni-porady-farbuvannya-volossya-yak-chasto-mozhna-onovlyuvati-ta-zminyuvati-kolir",
+     "quote": "Цю процедуру можна проводити раз на 3-6 місяців",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-050",
+     "kind": "refresh",
+     "need": [
+      "cool"
+     ],
+     "sub": false,
+     "service": "Тонування",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Стійкість тонування індивідуальна: вона залежить від пористості волосся, частоти миття і температури води, а холодні тони зазвичай вимиваються трохи швидше.",
+     "nums": [],
+     "salon": "BACKSTAGE",
+     "city": "Київ",
+     "source_name": "backstage.ua",
+     "source_url": "https://backstage.ua/services/female/hair/colouring/tonuvannya/",
+     "quote": "холодні тони зазвичай вимиваються трохи швидше",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-051",
+     "kind": "base",
+     "need": [],
+     "sub": false,
+     "service": "Балаяж / каліфорнійське мелірування на темне волосся",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "На темній базі можливість отримати дуже світлий відтінок залежить від того, натуральне волосся чи фарбоване, і від кількості накопиченого штучного пігменту; іноді до бажаного тону виходять поетапно.",
+     "nums": [],
+     "salon": "BACKSTAGE",
+     "city": "Київ",
+     "source_name": "backstage.ua",
+     "source_url": "https://backstage.ua/services/backstage-teremky/female/hair/colouring/kalifornijske-meliruvannya/",
+     "quote": "В окремих випадках каліфорнійське мелірування на темне волосся може потребувати поетапного виходу у бажаний тон.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-052",
+     "kind": "base",
+     "need": [],
+     "sub": false,
+     "service": "Освітлення темного волосся",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Коли темне волосся освітлюють, проступають натуральні цегляні, червоно-золоті пігменти; за описом київського салону Kika-Style, нейтралізувати їх — найскладніша частина роботи.",
+     "nums": [],
+     "salon": "Kika-Style",
+     "city": "Київ",
+     "source_name": "kika-style.com.ua",
+     "source_url": "https://kika-style.com.ua/ua/melirovanie-volos/",
+     "quote": "Найскладніше – нейтралізувати цегляні червоно-золоті натуральні пігменти, які підсвічуються під час освітлення темного волосся.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-053",
+     "kind": "base",
+     "need": [
+      "highlights",
+      "contrast_high"
+     ],
+     "sub": false,
+     "service": "Каліфорнійське мелірування на фользі",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Закрита техніка з фольгою освітлює пасма активніше, тому дає виразніший і контрастніший результат навіть на темному волоссі, але може потребувати періодичного тонування.",
+     "nums": [],
+     "salon": "BACKSTAGE",
+     "city": "Київ",
+     "source_name": "backstage.ua",
+     "source_url": "https://backstage.ua/services/backstage-teremky/female/hair/colouring/kalifornijske-meliruvannya/",
+     "quote": "вираженіший, чистіший і контрастніший результат навіть на темному волоссі",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-054",
+     "kind": "base",
+     "need": [
+      "balayage",
+      "long"
+     ],
+     "sub": false,
+     "service": "Балаяж на довге волосся",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "На довгому волоссі розтяжка кольору розкривається найвиразніше, а тривалість і ціна процедури залежать від густоти волосся та кількості освітлювального матеріалу.",
+     "nums": [],
+     "salon": "BACKSTAGE",
+     "city": "Київ",
+     "source_name": "backstage.ua",
+     "source_url": "https://backstage.ua/services/backstage-teremky/female/hair/colouring/kalifornijske-meliruvannya/",
+     "quote": "На довжині техніка розкривається максимально виразно",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-055",
+     "kind": "base",
+     "need": [
+      "medium"
+     ],
+     "sub": false,
+     "service": "Вибір техніки за довжиною",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Середня довжина найуніверсальніша для балаяжу, шатушу й airtouch, тоді як на коротких стрижках складні розтяжки майже непомітні й краще працюють тонування та дрібне висвітлення.",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Rozetka Journal",
+     "source_url": "https://journal.rozetka.com.ua/p2534-tekhniki-farbuvannya-volossya-ombre-balayazh-shatush-ta-inshi.html",
+     "quote": "Середня довжина є найбільш універсальною",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-056",
+     "kind": "base",
+     "need": [],
+     "sub": false,
+     "service": "Мелірування на темне волосся",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Щоб отримати бажаний світлий відтінок, мелірування на темне волосся інколи роблять у кілька етапів: якщо поспішати, пасма набувають жовтого тону.",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Barb.ua (блог)",
+     "source_url": "https://barb.ua/uk/blog/melirovaniye-volos",
+     "quote": "мелірування на темне волосся інколи роблять у кілька етапів",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-057",
+     "kind": "base",
+     "need": [],
+     "sub": false,
+     "service": "Мелірування темного волосся",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Темне волосся містить більше червоних і помаранчевих пігментів, тому на його освітлення та нейтралізацію відтінку йде більше часу, ніж на світле від природи.",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "StylistBar (перукарський інтернет-магазин, блог)",
+     "source_url": "https://stylistbar.com.ua/ua/melirovanie-na-temnye-volosy-luboy-dliny-sovety-kolorista-dlya-bezuprechnogo-rezultata/",
+     "quote": "Також вони містять більше червоних і помаранчевих пігментів",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-058",
+     "kind": "care",
+     "need": [],
+     "sub": false,
+     "service": "Миття після освітлення з тонуванням",
+     "min": 24,
+     "max": 48,
+     "unit": "год",
+     "text": "Після фарбування з тонуванням у київській мережі BACKSTAGE радять зачекати з миттям голови 24–48 годин, щоб тонувальний пігмент закріпився.",
+     "nums": [
+      "24",
+      "48"
+     ],
+     "salon": "BACKSTAGE",
+     "city": "Київ",
+     "source_name": "backstage.ua",
+     "source_url": "https://backstage.ua/services/backstage-teremky/female/hair/colouring/kalifornijske-meliruvannya/",
+     "quote": "Рекомендується зачекати 24–48 годин після процедури",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-059",
+     "kind": "care",
+     "need": [],
+     "sub": false,
+     "service": "Домашній догляд після фарбування",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Після фарбування пасмами радять засоби для фарбованого волосся, зволожувальні маски та термозахист: так відтінок і блиск зберігаються довше.",
+     "nums": [],
+     "salon": "PIED-DE-POULE",
+     "city": "Київ",
+     "source_name": "p-de-p.com",
+     "source_url": "https://p-de-p.com/perukarski-poslugy/farbuvannya-volossya/balayazh/",
+     "quote": "Після фарбування рекомендується використовувати засоби для фарбованого волосся, зволожувальні маски та термозахист.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-060",
+     "kind": "care",
+     "need": [],
+     "sub": false,
+     "service": "Догляд після AirTouch",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "У київському салоні Fast Line Studio після освітлення пасом радять м’які безсульфатні шампуні, кондиціонер і термозахист, а також уникати надто жирних масок, які вимивають тонування.",
+     "nums": [],
+     "salon": "Fast Line Studio",
+     "city": "Київ",
+     "source_name": "fastline.studio",
+     "source_url": "https://fastline.studio/services/coloring/airtouch/",
+     "quote": "Також варто уникати занадто жирних масок, які вимивають тонування.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-061",
+     "kind": "care",
+     "need": [
+      "cool"
+     ],
+     "sub": false,
+     "service": "Фіолетовий шампунь",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Фіолетовий шампунь проти жовтизни не призначений для щоденного миття: достатньо 1–2 разів на тиждень, інакше він може пересушувати волосся.",
+     "nums": [
+      "1",
+      "2"
+     ],
+     "salon": null,
+     "city": null,
+     "source_name": "prostoprelest.com.ua (блог магазину косметики)",
+     "source_url": "https://www.prostoprelest.com.ua/blogs/blog-pro-krasu-i-kosmetyku/chy-shkodyt-fioletovyi-shampun-volossiu",
+     "quote": "Це не щоденний шампунь. 1–2 рази на тиждень – достатньо.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-062",
+     "kind": "care",
+     "need": [],
+     "sub": false,
+     "service": "Тонувальні маски",
+     "min": 1,
+     "max": 2,
+     "unit": "тижні",
+     "text": "Щоб підтримувати чистоту відтінку освітлених пасом, тонувальну маску радять застосовувати раз на 1–2 тижні.",
+     "nums": [
+      "1",
+      "2"
+     ],
+     "salon": null,
+     "city": null,
+     "source_name": "Rozetka Journal",
+     "source_url": "https://journal.rozetka.com.ua/p2534-tekhniki-farbuvannya-volossya-ombre-balayazh-shatush-ta-inshi.html",
+     "quote": "Раз на 1–2 тижні застосовуйте тонувальні маски, щоб підтримувати чистоту відтінку.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-063",
+     "kind": "care",
+     "need": [
+      "cool"
+     ],
+     "sub": false,
+     "service": "Догляд за холодним відтінком",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Холодні відтінки мелірування підтримують фіолетовими шампунями: вони гасять жовтий підтон, який проступає за кілька тижнів після процедури.",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Barb.ua (блог)",
+     "source_url": "https://barb.ua/uk/blog/melirovaniye-volos",
+     "quote": "Холодні відтінки підтримують фіолетовими шампунями",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-064",
+     "kind": "care",
+     "need": [],
+     "sub": false,
+     "service": "Захист кольору влітку",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Улітку фарбованому волоссю шкодять ультрафіолет, морська сіль, хлор і перегрів, тому в цей період радять якомога рідше користуватися прасками та плойками.",
+     "nums": [],
+     "salon": "BACKSTAGE",
+     "city": "Київ",
+     "source_name": "backstage.ua (блог)",
+     "source_url": "https://backstage.ua/blog/novyny/sos-zahyst-koloru-yak-vberegty-blond-i-yaskravi-vidtinky-vid-vygorannya/",
+     "quote": "у цей період критично важливо мінімізувати використання гарячих стайлерів",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-065",
+     "kind": "home",
+     "need": [],
+     "sub": false,
+     "service": "Домашнє фарбування",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "У матеріалі Vogue Ukraine професійні колористи наголошують, що балаяж, мелірування чи шатуш самостійно вдома зробити не вийде; якщо база вже гарна, можна лише пропустити кілька візитів, попросивши в майстра формулу для відрослого коріння.",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Vogue Ukraine (vogue.ua)",
+     "source_url": "https://vogue.ua/article/beauty/volosy/domashnee-okrashivanie-plyusy-minusy-podvodnye-kamni-43868.html",
+     "quote": "Самостійно зробити собі балаяж, мелювання, шатуш не вийде, навіть не варто намагатися.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-066",
+     "kind": "home",
+     "need": [],
+     "sub": false,
+     "service": "Мелірування вдома",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "У київському салоні Fast Line Studio зауважують, що домашні спроби мелірування здебільшого потім доводиться виправляти у професіоналів.",
+     "nums": [],
+     "salon": "Fast Line Studio",
+     "city": "Київ",
+     "source_name": "fastline.studio",
+     "source_url": "https://fastline.studio/services/coloring/highlighting/",
+     "quote": "домашні експерименти здебільшого потім виправляються у професіоналів",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-067",
+     "kind": "home",
+     "need": [
+      "short"
+     ],
+     "sub": false,
+     "service": "Мелірування короткого волосся вдома",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Мелірування довгого й середнього волосся — складна процедура для досвідченого майстра, а от коротке волосся легше пофарбувати самостійно за допомогою шапочки для мелірування.",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "StylistBar (перукарський інтернет-магазин, блог)",
+     "source_url": "https://stylistbar.com.ua/ua/melirovanie-na-temnye-volosy-luboy-dliny-sovety-kolorista-dlya-bezuprechnogo-rezultata/",
+     "quote": "коротке волосся легше пофарбувати подібним способом, і допоможе Вам у цьому звичайна шапочка для мелірування",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-068",
+     "kind": "home",
+     "need": [],
+     "sub": false,
+     "service": "Тонування вдома",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Тонування, на відміну від освітлення пасом, можна виконувати і в салоні, і вдома: для цього беруть напівперманентні фарби або тоніки.",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Rozetka Journal",
+     "source_url": "https://journal.rozetka.com.ua/p2534-tekhniki-farbuvannya-volossya-ombre-balayazh-shatush-ta-inshi.html",
+     "quote": "Тонування можна виконувати як у салоні, так і вдома.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-069",
+     "kind": "home",
+     "need": [],
+     "sub": false,
+     "service": "Тонувальний домашній догляд",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Якщо відтінок вимивається нерівномірно, у київській мережі BACKSTAGE радять звернутися до майстра по корекцію або підібрати тонувальний домашній догляд.",
+     "nums": [],
+     "salon": "BACKSTAGE",
+     "city": "Київ",
+     "source_name": "backstage.ua",
+     "source_url": "https://backstage.ua/services/female/hair/colouring/tonuvannya/",
+     "quote": "Звернутися до майстра для корекції або підібрати тонувальний домашній догляд.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-070",
+     "kind": "styling",
+     "need": [
+      "balayage"
+     ],
+     "sub": false,
+     "service": "Укладка після балаяжу",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Балаяж особливо гарно виглядає в русі та на хвилястих локонах: м’які переходи кольору стають помітнішими й об’ємнішими.",
+     "nums": [],
+     "salon": "PIED-DE-POULE",
+     "city": "Київ",
+     "source_name": "p-de-p.com",
+     "source_url": "https://p-de-p.com/perukarski-poslugy/farbuvannya-volossya/balayazh/",
+     "quote": "Балаяж волосся особливо красиво виглядає у русі та на хвилястих локонах",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-071",
+     "kind": "styling",
+     "need": [
+      "hl_fine"
+     ],
+     "sub": true,
+     "service": "Структура волосся і техніка",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "Пряме волосся найкраще показує мікропереливи дрібних пасом babylights, а на хвилястому балаяж і шатуш виглядають об’ємніше та динамічніше.",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Rozetka Journal",
+     "source_url": "https://journal.rozetka.com.ua/p2534-tekhniki-farbuvannya-volossya-ombre-balayazh-shatush-ta-inshi.html",
+     "quote": "пряме волосся особливо ефектно демонструє мікропереливи babylights і мельтінгу",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-072",
+     "kind": "styling",
+     "need": [],
+     "sub": false,
+     "service": "Фінальна укладка після фарбування",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "У київській мережі BACKSTAGE після освітлення пасом роблять укладку прямого волосся або легких локонів, щоб показати переливи кольору.",
+     "nums": [],
+     "salon": "BACKSTAGE",
+     "city": "Київ",
+     "source_name": "backstage.ua",
+     "source_url": "https://backstage.ua/services/backstage-teremky/female/hair/colouring/kalifornijske-meliruvannya/",
+     "quote": "фінальне сушіння та укладка прямого волосся або легких локонів для демонстрації переливів кольору",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": true,
+     "why_off": ""
+    },
+    {
+     "id": "hcol-kb-073",
+     "kind": "styling",
+     "need": [
+      "airtouch"
+     ],
+     "sub": true,
+     "service": "Аіртач на прямому волоссі й на хвилях",
+     "min": null,
+     "max": null,
+     "unit": null,
+     "text": "На прямому волоссі добре видно, наскільки тонкими були пасма, а на хвилях кольори змішуються і фарбування нагадує вигоріле на сонці волосся.",
+     "nums": [],
+     "salon": null,
+     "city": null,
+     "source_name": "Айдентика (aidentyka.com.ua)",
+     "source_url": "https://aidentyka.com.ua/blog/krasa/farbuvannia-volossia/airtach/",
+     "quote": "На прямому волоссі добре видно, наскільки тонкими були пасма.",
+     "date": "2026-12-25",
+     "page_read": true,
+     "ok": false,
+     "why_off": "блог неизвестной принадлежности"
+    }
+   ],
+   "notes": [
+    {
+     "id": "obs-hl-01",
+     "family": "obs-hl-01",
+     "need": [
+      "cool"
+     ],
+     "gist": "Я помітила, що холодний відтінок освітлених пасом тримається недовго: за кілька тижнів крізь нього починає проступати жовтуватий підтон. Тому фіолетовий шампунь у мене стоїть на полиці постійно.",
+     "groups": [
+      "changed",
+      "mistake"
+     ],
+     "source_url": "https://barb.ua/uk/blog/melirovaniye-volos",
+     "ok": true
+    },
+    {
+     "id": "obs-hl-02",
+     "family": "obs-hl-02",
+     "need": [
+      "cool"
+     ],
+     "gist": "З власного досвіду скажу, що холодне тонування вимивається швидше за тепле. На це впливає і те, як часто я мию голову та наскільки гарячою водою.",
+     "groups": [
+      "changed",
+      "mistake"
+     ],
+     "source_url": "https://backstage.ua/services/female/hair/colouring/tonuvannya/",
+     "ok": true
+    },
+    {
+     "id": "obs-hl-03",
+     "family": "obs-hl-03",
+     "need": [],
+     "gist": "Коли я показую майстрові фото бажаного результату, то пам’ятаю, що знімок могли обробити у фоторедакторі. Тому сприймаю його як орієнтир, а не як обіцянку точнісінько такого кольору.",
+     "groups": [
+      "changed",
+      "mistake"
+     ],
+     "source_url": "https://kika-style.com.ua/ua/melirovanie-volos/",
+     "ok": true
+    },
+    {
+     "id": "obs-hl-04",
+     "family": "obs-hl-04",
+     "need": [],
+     "gist": "Я зрозуміла, що на темному волоссі найважче не освітлити пасма, а прибрати рудувато-золотий відтінок, який проявляється під час освітлення. Саме через це без тонування результат мені не подобається.",
+     "groups": [
+      "changed",
+      "mistake"
+     ],
+     "source_url": "https://kika-style.com.ua/ua/melirovanie-volos/",
+     "ok": true
+    },
+    {
+     "id": "obs-hl-05",
+     "family": "obs-hl-05",
+     "need": [],
+     "gist": "Я була готова до того, що з темної фарбованої бази дуже світлі пасма можуть не вийти за один візит. Спершу майстер оцінив волосся і чесно сказав, чи вдасться зробити все одразу.",
+     "groups": [
+      "changed",
+      "mistake"
+     ],
+     "source_url": "https://backstage.ua/services/backstage-teremky/female/hair/colouring/kalifornijske-meliruvannya/",
+     "ok": true
+    },
+    {
+     "id": "obs-hl-06",
+     "family": "obs-hl-06",
+     "need": [],
+     "gist": "Я помітила, що тонування по-різному лягає біля коренів і на довжині. Натуральне волосся біля коренів бере пігмент інакше, ніж уже освітлені пасма.",
+     "groups": [
+      "changed",
+      "mistake"
+     ],
+     "source_url": "https://backstage.ua/services/female/hair/colouring/tonuvannya/",
+     "ok": true
+    },
+    {
+     "id": "obs-hl-07",
+     "family": "obs-hl-07",
+     "need": [],
+     "gist": "Після фарбування я не мию голову день-два, щоб відтінок встиг закріпитися. Це дрібниця, але колір справді тримається краще.",
+     "groups": [
+      "changed",
+      "mistake"
+     ],
+     "source_url": "https://backstage.ua/services/backstage-teremky/female/hair/colouring/kalifornijske-meliruvannya/",
+     "ok": true
+    },
+    {
+     "id": "obs-hl-08",
+     "family": "obs-hl-08",
+     "need": [],
+     "gist": "Улітку я бачу, як сонце, морська вода і басейн швидко забирають у пасом насиченість. У спеку я майже не беру до рук праску чи плойку.",
+     "groups": [
+      "changed",
+      "mistake"
+     ],
+     "source_url": "https://backstage.ua/blog/novyny/sos-zahyst-koloru-yak-vberegty-blond-i-yaskravi-vidtinky-vid-vygorannya/",
+     "ok": true
+    },
+    {
+     "id": "obs-hl-09",
+     "family": "obs-hl-09",
+     "need": [
+      "airtouch"
+     ],
+     "gist": "На складне фарбування з тонкими пасмами я звільняю майже цілий день, бо в кріслі доводиться провести кілька годин. Зате наступну корекцію я планую набагато пізніше.",
+     "groups": [
+      "changed",
+      "mistake"
+     ],
+     "source_url": "https://backstage.ua/services/female/hair/colouring/farbuvannya-air-touch/",
+     "ok": true
+    },
+    {
+     "id": "obs-hl-10",
+     "family": "obs-hl-10",
+     "need": [
+      "cool"
+     ],
+     "gist": "Я переконалася, що фіолетовим шампунем не варто мити голову щоразу, бо волосся стає сухішим. Мені вистачає одного-двох разів на тиждень, і після нього я завжди наношу кондиціонер.",
+     "groups": [
+      "changed",
+      "mistake"
+     ],
+     "source_url": "https://www.prostoprelest.com.ua/blogs/blog-pro-krasu-i-kosmetyku/chy-shkodyt-fioletovyi-shampun-volossiu",
+     "ok": true
+    },
+    {
+     "id": "obs-hl-11",
+     "family": "obs-hl-11",
+     "need": [],
+     "gist": "Я помітила, що надто жирні маски швидше вимивають тонування з освітлених пасом. Тепер обираю м’який шампунь, кондиціонер і термозахист.",
+     "groups": [
+      "changed",
+      "mistake"
+     ],
+     "source_url": "https://fastline.studio/services/coloring/airtouch/",
+     "ok": true
+    },
+    {
+     "id": "obs-hl-12",
+     "family": "obs-hl-12",
+     "need": [],
+     "gist": "Коли техніку підібрано вдало, наступний візит я планую лише через кілька місяців. Повторне фарбування забирає менше часу, тож і коштує мені дешевше.",
+     "groups": [
+      "changed",
+      "mistake"
+     ],
+     "source_url": "https://fastline.studio/services/coloring/highlighting/",
+     "ok": true
+    }
+   ]
+  }
+ }
+}
