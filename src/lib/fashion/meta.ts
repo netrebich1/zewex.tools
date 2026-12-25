@@ -57,6 +57,15 @@ const badNum = (s: string, N: number) => [...s.matchAll(/(?<![\d.,])\d{1,3}(?![\
 /** Общие поисковые хвосты: подходят статье-подборке целиком. */
 const GENERIC_TAIL = /^(з чим носити|як носити|як вибрати|як обрати|кому (підходить|пасує|личить)|ідеї|фото|фото та ідеї|варіанти|приклади|тренди|новинки|дизайн|дизайни|образи|на кожен день)$/;
 
+export function slugTailOk(tail: string, head: string, h2s: string[]): boolean {
+  if (!tail || GENERIC_TAIL.test(tail)) return true;
+  const st = (w: string) => w.slice(0, Math.max(3, Math.min(w.length - 2, 5)));
+  const words = tok(tail).filter((w) => w.length > 3).map(st);
+  if (!words.length) return true;
+  const inText = (text: string) => { const ws = tok(text).map(st); return words.every((w) => ws.includes(w)); };
+  return inText(head) || h2s.filter(inText).length >= h2s.length / 2;
+}
+
 export async function stepMeta(
   E: { cfg: NCfg; t: NTopic; call: CallJson },
   p: { art: Art; keys: Keys | null; h1: string; angle: string; year: boolean; taken: Set<string> },
@@ -107,10 +116,7 @@ export async function stepMeta(
   // Хвост адреса обязан описывать всю статью: общий поисковый хвост («з чим носити», «ідеї») годится всегда, узкий признак
   // («в горошок», «на хвилясте волосся») — только если он есть в заголовке статьи или хотя бы в половине секций. Иначе адрес
   // обещал бы то, чего в большинстве секций нет, — берём уточнение из заголовка статьи.
-  const st = (w: string) => w.slice(0, Math.max(3, Math.min(w.length - 2, 5)));
-  const tailWords = tok(rawTail).filter((w) => w.length > 3).map(st);
-  const inText = (text: string) => { const ws = tok(text).map(st); return tailWords.every((w) => ws.includes(w)); };
-  const tailOk = !rawTail || GENERIC_TAIL.test(rawTail) || !tailWords.length || inText(`${h1} ${p.angle}`) || secs.filter((x) => inText(String(x.h2 ?? ""))).length >= N / 2;
+  const tailOk = slugTailOk(rawTail, `${h1} ${p.angle}`, secs.map((x) => String(x.h2 ?? "")));
   if (!tailOk) fallback.push("slug_tail");
   const slugTail = tailOk ? rawTail : "";
   const slug = buildSlug(main, [slugTail, String(t.h1_tail ?? "").replace(/^за\s+/i, "")], p.year, p.taken);
