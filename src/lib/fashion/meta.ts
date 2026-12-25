@@ -37,6 +37,7 @@ export function buildSlug(key: string, tails: string[], year: boolean, taken: Se
     const words = ukSlug(tail).split("-").filter((w) => w && !(w.length > 2 && baseWords.has(w)) && !/^\d+$/.test(w)); // предлоги («з чим носити») не выбрасываем: без них хвост ломается
     while (words.length && STOP.has(words[words.length - 1])) words.pop();
     let w = words.slice(0, 4);
+    while (w.length && STOP.has(w[w.length - 1])) w.pop();
     while (w.length && `${base}-${w.join("-")}`.length > room) { w = w.slice(0, -1); while (w.length && STOP.has(w[w.length - 1])) w.pop(); }
     return (w.length ? `${base}-${w.join("-")}` : base.slice(0, room).replace(/-+$/, "")) + suffix;
   };
@@ -57,8 +58,11 @@ const badNum = (s: string, N: number) => [...s.matchAll(/(?<![\d.,])\d{1,3}(?![\
 /** Общие поисковые хвосты: подходят статье-подборке целиком. */
 const GENERIC_TAIL = /^(з чим носити|як носити|як вибрати|як обрати|кому (підходить|пасує|личить)|ідеї|фото|фото та ідеї|варіанти|приклади|тренди|новинки|дизайн|дизайни|образи|на кожен день)$/;
 
+export const genericHead = (tail: string): string => { const w = tail.split(" "); for (let n = Math.min(3, w.length - 1); n >= 1; n--) { const h = w.slice(0, n).join(" "); if (GENERIC_TAIL.test(h)) return h; } return ""; };
+
 export function slugTailOk(tail: string, head: string, h2s: string[]): boolean {
-  if (!tail || GENERIC_TAIL.test(tail)) return true;
+  // «за довжиною й формою» — по каким признакам собрана подборка: это описание всей статьи
+  if (!tail || GENERIC_TAIL.test(tail) || /^за\s/.test(tail)) return true;
   const st = (w: string) => w.slice(0, Math.max(3, Math.min(w.length - 2, 5)));
   const words = tok(tail).filter((w) => w.length > 3).map(st);
   if (!words.length) return true;
@@ -118,8 +122,9 @@ export async function stepMeta(
   // обещал бы то, чего в большинстве секций нет, — берём уточнение из заголовка статьи.
   const tailOk = slugTailOk(rawTail, `${h1} ${p.angle}`, secs.map((x) => String(x.h2 ?? "")));
   if (!tailOk) fallback.push("slug_tail");
-  const slugTail = tailOk ? rawTail : "";
-  const slug = buildSlug(main, [slugTail, String(t.h1_tail ?? "").replace(/^за\s+/i, "")], p.year, p.taken);
+  // «з чим носити жіночі» → «з чим носити»: от узкого хвоста остаётся его общий зачин, если он есть
+  const slugTail = tailOk ? rawTail : genericHead(rawTail);
+  const slug = buildSlug(main, [slugTail, String(t.h1_tail ?? "")], p.year, p.taken);
   const meta: ArtMeta = { seoTitle, seoDesc, ogTitle, ogDesc, xTitle, xDesc, slug, slugTail, fallback };
   return { meta, cost: r.cost, sec: r.sec, note: `адрес /${slug}; SEO-заголовок ${seoTitle.length} зн., описание ${seoDesc.length} зн., Discover ${ogTitle.length} зн.${fallback.length ? `; запасной вариант кодом: ${fallback.join(", ")}` : ""}` };
 }
