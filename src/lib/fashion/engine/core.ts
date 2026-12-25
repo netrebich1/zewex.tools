@@ -408,8 +408,8 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
         if (slot.angle === "check") checkN++;
         const plain = slot.voice === "none" && slot.form === "para";
         const lvA = plain && V.includes("M") ? lv : []; liveBy[k] = lvA;
-        const shapeA = lvA.length ? `\nхід абзацу (вказівка тобі, у текст її слова не йдуть): ${moveText(mv)}\nзразки ходу (про інше; не переписуй):\n${lvA.map((b) => `- ${b.text}`).join("\n")}` : "";
-        return `${cfg.unit} ${i + 1} (заголовок секції: «${h2of(k)}»)\n${card20(ps, k)}\n${angleTask(slot, E.niche, checkLine, ii > 0 ? h2of(order[ii - 1]) : "", vsFirst[i + 1])}${shapeA}${plain && ii % 3 === 1 ? sceneLine : ""}`;
+        const shapeA = lvA.length && !ang?.kb ? `\nхід абзацу (вказівка тобі, у текст її слова не йдуть): ${moveText(mv)}\nзразки ходу (про інше; не переписуй):\n${lvA.map((b) => `- ${b.text}`).join("\n")}` : "";
+        return `${cfg.unit} ${i + 1} (заголовок секції: «${h2of(k)}»)\n${card20(ps, k)}\n${angleTask(slot, E.niche, checkLine, ii > 0 ? h2of(order[ii - 1]) : "", vsFirst[i + 1])}${shapeA}${plain && ii % 3 === 1 && !ang?.kb ? sceneLine : ""}`;
       }
       const shape = V.includes("M") ? `\nхід абзацу (вказівка тобі, у текст її слова не йдуть): ${moveText(mv)}\nзразки ходу (про інше; не переписуй):\n${lv.map((b) => `- ${b.text}`).join("\n")}` : V.includes("R") ? "" : `\nзачин абзацу: ${cfg.opens[(ii * 3 + an) % cfg.opens.length]}\nфінал абзацу: ${cfg.ends[((ii + 1) * 3 + an) % cfg.ends.length]}`;
       return `${cfg.unit} ${i + 1} (заголовок секції: «${h2of(k)}»)\n${card20(ps, k)}${shape}${vline}${ii % 3 === 0 ? `\n${checkLine}` : ""}${sceneLine}` + (lv.length && !V.includes("M") ? `\nживі фрази-зразки (не переписуй):\n${lv.map((b) => `- ${b.text}`).join("\n")}` : "");
@@ -417,7 +417,7 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
     // Учёт использованного: что из бытовых ситуаций уже было в написанной части (считает код по словарю ниши).
     const usedSits: Record<string, number> = {}; for (const s of paras) for (const n of sitsIn(cfg, s.p)) usedSits[n] = (usedSits[n] ?? 0) + 1;
     const twice = Object.entries(usedSits).filter(([, n]) => n >= 2).map(([n]) => n);
-    const usedTxt = !SITS_ON ? "" : `\nПобутові ситуації з життя читачки (що вона робить руками, з одягом, удома, на роботі, надворі) доречні там, де картка справді дає для них підставу, – приблизно в кожному другому абзаці: на них видно, як поводиться варіант. Вони різні: одна й та сама ситуація чи перевірка – щонайбільше у двох абзацах усієї статті.${part > 0 && twice.length ? ` У написаній частині вже двічі були (тут їх не згадуй зовсім): ${twice.join("; ")}.` : ""}\n`;
+    const usedTxt = !SITS_ON || ang?.kb ? "" : `\nПобутові ситуації з життя читачки (що вона робить руками, з одягом, удома, на роботі, надворі) доречні там, де картка справді дає для них підставу, – приблизно в кожному другому абзаці: на них видно, як поводиться варіант. Вони різні: одна й та сама ситуація чи перевірка – щонайбільше у двох абзацах усієї статті.${part > 0 && twice.length ? ` У написаній частині вже двічі були (тут їх не згадуй зовсім): ${twice.join("; ")}.` : ""}\n`;
     const startsTxt = ang && part > 0 ? `\nПерші слова вже написаних абзаців (так нові абзаци не починай): ${paras.map((x) => String(x.p ?? "").split(/\s+/).slice(0, 3).join(" ")).join(" | ")}\n` : "";
     const user = `Заголовок статті: ${p.h1_plain}\n` + (part > 0 ? `\nПопередню частину вже написано – продовжуй тим самим голосом, не повторюй її зворотів, зачинів і думок:\n${prev}\n` : "") + startsTxt + usedTxt + `\nНапиши:\n${tasks.map((x, i) => `${i + 1}) ${x};`).join("\n")}\n\n${knowTxt}${body}\n\nТільки JSON: {${fields.join(",")}} – ${chunk.length} секцій.`;
     // Ответ автора проверяем по содержанию, а не только по числу секций: модель изредка отдаёт подпись и абзац отдельными

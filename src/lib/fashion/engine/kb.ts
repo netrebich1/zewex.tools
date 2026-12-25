@@ -4,23 +4,24 @@
  * поэтому автор, проверки, порады и вставки работают без изменений. Отличия:
  *   - угол блока — вопрос, который читательница задаёт про такой вариант (цена в салоне, время, дома или у мастера, сколько держится,
  *     уход, на какую длину …); наборы углов свои у каждой тематики;
- *   - у фото есть расширенная карточка (отдельный короткий вызов зрения): техника, длина, форма, декор и уверенность по технике;
+ *   - признаки фото берутся из уже готовых данных (карточка и теги генератора + данные Pinterest-статьи с этим фото), нового распознавания нет;
  *   - код считает для каждого фото подходящие углы (условие по признакам + в базе знаний есть проверенный факт под эти признаки),
- *     берёт самый подходящий с учётом потолков на статью и разнообразия; техника распознана неуверенно — блок без факта;
+ *     берёт самый подходящий с учётом потолков на статью и разнообразия; техника — по теме статьи; угол назначается на шаге плана
+ *     и задаёт только вопрос, на который отвечает блок (без зачинов, сценок, голоса и личного опыта автора);
  *   - цены, время и сроки автор берёт только из строки «факт бази»; код после текста сверяет каждое число с фактом блока.
  * База (углы, факты с источником и датой, наблюдения) — src/data/fashion/kb-v1.json; сейчас в ней две темы: французский маникюр
  * и мелирование на тёмные волосы. У остальных тем слой не включается (движок работает как раньше).
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import kbJson from "@/data/fashion/kb-v1.json";
-import { ANGLE_BASE, featuresOf, notesFor, type AFlag, type AngSlot, type AnglePlan, type Voice } from "./angles";
+import { featuresOf, type AFlag, type AngSlot, type AnglePlan, type Voice } from "./angles";
 
 export const KB_ON = process.env.FASHION_KB === "on";
 
 export type KbFact = { id: string; kind: string; need: string[]; sub: boolean; min: number | null; max: number | null; unit: string | null; text: string; nums: string[]; salon: string | null; source_name: string | null; source_url: string; date: string; ok: boolean };
 type KbAngle = { id: string; ru: string; q: string; task: string; kinds: string[]; min: number; max: number; w: Record<string, number>; block: string[]; form: string | null; fact_optional: boolean };
 type KbNote = { id: string; family: string; need: string[]; gist: string; groups: string[] };
-type KbNiche = { topic_re: string; family: string[]; card_prompt: string; angles: KbAngle[]; facts: KbFact[]; notes: KbNote[] };
+type KbNiche = { topic_re: string; family: string[]; card_prompt?: string; angles: KbAngle[]; facts: KbFact[]; notes: KbNote[] };
 const KB = kbJson as unknown as { niches: Record<string, KbNiche> };
 
 /** База есть только у отдельных тем тематики; тема без базы — null (слой не включается). */
@@ -29,57 +30,48 @@ export function kbNiche(niche: string, t: { key?: string; en?: string }): KbNich
   return new RegExp(d.topic_re, "i").test(`${t.en ?? ""} ${t.key ?? ""}`) ? d : null;
 }
 
-type CallLike = (model: string, system: string, user: any, maxTokens: number, temperature: number, think?: boolean, slot?: "text_main" | "vision") => Promise<{ json: any; cost: number; sec: number }>;
-/** Расширенная карточка фото: один короткий вызов зрения на фото (техника, длина, форма, декор, уверенность). Пишется в photo.kb. */
-export async function kbCards(E: { niche: string; t: { key?: string; en?: string }; ps: Array<{ url: string; kb?: Record<string, unknown> }>; call: CallLike }, model: string): Promise<{ cost: number; sec: number; done: number; failed: number }> {
-  const d = kbNiche(E.niche, E.t); if (!d) return { cost: 0, sec: 0, done: 0, failed: 0 };
-  let cost = 0, sec = 0, done = 0, failed = 0; const todo = E.ps.filter((p) => !p.kb);
-  for (let i = 0; i < todo.length; i += 5) {
-    await Promise.all(todo.slice(i, i + 5).map(async (p) => {
-      try {
-        const r = await E.call(model, "", [{ type: "text", text: d.card_prompt }, { type: "image_url", image_url: { url: p.url, detail: "high" } }], 400, 0.1, false, "vision");
-        cost += r.cost; sec += r.sec;
-        if (r.json && typeof r.json === "object" && r.json.conf) { p.kb = r.json; done++; } else failed++;
-      } catch { failed++; }
-    }));
+const low = (v: unknown): string => (Array.isArray(v) ? v.join(" ") : String(v ?? "")).toLowerCase();
+const hairLen = (t: string): string => (/mid-?back|waist|chest|past (?:the )?shoulder|below[- ]?(?:the )?shoulder|\blong\b/.test(t) ? "long" : /shoulder|collarbone|\blob\b|medium|mid-?length/.test(t) ? "medium" : /chin|\bbob\b|short|pixie|jaw/.test(t) ? "short" : "");
+const NAIL_ART = /flor|flower|heart|star|dot|cherr|leaf|leaves|marbl|swirl|butterfl|\bbow/;
+const COL_TIP = /(black|red|burgundy|yellow|green|blue|rainbow|neon|pastel|lavender|orange|purple|multi\w*|colou?r\w*)[a-z -]{0,14}tips?/;
+/**
+ * Признаки фото для подбора вопроса и факта — без нового распознавания. Источники: (1) карточка и теги генератора (шаги «фото» и «теги»,
+ * они есть у каждой статьи), (2) данные Pinterest-статьи, где это фото уже стоит: ArtPhoto.facts и brief секции (photo.kb = { facts, brief }).
+ * Техника — по теме статьи (фото подобраны под тему). Декор и подвид ставятся, только когда оба источника говорят одно и то же;
+ * длина ногтей — только при согласии источников; длина волос — из карточки генератора (в данных Pinterest она есть не у всех фото).
+ */
+export function kbFeats(niche: string, ph: { card?: Record<string, any>; kb?: Record<string, any> } | undefined, tag: Record<string, any> | undefined, d: KbNiche): { feats: string[]; src: string } {
+  const f = new Set<string>(); const pf = ph?.kb?.facts ?? {}; const br = ph?.kb?.brief ?? {}; const card = ph?.card ?? {}; const src: string[] = [];
+  const tg = (k: string): string[] => (Array.isArray(tag?.[k]) ? tag[k].map((x: unknown) => String(x).toLowerCase()) : []);
+  f.add(d.family[0]);
+  if (niche === "nails") {
+    const pinT = low([pf.decor, pf.colors, pf.standout, pf.finish, br.art_technique]); const cardT = low([card.design, card.base, card.finish, ...(Array.isArray(card.details) ? card.details : [])]);
+    const both = (re: RegExp) => re.test(pinT) && re.test(cardT);
+    if (both(NAIL_ART)) { f.add("fr_art"); f.add("drawing"); }
+    if (both(/rhinestone|gem\b|gems|crystal|stone/)) f.add("stones");
+    if (both(/glitter/)) f.add("glitter");
+    if (/chrome|pearlescent|pearly|pearl finish/.test(pinT) && /chrome|pearl|iridescent/.test(cardT)) f.add("chrome");
+    if (COL_TIP.test(pinT) && !/white[a-z -]{0,12}tips?/.test(pinT)) f.add("fr_color");
+    if (/classic|white[a-z -]{0,12}tips?/.test(pinT) && /white/.test(cardT) && !NAIL_ART.test(pinT) && !NAIL_ART.test(cardT) && !f.has("fr_color")) f.add("fr_classic");
+    const pinShape = low([pf.shape_length, br.nail_shape]); const sh = tg("shape").find((x) => pinShape.includes(x)); if (sh && ["square", "oval", "almond", "coffin", "stiletto", "round"].includes(sh)) f.add(sh);
+    const pinLen = low([pf.shape_length, br.nail_length]); const pl = /medium[- ]long/.test(pinLen) ? "ml" : /short/.test(pinLen) ? "short" : /long/.test(pinLen) ? "long" : /medium/.test(pinLen) ? "medium" : ""; const gl = tg("length");
+    if (gl.length === 1 && (gl[0] === pl || (pl === "ml" && gl[0] !== "short"))) f.add(gl[0]);
+    src.push(`Pinterest: ${String(pf.shape_length ?? "–")}; ${String(pf.decor ?? "–")}`);
+  } else {
+    const tech = tg("technique"); if (tech.includes("money-piece")) f.add("face_framing"); if (tech.includes("babylights")) f.add("hl_fine"); if (tech.includes("root-smudge")) f.add("root_soft");
+    const tone = tg("tone"); const warm = tone.some((x) => ["warm", "golden", "honey", "copper", "caramel"].includes(x)); const cool = tone.some((x) => ["cool", "ash"].includes(x));
+    if (warm && !cool) f.add("warm"); else if (cool && !warm) f.add("cool"); else if (!warm && !cool && tone.includes("neutral")) f.add("neutral");
+    const gen = hairLen(low(card.hair).split(/[;,]/)[0]); const pin = hairLen(low([pf.length, br.hair_length])); const len = gen || pin; if (len) f.add(len);
+    src.push(`длина: карточка «${String(card.hair ?? "").split(/[;,]/)[0]}»${pin ? `, Pinterest «${String(pf.length ?? br.hair_length)}»` : ""}; Pinterest: ${String(pf.colour ?? "–")}`);
   }
-  return { cost, sec, done, failed };
+  return { feats: [...f], src: src.join("; ") };
 }
 
-const arr = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => String(x).toLowerCase().trim()) : typeof v === "string" && v ? [v.toLowerCase().trim()] : []);
-/** Признаки расширенной карточки. famOk — семейство техники распознано уверенно; subOk — уверенно распознан и подвид. */
-export function kbFeats(niche: string, kb: Record<string, any> | undefined, d: KbNiche): { feats: string[]; topicOk: boolean; famOk: boolean; subOk: boolean; conf: string } {
-  if (!kb) return { feats: [], topicOk: false, famOk: false, subOk: false, conf: "нет карточки" };
-  const c = kb.conf ?? {}; const f = new Set<string>(); const hi = (x: unknown) => String(x ?? "").toLowerCase() === "high";
-  let fam = "";
-  if (niche === "nails") {
-    if (kb.french === true) fam = "french";
-    if (hi(c.decor)) for (const d2 of arr(kb.decor)) if (["stones", "glitter", "chrome", "drawing", "stickers"].includes(d2)) f.add(d2);
-    const sh = String(kb.shape ?? "").toLowerCase(); if (["square", "oval", "almond", "coffin", "stiletto", "round"].includes(sh)) f.add(sh);
-    if (String(kb.extended ?? "").toLowerCase() === "yes") f.add("extended");
-    const tw = String(kb.tip_width ?? "").toLowerCase(); if (tw === "thin") f.add("thin_tip"); else if (tw === "wide") f.add("wide_tip");
-  } else {
-    fam = String(kb.family ?? "").toLowerCase();
-    const tone = String(kb.tone ?? "").toLowerCase(); if (["warm", "cool", "neutral"].includes(tone)) f.add(tone);
-    const ct = String(kb.contrast ?? "").toLowerCase(); if (ct === "high") f.add("contrast_high"); else if (ct === "low") f.add("contrast_low");
-    const rt = String(kb.root ?? "").toLowerCase(); if (rt === "root_soft" || rt === "root_close") f.add(rt);
-  }
-  // три ступени: фото в теме (семейство названо хотя бы со средней уверенностью) → годятся только факты, не зависящие от техники;
-  // семейство распознано уверенно → факты этой техники; уверенно распознан подвид → факты подвида
-  const topicOk = d.family.includes(fam) && String(c.family ?? "").toLowerCase() !== "low"; const famOk = d.family.includes(fam) && hi(c.family); const subOk = famOk && hi(c.subtype);
-  if (famOk) f.add(fam);
-  if (subOk) for (const s of arr(kb.subtypes)) f.add(s);
-  const len = String(kb.length ?? "").toLowerCase(); if (["short", "medium", "long"].includes(len) && String(c.length ?? "").toLowerCase() !== "low") f.add(len);
-  return { feats: [...f], topicOk, famOk, subOk, conf: `техника ${String(c.family ?? "?")}, подвид ${String(c.subtype ?? "?")}, длина ${String(c.length ?? "?")}` };
-}
 
 const rnd = (seed: number, i: number) => { const x = Math.sin(seed * 9973 + i * 7919 + 11.3) * 10000; return x - Math.floor(x); };
 type LayoutLike = { tipIdx: Set<number> | number[]; plan: Record<number, { type: string }> };
 const FEAT_RU: Record<string, string> = { french: "френч", fr_classic: "классический френч", fr_color: "цветной кончик", fr_micro: "микрофренч", fr_double: "двойной френч", fr_v: "V-френч", fr_ombre: "омбре / baby boomer", fr_reverse: "обратный френч", fr_art: "френч с рисунком", short: "короткая длина", medium: "средняя длина", long: "длинные", square: "квадрат", oval: "овал", almond: "миндаль", coffin: "балерина", stiletto: "стилет", round: "круглая форма", stones: "камни", glitter: "блёстки", chrome: "втирка", drawing: "рисунок", stickers: "наклейки", extended: "наращённые", thin_tip: "тонкий кончик", wide_tip: "широкий кончик", highlights: "мелирование", balayage: "балаяж", hl_fine: "тонкие частые пряди", hl_classic: "пряди средней ширины", hl_chunky: "широкие пряди", face_framing: "пряди у лица", warm: "тёплый тон", cool: "холодный тон", neutral: "нейтральный тон", contrast_high: "высокий контраст", contrast_low: "низкий контраст", root_soft: "мягкий переход у корней", root_close: "пряди от самых корней", white_tip: "белый кончик", color_tip: "цветной кончик", sheer_base: "прозрачная основа", milky_base: "молочная основа", nude_base: "нюдовая основа", glossy: "глянец", matte: "матовое покрытие", accent_nail: "акцентный ноготь", double_line: "вторая линия", art: "рисунок или декор" };
 const ru = (f: string) => FEAT_RU[f] ?? f;
-const EXP_TASK: Record<string, string> = {
-  "hair-color": "це абзац із власним досвідом авторки (перша особа, жіночий рід): почни приблизно так, як підказано нижче, двома реченнями перекажи СУТЬ спостереження як власний випадок, далі одним-двома реченнями поверни до фарбування з картки – що з цього випливає саме для нього; нічого понад спостереження не вигадуй (ні людей, ні салонів, ні дат, ні брендів, ні цін)",
-};
 
 /** Убирает из раскладки вставки с ценой из старого банка фактов: под этим слоем цена идёт только из базы знаний. */
 export function dropPriceIns<T extends { plan: Record<number, { type: string }> }>(L: T): T {
@@ -91,28 +83,19 @@ export function dropPriceIns<T extends { plan: Record<number, { type: string }> 
  * Раскладка блоков: вопрос читательницы, факт базы, форма и голос. Потолки на статью (из kb-v1.json): цена и время по 3–4 блока,
  * «дома или в салоне» 2–3, личный опыт авторки — один блок; блоков с фактом — не больше 55 %; один факт — один раз, цены из разных салонов.
  */
-export function planKb(E: { niche: string; t: { key?: string; en?: string }; ps: Array<{ card?: Record<string, any>; kb?: Record<string, any> }>; tags: any[]; plan: { order: number[] } }, L: LayoutLike, seed: number): AnglePlan | null {
+export function planKb(E: { niche: string; t: { key?: string; en?: string }; ps: Array<{ card?: Record<string, any>; kb?: Record<string, any> }>; tags: any[]; plan: { order: number[] } }, L: LayoutLike | null, seed: number): AnglePlan | null {
   const d = kbNiche(E.niche, E.t); if (!d) return null;
   const niche = E.niche; const order = E.plan.order; const N = order.length; if (N < 8) return null;
-  const B = ANGLE_BASE;
-  const tipIdx = L.tipIdx instanceof Set ? L.tipIdx : new Set<number>(L.tipIdx);
-  const insAt = (i: number): string => String(L.plan?.[i]?.type ?? ""); const hasBlock = (i: number) => tipIdx.has(i) || !!L.plan?.[i];
-  const P = order.map((k) => { const ph = E.ps[k - 1]; const kf = kbFeats(niche, ph?.kb, d); const old = featuresOf(niche, ph?.card, E.tags.find((x) => Number(x.k) === k)); return { kf, FK: new Set(kf.feats), F: new Set([...old, ...kf.feats]) }; });
+  const insAt = (i: number): string => String(L?.plan?.[i]?.type ?? "");
+  const P = order.map((k) => { const ph = E.ps[k - 1]; const tg = E.tags.find((x) => Number(x.k) === k); const kf = kbFeats(niche, ph, tg, d); const old = featuresOf(niche, ph?.card, tg); return { kf, FK: new Set(kf.feats), F: new Set([...old, ...kf.feats]) }; });
   const shuffled = <T>(a: T[], salt: number): T[] => a.map((x, j) => ({ x, s: rnd(seed + salt, j) })).sort((p, q) => p.s - q.s).map((p) => p.x);
   const idx = order.map((_k, i) => i);
-  // 1) голос: личный опыт — один блок (суть из банка наблюдений), мнение — два, обращение — три; блоки с голосом не стоят рядом
-  const voice: Voice[] = Array.from({ length: N }, () => "none"); let noteAt: { i: number; n: KbNote } | null = null;
-  const notes: KbNote[] = d.notes.length ? d.notes : (notesFor(E.t) as KbNote[]);
-  for (const p of shuffled(idx.flatMap((i) => (i < 2 ? [] : notes.filter((n) => n.need.every((x) => P[i].F.has(x))).map((n) => ({ i, n })))), 1)) { noteAt = p; voice[p.i] = "experience"; break; }
-  const free = (i: number) => voice.every((v, j) => v === "none" || Math.abs(i - j) >= 2);
-  { let c = 0; for (const i of shuffled(idx, 3)) { if (c >= 3) break; if (free(i)) { voice[i] = "address"; c++; } } c = 0; for (const i of shuffled(idx.filter((i) => i > 0), 2)) { if (c >= 2) break; if (free(i)) { voice[i] = "opinion"; c++; } } }
-  // 2) короткие блоки: два на статью, только там, где под абзацем порада или вставка
-  const short = new Set<number>();
-  for (const i of shuffled(idx.filter((i) => i > 0 && hasBlock(i) && voice[i] === "none"), 4)) { if (short.size >= 2) break; if (![...short].some((j) => Math.abs(i - j) < 3)) short.add(i); }
+  // Угол — только вопрос читательницы: ни голоса, ни зачина, ни «сценки», ни личного опыта автора код не назначает (круг 2, 25.12.2026).
+  const voice: Voice[] = Array.from({ length: N }, () => "none"); const short = new Set<number>();
   // 3) углы и факты
   const usedF = new Set<string>(); const usedSalon = new Set<string>(); const used: Record<string, number> = {}; const angle: string[] = Array.from({ length: N }, () => ""); const factAt: Record<number, KbFact[]> = {};
   const factCap = Math.round(N * 0.55); let factN = 0;
-  const cands = (a: KbAngle, i: number): KbFact[] => (!a.kinds.length ? [] : d.facts.filter((f) => f.ok && a.kinds.includes(f.kind) && !usedF.has(f.id) && (f.sub ? P[i].kf.subOk : f.need.some((x) => d.family.includes(x)) ? P[i].kf.famOk : P[i].kf.topicOk) && f.need.every((x) => P[i].FK.has(x))));
+  const cands = (a: KbAngle, i: number): KbFact[] => (!a.kinds.length ? [] : d.facts.filter((f) => f.ok && a.kinds.includes(f.kind) && !usedF.has(f.id) && f.need.every((x) => P[i].FK.has(x))));
   // один и тот же набор признаков факта (например «наращённые») — не больше одного раза в полную силу: второй такой факт теряет два балла
   const usedNeed: Record<string, number> = {}; const nPen = (f: KbFact) => (f.need.length ? 2 * (usedNeed[f.need.join("+")] ?? 0) : 0);
   const fScore = (f: KbFact, i: number) => f.need.length * 1.5 - nPen(f) + (f.salon && !usedSalon.has(f.salon) ? 0.6 : 0) + (f.min != null ? 0.3 : 0) + rnd(seed + 21, i * 131 + f.id.length + Number(f.id.replace(/\D/g, ""))) * 0.4;
@@ -133,9 +116,8 @@ export function planKb(E: { niche: string; t: { key?: string; en?: string }; ps:
     for (const x of fs) { usedF.add(x.id); if (x.need.length) usedNeed[x.need.join("+")] = (usedNeed[x.need.join("+")] ?? 0) + 1; if (x.salon && x.kind === "price") usedSalon.add(x.salon); }
     factAt[i] = fs; factN++;
   };
-  if (noteAt) angle[noteAt.i] = "experience";
   for (const a of d.angles.filter((x) => x.min > 0)) {
-    while ((used[a.id] ?? 0) < a.min) { const best = idx.filter((i) => voice[i] !== "experience" && okAt(a, i)).map((i) => ({ i, s: score(a, i) })).filter((x) => x.s > 0).sort((p, q) => q.s - p.s)[0]; if (!best) break; put(a, best.i); }
+    while ((used[a.id] ?? 0) < a.min) { const best = idx.filter((i) => okAt(a, i)).map((i) => ({ i, s: score(a, i) })).filter((x) => x.s > 0).sort((p, q) => q.s - p.s)[0]; if (!best) break; put(a, best.i); }
   }
   for (const i of shuffled(idx, 6)) {
     if (angle[i]) continue;
@@ -143,42 +125,27 @@ export function planKb(E: { niche: string; t: { key?: string; en?: string }; ps:
     put(best, i);
   }
   // 4) слоты
-  const ops = shuffled(B.openers, 7); const LEN = [85, 110, 95, 125, 80, 105];
-  const exGroups = Object.keys(B.experience); const adGroups = shuffled(Object.keys(B.address), 8); const opF = shuffled(B.opinion.filter((x) => !x.includes("?")), 9);
-  let nO = 0, nA = 0, nP = 0, listDone = false;
+  const LEN = [85, 110, 95, 125, 80, 105]; let listDone = false;
   const slots: AngSlot[] = order.map((k, i) => {
     const a = d.angles.find((x) => x.id === angle[i]); const v = voice[i]; const fs = factAt[i] ?? [];
     let form: AngSlot["form"] = short.has(i) ? "short" : a?.form === "list" ? "list" : "para"; let task = a?.task ?? "";
     if (niche === "nails" && a?.id === "home" && v === "none" && form === "para" && !listDone) { form = "list"; listDone = true; task += "; оформи як блок-інструкцію: у полі p – одне-два речення з відповіддю й фактом бази, у полі steps – 3-4 пункти: що потрібно і в якому порядку це робити"; }
-    if (form === "short") task += "; друге речення – одна конкретна дія для читачки (що сказати майстрові чи що перевірити самій)";
     const s: AngSlot = { i, k, angle: angle[i], ru: a?.ru ?? "личный опыт авторки", form, len: form === "short" ? 34 : LEN[(i + seed) % LEN.length], voice: v, feats: [...P[i].F], task, q: a?.q ?? "" };
     const byW = a ? Object.keys(a.w).filter((ft) => (a.w[ft] ?? 0) > 0 && P[i].F.has(ft)) : []; const byNeed = [...new Set(fs.flatMap((f) => f.need))];
     const whyBits: string[] = [];
-    if (v === "experience" && noteAt) whyBits.push(`наблюдение подходит по признакам: ${noteAt.n.need.map(ru).join(", ") || "тема статьи"}`);
-    else if (byNeed.length || byW.length) whyBits.push(`признаки фото: ${[...new Set([...byNeed, ...byW])].map(ru).join(", ")}`); else whyBits.push("особых признаков нет — общий вопрос по теме");
-    if (a?.kinds.length && !fs.length) whyBits.push(P[i].kf.topicOk ? "подходящего факта в базе не осталось — блок без факта" : "техника распознана неуверенно — блок без факта");
-    else if (fs.length && !P[i].kf.famOk) whyBits.push("техника распознана неуверенно — взят только факт, который от техники не зависит");
-    whyBits.push(`уверенность: ${P[i].kf.conf}`);
+    if (byNeed.length || byW.length) whyBits.push(`признаки фото: ${[...new Set([...byNeed, ...byW])].map(ru).join(", ")}`); else whyBits.push("особых признаков нет — общий вопрос по теме");
+    if (a?.kinds.length && !fs.length) whyBits.push("подходящего факта в базе не осталось — блок без факта");
+    whyBits.push(`данные: ${P[i].kf.src}`);
     s.why = whyBits.join("; ");
     if (fs.length) {
       s.facts = fs.map((f) => ({ id: f.id, kind: f.kind, text: f.text, nums: f.nums, salon: f.salon, source_name: f.source_name, source_url: f.source_url, date: f.date }));
-      const cond = fs.some((f) => f.need.includes("extended")) ? "; з картки не видно, нарощені нігті чи свої, – цього не стверджуй ні так, ні так; факт про нарощування подай як варіант для тих, кому власної довжини бракує" : "";
-      s.factLine = `факт бази (єдине джерело цифр у цьому абзаці; перекажи своїми словами, чисел і назви послуги не змінюй, назви салонів і видань пиши так, як тут${cond}): ${fs.map((f) => (f.kind.startsWith("price") || f.kind === "time" ? f.text.replace(/\s*\((?:прайс|сайт)[^)]*\)/g, "") : f.text)).join(" ")}`;
-      // факт только про тонування (фото в теме, но техника распознана неуверенно): вопрос сужается до тонирования — без оговорок «это не цена всей работы»
-      if (niche === "hair-color" && (a?.id === "price" || a?.id === "time") && fs.every((f) => /тонуванн/i.test(f.text) && !/мелірув|балаяж/i.test(f.text))) s.task = `${s.task}; тут відповідай на вужче питання – ${a.id === "price" ? "скільки коштує" : "скільки триває"} саме тонування, яким задають і підтримують відтінок таких пасом; про ${a.id === "price" ? "ціну" : "тривалість"} усього фарбування не згадуй узагалі – ні числом, ні застереженням`;
+const latin = [...new Set(fs.flatMap((f) => (f.text.replace(/\s*\((?:прайс|сайт)[^)]*\)/g, "").match(/[A-Z][A-Za-z0-9.&'-]+(?: [A-Z][A-Za-z0-9.&'-]+)*/g) ?? []).filter((x) => x.length >= 4 && `${f.salon ?? ""} ${f.source_name ?? ""}`.includes(x))))];
+            s.factLine = `факт бази (єдине джерело цифр у цьому абзаці; перекажи своїми словами, чисел і назви послуги не змінюй, назви салонів і видань пиши так, як тут): ${fs.map((f) => (f.kind.startsWith("price") || f.kind === "time" ? f.text.replace(/\s*\((?:прайс|сайт)[^)]*\)/g, "") : f.text)).join(" ")}${latin.length ? `\nназви латиницею – без змін, без лапок і без кирилиці: ${latin.join(", ")}` : ""}`;
     } else s.factLine = "фактів бази для цієї секції немає: жодних цін і жодних чисел із годинами, хвилинами, тижнями чи місяцями";
-    if (v === "experience" && noteAt) {
-      const n = noteAt.n; const gs = n.groups.filter((g) => exGroups.includes(g)); const g = (gs.length ? gs : exGroups)[seed % (gs.length || exGroups.length)]; const f1 = B.experience[g];
-      s.note = { id: n.id, family: n.family, gist: n.gist }; s.formula = f1[Math.floor(rnd(seed + 10, i) * f1.length)]; const g2 = B.experience[(gs.length > 1 ? gs : exGroups).find((x) => x !== g) ?? g]; s.formula2 = g2[Math.floor(rnd(seed + 12, i) * g2.length)]; s.len = 95;
-      s.task = EXP_TASK[niche] ?? B.experience_task[niche] ?? "";
-    } else if (v === "opinion") { s.formula = opF[(nO * 2) % opF.length]; s.formula2 = opF[(nO * 2 + 1) % opF.length]; nO++; }
-    else if (v === "address") { const g1 = B.address[adGroups[nA % adGroups.length]], g2 = B.address[adGroups[(nA + 3) % adGroups.length]]; nA++; s.formula = g1[Math.floor(rnd(seed + 11, i) * g1.length)]; s.formula2 = g2[Math.floor(rnd(seed + 13, i) * g2.length)]; }
-    else if (form !== "list") { const o = ops[nP++ % ops.length]; s.openerId = o[0]; s.opener = o[1]; }
     return s;
   });
   const byAngle: Record<string, number> = {}; for (const s of slots) byAngle[s.angle] = (byAngle[s.angle] ?? 0) + 1;
-  const unsure = P.filter((p) => !p.kf.famOk).length;
-  const note = `вопросы: ${Object.entries(byAngle).sort((p, q) => q[1] - p[1]).map(([a, n]) => `${a} ${n}`).join(", ")}; блоков с фактом базы ${factN} (фактов ${usedF.size}), техника неуверенно у ${unsure} фото; голос: опыт ${slots.filter((s) => s.voice === "experience").length}, мнение ${slots.filter((s) => s.voice === "opinion").length}, обращение ${slots.filter((s) => s.voice === "address").length}; коротких ${short.size}, списком ${slots.filter((s) => s.form === "list").length}`;
+  const note = `вопросы: ${Object.entries(byAngle).sort((p, q) => q[1] - p[1]).map(([a, n]) => `${a} ${n}`).join(", ")}; блоков с фактом базы ${factN} (фактов ${usedF.size}); списком ${slots.filter((s) => s.form === "list").length}; голоса, зачинов и личного опыта код не назначает`;
   return { niche, slots, note, kb: true };
 }
 
@@ -192,7 +159,11 @@ export const KB_SYS = `
 - Видання чи бренд-джерело можна назвати коротко («за даними блогу …»); людей не називай і слів нікому не приписуй. Зміст факту не розширюй: що в ньому сказано, те й переказуй.
 - Факт вплітай у думку абзацу: що він означає для читачки саме з таким варіантом (довжина, форма, декор, ширина пасом – із картки). Абзац не починається з назви салону чи з числа ціни, і факт не стоїть окремим реченням-довідкою наприкінці.
 - У секціях, де сказано, що фактів бази немає, – жодних цін і жодних чисел із годинами, хвилинами, тижнями чи місяцями.
-- Нічого медичного, жодних оцінок зовнішності.`;
+- Нічого медичного, жодних оцінок зовнішності.
+- Кут – це лише запитання, на яке відповідає абзац; як почати й якими словами писати, вирішуєш ти. Обставин не вигадуй: жодних сценок і побутових ситуацій (басейн, рукавички, клавіатура, ґудзики, хвіст, дзеркало, вікно, комір), жодних історій від першої особи, жодних предметів, поз чи дій, яких немає в картці фото. Про фото кажи тільки те, що є в картці; решта абзацу – відповідь на запитання й порада читачці.
+- Жодних застережень про межі даних: не пиши, що чогось «не видно», «не вказано», «визначити не можна», що ціна «не означає» чи «не визначає» вартості саме її візиту. Якщо точної відповіді немає – просто порадь, що уточнити в майстра.
+- Ціна й тривалість у факті – це послуга з теми статті; подавай її прямо як орієнтир для такого варіанта.
+- Кожен абзац дає читачці одну конкретну дію, пов’язану з його запитанням: що сказати майстрові (точними словами: ширина, місце, тон, довжина) або що перевірити в готовій роботі. Без загальних порад на кшталт «порадьтеся з майстром».`;
 
 // ----- проверка чисел после текста -----
 const sents = (t: string): string[] => (String(t ?? "").match(/[^.!?…]+(?:[.!?…]+|$)/g) ?? []).map((x) => x.trim()).filter(Boolean);

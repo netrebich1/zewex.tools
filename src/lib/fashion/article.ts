@@ -34,7 +34,7 @@ import { collectSuggestions } from "./suggest";
 import { readTopicConfig, type TopicConfig } from "./topic";
 import { articleBody } from "./html";
 import { ANGLES_ON, angleStats, faqPhrases, planAngles, stepFaq, type AnglePlan } from "./engine/angles";
-import { KB_ON, dropPriceIns, kbAudit, kbCards, kbNiche, planKb } from "./engine/kb";
+import { KB_ON, dropPriceIns, kbAudit, kbNiche, planKb } from "./engine/kb";
 import { seoReport } from "./seo";
 import { stepMeta, type ArtMeta } from "./meta";
 import { readUrls } from "./site";
@@ -226,6 +226,24 @@ function suggestionsOf(c: Ctx): Promise<KeysRaw> {
 }
 const tailNote = (raw: KeysRaw, keys: Keys) => `подсказок ${raw.tails.length}, отобрано хвостов ${keys.clean?.length ?? 0}, фото с хвостом ${Object.values(keys.by ?? {}).filter((x) => Array.isArray(x) && x.length).length}`;
 
+/**
+ * Слой базы знаний (FASHION_KB=on, только темы, для которых база собрана): угол блока — часть плана статьи. Для каждого фото код назначает
+ * вопрос читательницы и факт базы. Признаки фото берутся из готовых данных: карточка и теги генератора + распознавание Pinterest-статьи,
+ * где это фото уже стоит (ArtPhoto.facts, brief секции). Нового вызова зрения нет.
+ */
+async function kbPlan(vertical: string, topic: TopicConfig, data: ArticleData, plan: Plan20, seq: number): Promise<{ data: Partial<ArticleData>; note: string }> {
+  if (!KB_ON || !kbNiche(vertical, topic)) return { data: {}, note: "" };
+  const src = data.photos ?? []; const ids = src.map((p) => p.id).filter(Boolean);
+  const [ph, secs] = await Promise.all([
+    prisma.artPhoto.findMany({ where: { id: { in: ids } }, select: { id: true, facts: true } }),
+    prisma.artSection.findMany({ where: { photoId: { in: ids } }, select: { photoId: true, brief: true } }),
+  ]);
+  const pick = (b: unknown) => { const o = (b && typeof b === "object" ? b : {}) as Record<string, unknown>; return Object.fromEntries(["nail_shape", "nail_length", "art_technique", "hair_length"].filter((k) => o[k] != null).map((k) => [k, o[k]])); };
+  const photos = src.map((p) => ({ ...p, kb: { facts: ph.find((x) => x.id === p.id)?.facts ?? null, brief: pick(secs.find((x) => x.photoId === p.id)?.brief) } }));
+  const angles = planKb({ niche: vertical, t: topic, ps: photos, tags: data.tags ?? [], plan }, null, seq);
+  return angles ? { data: { angles, photos }, note: `; ${angles.note}` } : { data: {}, note: "" };
+}
+
 async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
   const { a, data } = c;
   const vertical = a.vertical as Vertical;
@@ -273,12 +291,14 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
         const r = await stepPlanKeys({ cfg, t: c.topic, ps: data.photos ?? [], know: await knowOf(c), call: c.call }, raw, model);
         if (!String(r.plan.h1_plain ?? "").trim()) throw new Error("план: нет заголовка статьи");
         if (!r.keys.main) r.keys.main = c.topic.key;
-        return { data: { plan: r.plan, keys: r.keys }, note: `заголовок: ${r.plan.h1_plain}; ${tailNote(raw, r.keys)}`, model, extra: { title: String(r.plan.h1_plain).slice(0, 300) } };
+        const kbx = await kbPlan(vertical, c.topic, data, r.plan, a.seq);
+        return { data: { plan: r.plan, keys: r.keys, ...kbx.data }, note: `заголовок: ${r.plan.h1_plain}; ${tailNote(raw, r.keys)}${kbx.note}`, model, extra: { title: String(r.plan.h1_plain).slice(0, 300) } };
       }
       const planModel = prep.model;
       const r = await stepPlan({ cfg, t: c.topic, ps: data.photos ?? [], know: await knowOf(c), call: c.call }, planModel);
       if (!String(r.plan.h1_plain ?? "").trim()) throw new Error("план: нет заголовка статьи");
-      return { data: { plan: r.plan }, note: `заголовок: ${r.plan.h1_plain}`, model: planModel, extra: { title: String(r.plan.h1_plain).slice(0, 300) } };
+      const kbx = await kbPlan(vertical, c.topic, data, r.plan, a.seq);
+      return { data: { plan: r.plan, ...kbx.data }, note: `заголовок: ${r.plan.h1_plain}${kbx.note}`, model: planModel, extra: { title: String(r.plan.h1_plain).slice(0, 300) } };
     }
     case "keys": {
       if (prep.merged && data.keys) {
@@ -294,19 +314,14 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
       return { data: { keys: r.keys }, note: tailNote(raw, r.keys), model: keysModel };
     }
     case "draft": {
-      if (KB_ON && kbNiche(vertical, c.topic)) {
-        // Слой базы знаний (FASHION_KB=on, только темы, для которых база собрана): расширенная карточка фото отдельным коротким вызовом
-        // зрения, раскладка «вопрос читательницы + факт базы» кодом; вставка с ценой из старого банка фактов убирается.
-        const photos = (data.photos ?? []).map((p) => ({ ...p }));
-        const kc = await kbCards({ niche: vertical, t: c.topic, ps: photos, call: c.call }, L6);
-        const E0 = { ...engine(c, await knowOf(c)), ps: photos }; const nb = blocksOf(data.plan?.order?.length ?? nOf(data));
+      if (KB_ON && data.angles?.kb) {
+        // Слой базы знаний (FASHION_KB=on): вопрос читательницы и факт базы для каждого блока уже назначены на шаге плана;
+        // здесь только раскладка порад и вставок (вставка с ценой из старого банка фактов убирается) и сам текст.
+        const E0 = engine(c, await knowOf(c)); const nb = blocksOf(data.plan?.order?.length ?? nOf(data));
         const L = dropPriceIns(nLayout(E0, a.seq * 17 + 3, nb, await banOf(a), BLOCKS.refs, nb));
-        const angles = planKb(E0, L, a.seq);
-        if (angles) {
-          const layout: LayoutSaved = { tipIdx: [...L.tipIdx], refs: L.refs, bt: L.bt, plan: L.plan, str: nLayoutStr(E0, L) };
-          const art = await nDraft({ ...E0, angles }, a.seq);
-          return { data: { art, layout, angles, photos }, note: `${lastNote(art)}; расширенных карточек ${kc.done}, не получено ${kc.failed}`, model: LP };
-        }
+        const layout: LayoutSaved = { tipIdx: [...L.tipIdx], refs: L.refs, bt: L.bt, plan: L.plan, str: nLayoutStr(E0, L) };
+        const art = await nDraft(E0, a.seq);
+        return { data: { art, layout }, note: lastNote(art), model: LP };
       }
       if (ANGLES_ON) {
         // Слой углов: раскладка порад и вставок считается до автора (она зависит только от плана, признаков и банков), чтобы короткие

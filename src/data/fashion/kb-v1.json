@@ -485,7 +485,7 @@
     },
     {
      "id": "nail-kb-008",
-     "kind": "price",
+     "kind": "price_ext",
      "need": [
       "extended"
      ],
@@ -512,7 +512,7 @@
     },
     {
      "id": "nail-kb-009",
-     "kind": "price",
+     "kind": "price_ext",
      "need": [
       "extended"
      ],
@@ -609,7 +609,7 @@
     },
     {
      "id": "nail-kb-013",
-     "kind": "price",
+     "kind": "price_ext",
      "need": [
       "extended"
      ],
@@ -711,7 +711,7 @@
     },
     {
      "id": "nail-kb-017",
-     "kind": "price",
+     "kind": "price_ext",
      "need": [
       "extended"
      ],
@@ -886,7 +886,7 @@
     },
     {
      "id": "nail-kb-024",
-     "kind": "price",
+     "kind": "price_ext",
      "need": [
       "extended"
      ],
@@ -1053,7 +1053,7 @@
     },
     {
      "id": "nail-kb-031",
-     "kind": "time",
+     "kind": "time_ext",
      "need": [
       "extended"
      ],
@@ -1078,7 +1078,7 @@
     },
     {
      "id": "nail-kb-032",
-     "kind": "time",
+     "kind": "time_ext",
      "need": [
       "extended"
      ],
@@ -1418,7 +1418,7 @@
     },
     {
      "id": "nail-kb-047",
-     "kind": "home",
+     "kind": "home_ext",
      "need": [
       "extended"
      ],
@@ -1642,7 +1642,7 @@
     },
     {
      "id": "nail-kb-057",
-     "kind": "difficulty",
+     "kind": "difficulty_ext",
      "need": [
       "extended"
      ],
@@ -2184,7 +2184,7 @@
     },
     {
      "id": "hcol-kb-004",
-     "kind": "price",
+     "kind": "price_toning",
      "need": [],
      "sub": false,
      "service": "Тонування",
@@ -2290,7 +2290,7 @@
     },
     {
      "id": "hcol-kb-008",
-     "kind": "price",
+     "kind": "price_toning",
      "need": [
       "face_framing"
      ],
@@ -2401,7 +2401,7 @@
     },
     {
      "id": "hcol-kb-012",
-     "kind": "price",
+     "kind": "price_toning",
      "need": [],
      "sub": false,
      "service": "Тонування волосся GOLDWELL/WELLA",
@@ -2613,7 +2613,7 @@
     },
     {
      "id": "hcol-kb-020",
-     "kind": "price",
+     "kind": "price_toning",
      "need": [],
      "sub": false,
      "service": "Тонування волосся",
@@ -2639,7 +2639,8 @@
      "id": "hcol-kb-021",
      "kind": "price",
      "need": [
-      "highlights"
+      "highlights",
+      "short"
      ],
      "sub": false,
      "service": "Мелірування, 1 довжина",
@@ -2666,7 +2667,8 @@
      "id": "hcol-kb-022",
      "kind": "price",
      "need": [
-      "highlights"
+      "highlights",
+      "long"
      ],
      "sub": false,
      "service": "Мелірування, 4 довжина",
@@ -2799,7 +2801,7 @@
     },
     {
      "id": "hcol-kb-027",
-     "kind": "price",
+     "kind": "price_toning",
      "need": [
       "face_framing"
      ],
@@ -2853,7 +2855,7 @@
     },
     {
      "id": "hcol-kb-029",
-     "kind": "price",
+     "kind": "price_toning",
      "need": [],
      "sub": false,
      "service": "Тонування волосся з укладкою",
@@ -3014,7 +3016,7 @@
     },
     {
      "id": "hcol-kb-035",
-     "kind": "price",
+     "kind": "price_toning",
      "need": [],
      "sub": false,
      "service": "Тонування волосся",
@@ -3039,9 +3041,10 @@
      "id": "hcol-kb-036",
      "kind": "time",
      "need": [
-      "highlights"
+      "highlights",
+      "face_framing"
      ],
-     "sub": false,
+     "sub": true,
      "service": "Sunlight мелірування",
      "min": 3,
      "max": 6,
@@ -3117,7 +3120,7 @@
     },
     {
      "id": "hcol-kb-039",
-     "kind": "time",
+     "kind": "time_toning",
      "need": [],
      "sub": false,
      "service": "Тонування",
