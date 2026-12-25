@@ -209,7 +209,12 @@ function suggestionsOf(c: Ctx): Promise<KeysRaw> {
     const row = await prisma.fashionTopicConfig.findUnique({ where: { id: c.cfgRowId }, select: { keysRaw: true } });
     const have = row?.keysRaw as unknown as KeysRaw | null;
     if (have?.tails?.length) return have;
-    const got = await collectSuggestions(c.topic.seeds?.length ? c.topic.seeds : [c.topic.key]);
+    const seeds = c.topic.seeds?.length ? c.topic.seeds : [c.topic.key];
+    let got = await collectSuggestions(seeds);
+    // Длинный ключ («образи з плісированою спідницею») Google почти не подсказывает — статья падала на плане (25.12.2026, 2 из 10 по
+    // одежде). Добираем подсказки по хвосту ключа из двух-трёх последних слов.
+    const words = c.topic.key.split(/\s+/).filter(Boolean);
+    if (got.tails.length < 5 && words.length >= 3) got = await collectSuggestions([...new Set([...seeds, words.slice(-2).join(" "), words.slice(-3).join(" ")])]);
     if (got.tails.length < 5) throw new Error(`подсказки Google: получено ${got.tails.length} — мало, повторю позже`);
     await prisma.fashionTopicConfig.update({ where: { id: c.cfgRowId }, data: { keysRaw: json(got) } });
     return got;
