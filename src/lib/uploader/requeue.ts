@@ -3,7 +3,7 @@
  *
  * Когда итоговая сверка дня (lib/uploader/fact.ts, через сутки после заливки) показала потерю больше 10%:
  * невышедшие пины сайта встают В НАЧАЛО очереди с завтрашнего дня (сегодняшний файл уже мог уйти), будущие незалитые
- * пины сдвигаются на D дней (D = пропавших / пинов в день). Перед этим повторная проверка по списку пинов аккаунта —
+ * пины сдвигаются на столько же МЕСТ (placeFront) — норма каждого дня не меняется. Перед этим повторная проверка по списку пинов аккаунта —
  * чтобы не залить дважды. День помечается result.requeuedAt у его заданий — второй раз не трогаем.
  * Копия старых дат: storage/pins/requeue-lost-auto-<время>.json, откат — scripts/uploader/requeue-lost.ts --undo <файл>.
  * Вызывается из factTick; руками за период — scripts/uploader/requeue-lost.ts.
@@ -14,6 +14,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { logEventByPinSite } from "@/lib/projects/events";
 import { TZ } from "@/lib/pins/runs/stats";
+import { writeDates } from "@/lib/pins/runs/reschedule";
 import { addDays, dayKey, spreadEven, startOfDay, todayKey, zonedToUtc, DAY_START_MIN, DAY_LAST_MIN } from "@/lib/pins/schedule/math";
 import { dayFact, factShort, fetchCreatedPins, normTitle, type UplFact } from "./fact";
 
@@ -41,8 +42,62 @@ export async function liveImages<T extends { wpMediaUrl: string | null }>(items:
   return items.filter((it) => !dead.has(it));
 }
 
+type Dated = { id: string; scheduledAt: Date | null };
+export type FrontPlan = { dates: Map<string, Date>; lostIds: string[]; futureDates: Array<[string, string]>; per: number; lastBefore: string; lastAfter: string };
+
+/**
+ * Расставляет вернувшиеся пины первыми, сохраняя норму дней. До 25.12.2026 очередь сдвигалась на целые дни, и 13 вернувшихся
+ * пинов занимали день целиком (besttattoo.wiki 25.12 — 13 пинов вместо 100). Теперь места очереди остаются прежними:
+ * вернувшиеся занимают первые, остальные съезжают на столько же мест, недостающие места берём так — пустые дни
+ * внутри очереди, затем последний день до нормы, затем новые дни. `taken` — дни, где уже есть залитые пины: их не трогаем.
+ */
+export function placeFront(lost: Dated[], future: Dated[], start: string, taken: ReadonlySet<string> = new Set()): FrontPlan {
+  const queue = future.filter((f) => f.scheduledAt).sort((a, b) => a.scheduledAt!.getTime() - b.scheduledAt!.getTime() || (a.id < b.id ? -1 : 1));
+  const byDay = new Map<string, Date[]>();
+  for (const f of queue) { const k = dayKey(f.scheduledAt!, TZ); (byDay.get(k) ?? byDay.set(k, []).get(k)!).push(f.scheduledAt!); }
+  const keys = [...byDay.keys()].sort();
+  const lastBefore = keys[keys.length - 1] ?? "";
+  const per = keys.length ? Math.min(100, Math.max(...keys.slice(0, 14).map((k) => byDay.get(k)!.length))) : 100;
+  const spread = (day: string, n: number) => spreadEven(n, DAY_START_MIN, DAY_LAST_MIN).map((m) => zonedToUtc(day, m, TZ));
+  let need = lost.length;
+  for (let d = start; need > 0; d = addDays(d, 1)) {
+    if (taken.has(d)) continue;
+    const have = byDay.get(d)?.length ?? 0;
+    // Непустой день внутри очереди — его норма (разгон, доли прогонов), не добиваем; последний день добиваем до нормы.
+    if (have && d !== lastBefore) continue;
+    const add = Math.min(need, Math.max(0, per - have));
+    if (!add) continue;
+    byDay.set(d, spread(d, have + add));
+    need -= add;
+  }
+  const slots = [...byDay.values()].flat().sort((a, b) => a.getTime() - b.getTime());
+  const dates = new Map<string, Date>();
+  [...lost, ...queue].forEach((p, i) => dates.set(p.id, slots[i]));
+  return { dates, lostIds: lost.map((l) => l.id), futureDates: queue.map((f) => [f.id, f.scheduledAt!.toISOString()]), per, lastBefore, lastAfter: [...byDay.keys()].sort().at(-1) ?? "" };
+}
+
+/** Будущая очередь сайта с дня `start` и дни, где уже есть залитые пины или отметка «залито». */
+export async function futureQueue(siteId: string, start: string): Promise<{ future: Array<{ id: string; scheduledAt: Date | null; pageId: string }>; taken: Set<string> }> {
+  const at = startOfDay(start, TZ);
+  const [future, done, marks] = await Promise.all([
+    prisma.pinRunItem.findMany({ where: { siteId, status: "READY", moderation: "APPROVED", uploadedAt: null, scheduledAt: { gte: at } }, select: { id: true, scheduledAt: true, pageId: true } }),
+    prisma.pinRunItem.findMany({ where: { siteId, uploadedAt: { not: null }, scheduledAt: { gte: at } }, select: { scheduledAt: true } }),
+    prisma.prjUpload.findMany({ where: { pinSiteId: siteId, day: { gte: start } }, select: { day: true } }),
+  ]);
+  return { future, taken: new Set([...done.map((d) => dayKey(d.scheduledAt!, TZ)), ...marks.map((m) => m.day)]) };
+}
+
+/** Записать расстановку одной транзакцией: даты всех, у вернувшихся снять «залит» и закрепить день. */
+export async function writeFront(siteId: string, plan: FrontPlan): Promise<void> {
+  await prisma.$transaction(async (db) => {
+    await db.$queryRaw`SELECT id FROM PinSite WHERE id = ${siteId} FOR UPDATE`;
+    await writeDates(db, plan.dates);
+    await db.pinRunItem.updateMany({ where: { id: { in: plan.lostIds } }, data: { uploadedAt: null, scheduleFixed: true } });
+  }, { timeout: 600_000, maxWait: 30_000 });
+}
+
 /** Возвращает число пинов, поставленных обратно в очередь (0 — нечего или не подошло). dry — только посчитать. */
-export async function autoRequeueSite(siteId: string, username: string, now = Date.now(), dry = false): Promise<{ lost: number; days: string[]; shift: number; start: string } | null> {
+export async function autoRequeueSite(siteId: string, username: string, now = Date.now(), dry = false): Promise<{ lost: number; days: string[]; start: string; lastBefore: string; lastAfter: string } | null> {
   const tasks = await prisma.uplTask.findMany({ where: { pinSiteId: siteId, phase: "upload", status: "DONE", finishedAt: { gte: new Date(now - 4 * 24 * H) } }, select: { id: true, day: true, status: true, rows: true, finishedAt: true, result: true } });
   const byDay = new Map<string, typeof tasks>();
   for (const t of tasks) (byDay.get(t.day) ?? byDay.set(t.day, []).get(t.day)!).push(t);
@@ -69,15 +124,11 @@ export async function autoRequeueSite(siteId: string, username: string, now = Da
   const lost = await liveImages(items.filter((i) => i.status === "READY" && i.moderation === "APPROVED" && i.wpMediaUrl && i.uploadedAt && !pubTitles.has(normTitle(i.title))).sort((a, b) => (a.scheduledAt?.getTime() ?? 0) - (b.scheduledAt?.getTime() ?? 0)));
   const days = shortDays.map(([d]) => d).sort();
   const start = addDays(todayKey(new Date(now), TZ), 1);
-  if (lost.length < MIN_LOST) { await mark(); return { lost: 0, days, shift: 0, start }; }
-  const future = await prisma.pinRunItem.findMany({ where: { siteId, status: "READY", moderation: "APPROVED", uploadedAt: null, scheduledAt: { gte: startOfDay(start, TZ) } }, select: { id: true, scheduledAt: true } });
-  const perDayMap = new Map<string, number>();
-  for (const f of future) { const k = dayKey(f.scheduledAt!, TZ); perDayMap.set(k, (perDayMap.get(k) ?? 0) + 1); }
-  const perDay = Math.min(100, Math.max(1, ...[...perDayMap.values()].slice(0, 14)));
-  const D = Math.ceil(lost.length / (perDayMap.size ? perDay : 100));
-  const per = perDayMap.size ? perDay : 100;
-  if (dry) return { lost: lost.length, days, shift: D, start };
-  const backup = { at: new Date(now).toISOString(), start, sites: [{ siteId, shiftDays: D, futureIds: future.map((f) => f.id), lost: lost.map((l) => ({ id: l.id, scheduledAt: l.scheduledAt?.toISOString() ?? null, uploadedAt: l.uploadedAt?.toISOString() ?? null, scheduleFixed: l.scheduleFixed })) }] };
+  if (lost.length < MIN_LOST) { await mark(); return { lost: 0, days, start, lastBefore: "", lastAfter: "" }; }
+  const { future, taken } = await futureQueue(siteId, start);
+  const plan = placeFront(lost, future, start, taken);
+  if (dry) return { lost: lost.length, days, start, lastBefore: plan.lastBefore, lastAfter: plan.lastAfter };
+  const backup = { at: new Date(now).toISOString(), start, sites: [{ siteId, futureDates: plan.futureDates, lost: lost.map((l) => ({ id: l.id, scheduledAt: l.scheduledAt?.toISOString() ?? null, uploadedAt: l.uploadedAt?.toISOString() ?? null, scheduleFixed: l.scheduleFixed })) }] };
   try {
     const dir = path.join(process.env.PINS_STORAGE_DIR || "storage", "pins");
     mkdirSync(dir, { recursive: true });
@@ -87,17 +138,7 @@ export async function autoRequeueSite(siteId: string, username: string, now = Da
     return null;
   }
   await mark();
-  const ids = future.map((f) => f.id);
-  for (let i = 0; i < ids.length; i += 1000) {
-    const part = ids.slice(i, i + 1000);
-    await prisma.$executeRawUnsafe(`UPDATE PinRunItem SET scheduledAt = DATE_ADD(scheduledAt, INTERVAL ${D} DAY) WHERE id IN (${part.map(() => "?").join(",")})`, ...part);
-  }
-  for (let d = 0; d < D; d++) {
-    const chunk = lost.slice(d * per, (d + 1) * per);
-    const day = addDays(start, d);
-    const mins = spreadEven(chunk.length, DAY_START_MIN, DAY_LAST_MIN);
-    for (let j = 0; j < chunk.length; j++) await prisma.pinRunItem.update({ where: { id: chunk[j].id }, data: { scheduledAt: zonedToUtc(day, mins[j], TZ), uploadedAt: null, scheduleFixed: true } });
-  }
-  void logEventByPinSite(siteId, { kind: "export_verified", refId: `${siteId}|${days[days.length - 1]}`, summary: `↻ Pinterest не создал ${lost.length} пинов за ${days.join(", ")} — они возвращены в начало очереди с ${start}, остальная очередь сдвинута на ${D} дн.`, payload: { requeued: lost.length, days, shiftDays: D, start } });
-  return { lost: lost.length, days, shift: D, start };
+  await writeFront(siteId, plan);
+  void logEventByPinSite(siteId, { kind: "export_verified", refId: `${siteId}|${days[days.length - 1]}`, summary: `↻ Pinterest не создал ${lost.length} пинов за ${days.join(", ")} — они возвращены в начало очереди с ${start}, остальные сдвинуты на столько же мест, норма дней прежняя`, payload: { requeued: lost.length, days, start, lastBefore: plan.lastBefore, lastAfter: plan.lastAfter } });
+  return { lost: lost.length, days, start, lastBefore: plan.lastBefore, lastAfter: plan.lastAfter };
 }

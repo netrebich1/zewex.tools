@@ -118,7 +118,7 @@ export async function factTick(limit = 4): Promise<number> {
     try {
       const { autoRequeueSite } = await import("./requeue");
       const r = await autoRequeueSite(site, user, now);
-      if (r?.lost) console.log(`[uploader] автовозврат ${site}: ${r.lost} пинов за ${r.days.join(", ")} → с ${r.start}, сдвиг +${r.shift} дн.`);
+      if (r?.lost) console.log(`[uploader] автовозврат ${site}: ${r.lost} пинов за ${r.days.join(", ")} → с ${r.start}, конец очереди ${r.lastBefore || "—"} → ${r.lastAfter}`);
     } catch (e) {
       console.error("[uploader] автовозврат", site, e);
     }

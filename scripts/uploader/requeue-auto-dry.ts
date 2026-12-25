@@ -7,7 +7,7 @@ import { autoRequeueSite } from "@/lib/uploader/requeue";
   const names = new Map((await prisma.pinSite.findMany({ where: { id: { in: accs.map((a) => a.pinSiteId) } }, select: { id: true, name: true } })).map((s) => [s.id, s.name] as const));
   for (const a of accs) {
     const r = await autoRequeueSite(a.pinSiteId, a.pinUsername!, Date.now(), true);
-    if (r) console.log(`${names.get(a.pinSiteId)}: дни с потерей ${r.days.join(", ")} → вернуть ${r.lost} пинов с ${r.start}, сдвиг +${r.shift} дн.`);
+    if (r) console.log(`${names.get(a.pinSiteId)}: дни с потерей ${r.days.join(", ")} → вернуть ${r.lost} пинов с ${r.start}, конец очереди ${r.lastBefore || "—"} → ${r.lastAfter}`);
   }
   await prisma.$disconnect(); process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

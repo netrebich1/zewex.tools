@@ -1,7 +1,7 @@
 /**
  * Пропавшие пины (Pinterest принял файл, но не создал их; см. src/lib/uploader/fact.ts) — снова в очередь, В НАЧАЛО
- * (решение владельца 22.12.2026). На сайте: будущие незалитые пины сдвигаются на D дней вперёд (D = пропавших / пинов в день),
- * пропавшие встают на освободившиеся дни с `--start` (по 100 в день, 08:00–21:59), отметка «залит» с них снимается.
+ * (решение владельца 22.12.2026). На сайте: пропавшие занимают первые места очереди с `--start`, будущие незалитые
+ * съезжают на столько же мест, норма каждого дня прежняя (placeFront в src/lib/uploader/requeue.ts), отметка «залит» с них снимается.
  *
  * Пропавший = есть в итоговой сверке (fact.final) задания заливки и его нет в списке пинов аккаунта по заголовку
  * за весь период (повторная проверка — чтобы не залить дважды).
@@ -15,9 +15,10 @@ import { writeFileSync, readFileSync, mkdirSync } from "fs";
 import path from "path";
 import { prisma } from "@/lib/db";
 import { TZ } from "@/lib/pins/runs/stats";
-import { addDays, dayKey, spreadEven, startOfDay, zonedToUtc, DAY_START_MIN, DAY_LAST_MIN } from "@/lib/pins/schedule/math";
+import { writeDates } from "@/lib/pins/runs/reschedule";
+import { addDays, startOfDay } from "@/lib/pins/schedule/math";
 import { fetchCreatedPins, normTitle, type UplFact } from "@/lib/uploader/fact";
-import { liveImages } from "@/lib/uploader/requeue";
+import { futureQueue, liveImages, placeFront, writeFront } from "@/lib/uploader/requeue";
 
 const arg = (k: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
 const apply = process.argv.includes("--apply");
@@ -25,14 +26,17 @@ const undo = arg("--undo");
 
 async function main() {
   if (undo) {
-    const b = JSON.parse(readFileSync(undo, "utf8")) as { sites: Array<{ siteId: string; shiftDays: number; futureIds: string[]; lost: Array<{ id: string; scheduledAt: string | null; uploadedAt: string | null; scheduleFixed: boolean }> }> };
+    const b = JSON.parse(readFileSync(undo, "utf8")) as { sites: Array<{ siteId: string; shiftDays?: number; futureIds?: string[]; futureDates?: Array<[string, string]>; lost: Array<{ id: string; scheduledAt: string | null; uploadedAt: string | null; scheduleFixed: boolean }> }> };
     for (const s of b.sites) {
-      for (let i = 0; i < s.futureIds.length; i += 1000) {
-        const part = s.futureIds.slice(i, i + 1000);
+      // Копии с 25.12.2026 хранят точные старые даты; до того — сдвиг в днях.
+      if (s.futureDates) await writeDates(prisma, new Map(s.futureDates.map(([id, at]) => [id, new Date(at)] as const)));
+      const ids = s.futureIds ?? [];
+      for (let i = 0; i < ids.length; i += 1000) {
+        const part = ids.slice(i, i + 1000);
         await prisma.$executeRawUnsafe(`UPDATE PinRunItem SET scheduledAt = DATE_SUB(scheduledAt, INTERVAL ${s.shiftDays} DAY) WHERE id IN (${part.map(() => "?").join(",")})`, ...part);
       }
       for (const l of s.lost) await prisma.pinRunItem.update({ where: { id: l.id }, data: { scheduledAt: l.scheduledAt ? new Date(l.scheduledAt) : null, uploadedAt: l.uploadedAt ? new Date(l.uploadedAt) : null, scheduleFixed: l.scheduleFixed } });
-      console.log(`откат ${s.siteId}: сдвиг −${s.shiftDays} дн. у ${s.futureIds.length}, вернул ${s.lost.length}`);
+      console.log(`откат ${s.siteId}: ${s.futureDates ? `старые даты у ${s.futureDates.length}` : `сдвиг −${s.shiftDays} дн. у ${ids.length}`}, вернул ${s.lost.length}`);
     }
     return;
   }
@@ -72,27 +76,13 @@ async function main() {
     const skipped = cand.length - wanted.length;
     if (!lost.length) { console.log(`${site.name}: кандидатов ${cand.length}, все уже есть в Pinterest или сняты`); continue; }
     if (lost.length < min) { console.log(`${site.name}: пропавших ${lost.length} — меньше порога ${min}, не трогаю`); continue; }
-    // Будущие незалитые пины с первого дня очереди и пинов в день (не больше 100).
-    const future = await prisma.pinRunItem.findMany({ where: { siteId: site.id, status: "READY", moderation: "APPROVED", uploadedAt: null, scheduledAt: { gte: startOfDay(start, TZ) } }, select: { id: true, scheduledAt: true } });
-    const perDayMap = new Map<string, number>();
-    for (const f of future) { const k = dayKey(f.scheduledAt!, TZ); perDayMap.set(k, (perDayMap.get(k) ?? 0) + 1); }
-    const perDay = Math.min(100, Math.max(1, ...[...perDayMap.values()].slice(0, 14), lost.length > 0 ? 1 : 0));
-    const D = Math.ceil(lost.length / perDay);
-    console.log(`${site.name}: пропавших ${lost.length} (не трогаю ${skipped}: уже в Pinterest/сняты)${notFinal.length ? `, не сверены дни ${notFinal.join(", ")}` : ""} | в день ${perDay} → займут ${D} дн. с ${start}, сдвиг ${future.length} будущих пинов на +${D} дн.`);
+    const { future, taken } = await futureQueue(site.id, start);
+    const plan = placeFront(lost, future, start, taken);
+    console.log(`${site.name}: пропавших ${lost.length} (не трогаю ${skipped}: уже в Pinterest/сняты)${notFinal.length ? `, не сверены дни ${notFinal.join(", ")}` : ""} | в день ${plan.per}, первыми с ${start}, в очереди ${future.length}, конец ${plan.lastBefore || "—"} → ${plan.lastAfter}`);
     total += lost.length;
     if (!apply) continue;
-    backup.sites.push({ siteId: site.id, site: site.name, shiftDays: D, futureIds: future.map((f) => f.id), lost: lost.map((l) => ({ id: l.id, scheduledAt: l.scheduledAt?.toISOString() ?? null, uploadedAt: l.uploadedAt?.toISOString() ?? null, scheduleFixed: l.scheduleFixed })) });
-    const ids = future.map((f) => f.id);
-    for (let i = 0; i < ids.length; i += 1000) {
-      const part = ids.slice(i, i + 1000);
-      await prisma.$executeRawUnsafe(`UPDATE PinRunItem SET scheduledAt = DATE_ADD(scheduledAt, INTERVAL ${D} DAY) WHERE id IN (${part.map(() => "?").join(",")})`, ...part);
-    }
-    for (let d = 0; d < D; d++) {
-      const chunk = lost.slice(d * perDay, (d + 1) * perDay);
-      const day = addDays(start, d);
-      const mins = spreadEven(chunk.length, DAY_START_MIN, DAY_LAST_MIN);
-      for (let j = 0; j < chunk.length; j++) await prisma.pinRunItem.update({ where: { id: chunk[j].id }, data: { scheduledAt: zonedToUtc(day, mins[j], TZ), uploadedAt: null, scheduleFixed: true } });
-    }
+    backup.sites.push({ siteId: site.id, site: site.name, futureDates: plan.futureDates, lost: lost.map((l) => ({ id: l.id, scheduledAt: l.scheduledAt?.toISOString() ?? null, uploadedAt: l.uploadedAt?.toISOString() ?? null, scheduleFixed: l.scheduleFixed })) });
+    await writeFront(site.id, plan);
   }
   console.log(`итого пропавших в очередь: ${total}${apply ? "" : " (пробный, ничего не записано)"}`);
   if (apply) {
