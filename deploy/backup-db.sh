@@ -32,6 +32,17 @@ mkdir -p "$DEST"
 chmod 700 "$DEST"
 OUT="$DEST/${DB_NAME}-$(date +%Y%m%d-%H%M%S)-${LABEL}.sql.gz"
 OPTS=(--single-transaction --quick --routines --triggers)
+# Free-space guard (2026-12-25: the dump reached 10 GB with ~11 GB free; a dump that fills the disk also breaks
+# the portal and MariaDB). Skip the dump unless free space is the last dump's size + 20% + 3 GB.
+LAST=$(find "$DEST" -name '*.sql.gz' -printf '%s\n' | sort -n | tail -1)
+NEED=$(( ${LAST:-0} * 12 / 10 + 3 * 1024 * 1024 * 1024 ))
+AVAIL=$(( $(df --output=avail -B1 "$DEST" | tail -1) ))
+if [ "$AVAIL" -lt "$NEED" ]; then
+  echo "backup SKIPPED ($LABEL, $(date '+%F %T')): free $((AVAIL / 1073741824)) GB, need $((NEED / 1073741824)) GB"
+  exit 0
+fi
+# A dump that dies (disk full, killed) must not leave its half-written file eating the disk.
+trap 'rm -f "$OUT.part"' ERR
 if "$CLIENT" -e "select 1" >/dev/null 2>&1; then
   "$DUMP" "${OPTS[@]}" "$DB_NAME" | gzip -6 > "$OUT.part"
 else
