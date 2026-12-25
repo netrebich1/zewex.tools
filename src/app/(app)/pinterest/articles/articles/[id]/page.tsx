@@ -191,7 +191,7 @@ async function PhotosTab({ articleId }: { articleId: string }) {
 async function TextTab({ a }: { a: { id: string; h1: string; metaTitle: string; metaDescription: string; slug: string; introHtml: string | null; outroHtml: string | null; html: string | null; running: boolean } }) {
   const [sections, photos] = await Promise.all([
     prisma.artSection.findMany({ where: { articleId: a.id }, orderBy: { position: "asc" } }),
-    prisma.artPhoto.findMany({ where: { articleId: a.id }, select: { id: true, thumbPath: true, path: true, position: true } }),
+    prisma.artPhoto.findMany({ where: { articleId: a.id }, select: { id: true, thumbPath: true, path: true, wpUrl: true, position: true } }),
   ]);
   const photoById = new Map(photos.map((p) => [p.id, p]));
   const words = sections.reduce((n, s) => n + s.wordCount, 0);
