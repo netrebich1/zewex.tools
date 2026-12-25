@@ -6,9 +6,8 @@ import { ShowMoreRows } from "@/components/ui/ShowMore";
 import { AutoRefresh } from "@/components/blog/AutoRefresh";
 import { FashionNav } from "@/components/fashion/FashionNav";
 import { RunsTable } from "@/components/fashion/RunsTable";
-import { ALL_TEAMS } from "@/lib/fashion/bank";
 import { usd2, usd4 } from "@/lib/fashion/costs";
-import { BANK_PATH, articlesPath, newRunPath, sitePath, teamOptions, teamPath } from "@/lib/fashion/query";
+import { BANK_PATH, articlesPath, newRunPath, sitePath, siteTeams, teamPath } from "@/lib/fashion/query";
 import { siteStats, teamSites, teamSpend } from "@/lib/fashion/runs";
 
 export const dynamic = "force-dynamic";
@@ -17,12 +16,17 @@ export const dynamic = "force-dynamic";
 export default async function FashionHome({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const me = await requireUser();
   const q = await searchParams;
-  const teams = (await teamOptions(me)).filter((t) => t.id !== ALL_TEAMS);
+  // Вкладки — только команды, у которых есть сайт с отметкой инструмента «Fashion генератор».
+  const { teams, owners } = await siteTeams(me);
   const teamId = teams.find((t) => t.id === sp(q, "team"))?.id ?? teams[0]?.id ?? "";
   const find = (sp(q, "q") ?? "").trim().toLowerCase().slice(0, 60);
   const [sites, stats, spend, runs] = teamId
     ? await Promise.all([teamSites(me, teamId), siteStats(teamId), teamSpend(teamId), prisma.fashionRun.findMany({ where: { teamId }, orderBy: { createdAt: "desc" }, take: 15 })])
     : [[], new Map(), { total: 0, articles: 0, topics: 0, noSite: 0, noSiteCount: 0 }, []];
+  // Админу: статьи без сайта (тестовые, до прогонов) у команд, которых нет во вкладках, — одной строкой, чтобы расход не терялся.
+  const tabIds = teams.map((t) => t.id);
+  const strayRows = me.role === "ADMIN" ? await prisma.fashionArticle.groupBy({ by: ["teamId"], where: { runId: null, teamId: { notIn: tabIds } }, _count: { _all: true }, _sum: { costUsd: true } }) : [];
+  const strayTeams = strayRows.length ? await prisma.team.findMany({ where: { id: { in: strayRows.map((r) => r.teamId) } }, select: { id: true, name: true } }) : [];
   const visible = new Set(sites.map((s) => s.id));
   const shownRuns = runs.filter((r) => visible.has(r.siteId));
   // Сайты с прогонами — первыми (свежие расходы сверху), остальные по алфавиту.
@@ -42,13 +46,22 @@ export default async function FashionHome({ searchParams }: { searchParams: Prom
         actions={<Link href={`${BANK_PATH}${teamId ? `?team=${teamId}` : ""}`} className="btn-ghost">Банк тем</Link>}
       />
       {teams.length === 0 ? (
-        <Empty title="Нет команды с банком тем" hint="Банк считается по опубликованным статьям сервиса «Статьи». Откройте «Банк тем» и нажмите «Пересчитать»." />
+        <Empty title="В этом режиме сайтов генератора нет" hint={owners.length ? `Сайты Fashion генератора принадлежат ${owners.length === 1 ? "команде" : "командам"} ${owners.join(", ")}. Переключите команду в шапке на «Все команды» или ${owners.join(" / ")}.` : "Ни одному сайту не отмечен инструмент «Fashion генератор». Отметьте его у нужных сайтов в разделе «Сайты»."} />
       ) : (
         <>
           <div className="mb-4 flex flex-wrap items-center gap-1.5">
             <span className="text-[13px] text-muted mr-1">Команда:</span>
             {teams.map((t) => <Link key={t.id} href={teamPath(t.id)} className={`tab ${t.id === teamId ? "active" : ""}`}>{t.name}</Link>)}
           </div>
+
+          {strayRows.length > 0 && (
+            <p className="help mb-4">
+              Тестовые статьи без сайта у команд без сайтов генератора:{" "}
+              {strayRows.map((r, i) => (
+                <span key={r.teamId}>{i > 0 ? "; " : ""}<Link href={articlesPath(r.teamId, "none")} className="underline">{strayTeams.find((t) => t.id === r.teamId)?.name ?? "команда"} — {r._count._all} шт., расход {usd4(r._sum.costUsd ?? 0)}</Link></span>
+              ))}
+            </p>
+          )}
 
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="card p-4">

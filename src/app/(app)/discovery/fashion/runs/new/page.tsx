@@ -4,9 +4,9 @@ import { prisma } from "@/lib/db";
 import { Alert, Card, Empty, PageHeader, sp, type SearchParams } from "@/components/ui";
 import { FashionNav } from "@/components/fashion/FashionNav";
 import { RunWizard, type WizardTopic } from "@/components/fashion/RunWizard";
-import { ALL_TEAMS, PHOTOS_PER_ARTICLE } from "@/lib/fashion/bank";
+import { PHOTOS_PER_ARTICLE } from "@/lib/fashion/bank";
 import { DEFAULT_PREP_MODE, ESTIMATE_KNOW_USD, ESTIMATE_META_USD, ESTIMATE_PREP_BY_MODE, ESTIMATE_TEXT_USD } from "@/lib/fashion/article";
-import { sitePath, teamOptions, teamPath } from "@/lib/fashion/query";
+import { sitePath, siteTeams, teamPath } from "@/lib/fashion/query";
 import { CAP_FACTOR, MAX_RUN_ARTICLES, MAX_RUN_TOPICS, RUN_LANGS, teamSites, topicLeft, topicUsage } from "@/lib/fashion/runs";
 import { hasEngine } from "@/lib/fashion/topic";
 import { VERTICALS, VERTICAL_LABEL, isVertical } from "@/lib/fashion/vertical";
@@ -18,7 +18,7 @@ const MAX_TOPICS_SHOWN = 2000;
 export default async function NewFashionRunPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const me = await requireUser();
   const q = await searchParams;
-  const teams = (await teamOptions(me)).filter((t) => t.id !== ALL_TEAMS);
+  const { teams, owners } = await siteTeams(me);
   const teamId = teams.find((t) => t.id === sp(q, "team"))?.id ?? teams[0]?.id ?? "";
   const sites = teamId ? (await teamSites(me, teamId)).filter((s) => !s.blocked) : [];
   const site = sites.find((s) => s.id === sp(q, "site")) ?? null;
@@ -57,7 +57,7 @@ export default async function NewFashionRunPage({ searchParams }: { searchParams
         subtitle="Прогон пишет пачку статей для одного сайта на фото и ключе API его команды. На сайт ничего не уходит, пока вы сами не нажмёте «Выгрузить черновики» в готовом прогоне."
         back={site ? { href: sitePath(teamId, site.id), label: `Сайт ${site.name}` } : { href: teamPath(teamId), label: "Сайты команды" }}
       />
-      {teams.length === 0 ? <Empty title="Нет команды с банком тем" /> : (
+      {teams.length === 0 ? <Empty title="В этом режиме сайтов генератора нет" hint={owners.length ? `Сайты Fashion генератора принадлежат ${owners.length === 1 ? "команде" : "командам"} ${owners.join(", ")}. Переключите команду в шапке на «Все команды» или ${owners.join(" / ")}.` : "Ни одному сайту не отмечен инструмент «Fashion генератор»."} /> : (
         <>
           <Card title="1. Сайт, тематика, язык">
             <form method="get" className="flex flex-wrap items-end gap-3">

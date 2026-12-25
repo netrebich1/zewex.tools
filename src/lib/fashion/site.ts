@@ -25,12 +25,12 @@ export const ART_TYPES: Array<{ key: string; label: string; hint: string }> = [
 
 /** По каким словам в названии или адресе рубрики узнаём тип (первый список — точное попадание, второй — запасное). */
 const HINTS: Record<string, RegExp[]> = {
-  nails: [/манік|нігт|ногт|маник|nail|manik|nihti|nogti/],
-  "hair-color": [/колір волос|кольор\S* волос|фарбуван|окрашив|цвет волос|hair.?colou?r|kolir|farbuvan|okrash/],
+  nails: [/манік|нігт|ногт|маник|нейл|nail|manik|nihti|nogti/],
+  "hair-color": [/колір волос|кольор\S* волос|відтінк\S* волос|фарбуван|окрашив|цвет волос|hair.?colou?r|kolir|farbuvan|okrash/],
   haircuts: [/стрижк|haircut|stryzhk|strizhk/],
-  hairstyles: [/зачіск|причес|причёс|hairstyle|zachisk|prichesk/, /волосс|волос|hair|volos/],
-  "outfits:outer": [/верхн|outerwear|пальт|куртк|verkhn|palt|kurtk/],
-  outfits: [/образ|аутфіт|outfit/, /одяг|одеж|гардероб|odiah|odezhd|garderob/, /мод|стил|fashion|style|moda|styl/],
+  hairstyles: [/зачіск|укладк|причес|причёс|hairstyle|zachisk|ukladk|prichesk/, /волосс|волос|hair|volos/],
+  "outfits:outer": [/верхн|outerwear|аутервір|пальт|куртк|verkhn|palt|kurtk/],
+  outfits: [/образ|аутфіт|outfit|луки|що вдягнути|капсул/, /одяг|одеж|гардероб|odiah|odezhd|garderob/, /мод|стил|fashion|style|moda|styl/],
 };
 const OUTER_RE = /\b(coats?|jackets?|trench|puffer|parka|peacoat|raincoat|windbreaker|shacket|outerwear|bomber|anorak)\b/i;
 
@@ -50,7 +50,8 @@ export const readUrls = (v: Prisma.JsonValue | null | undefined): SiteUrl[] => (
 export function autoCatMap(cats: WpCategory[]): CatMap {
   const list = cats.filter((c) => !/^(uncategorized|bez-rubryky|bez-rubriki|без рубрики)$/i.test(c.slug) && !/^(без рубрики|uncategorized)$/i.test(c.name));
   const text = (c: WpCategory) => `${c.name} ${c.slug}`.toLowerCase();
-  const find = (re: RegExp, skip: Set<number>) => list.find((c) => !skip.has(c.id) && re.test(text(c)));
+  // рубрики про уход («Догляд за одягом», «Догляд за нігтями») — не про подборки; из подходящих берём самую общую (с самым коротким названием)
+  const find = (re: RegExp, skip: Set<number>) => list.filter((c) => !skip.has(c.id) && !/догляд|уход|care/.test(text(c)) && re.test(text(c))).sort((x, y) => x.name.length - y.name.length)[0];
   const map: CatMap = {};
   const taken = new Set<number>();
   // сначала точные попадания узких типов, потом запасные слова — чтобы «Колір волосся» не ушла причёскам, а «Верхній одяг» — всей одежде
@@ -66,6 +67,9 @@ export function autoCatMap(cats: WpCategory[]): CatMap {
   if (!map.haircuts && map.hairstyles) map.haircuts = map.hairstyles;
   if (!map.hairstyles && map.haircuts) map.hairstyles = map.haircuts;
   if (!map["hair-color"] && (map.hairstyles || map.haircuts)) map["hair-color"] = map.hairstyles || map.haircuts;
+  // одежде без узнаваемой рубрики — основная рубрика сайта (id 1, WordPress кладёт в неё записи по умолчанию), если она не занята другим типом
+  const main = list.find((c) => c.id === 1 && !taken.has(1));
+  if (!map.outfits && main && list.length <= 12) map.outfits = main.id;
   return map;
 }
 

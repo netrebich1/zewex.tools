@@ -1,5 +1,5 @@
 /** Fashion генератор: чтение банка тем для страницы /discovery/fashion (фильтры из адресной строки). */
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import type { CurrentUser } from "@/lib/auth";
 import { ALL_TEAMS } from "./bank";
@@ -38,6 +38,23 @@ export async function teamOptions(me: CurrentUser): Promise<TeamOption[]> {
   const teams = await prisma.team.findMany({ where: me.role === "ADMIN" ? {} : { id: { in: me.teamIds } }, select: { id: true, name: true }, orderBy: { name: "asc" } });
   const list = teams.filter((t) => withData.has(t.id) || me.role !== "ADMIN");
   return me.role === "ADMIN" ? [{ id: ALL_TEAMS, name: "Все команды" }, ...list] : list;
+}
+
+/**
+ * Команды для страниц «Сайты и прогоны» (слово владельца 25.12.2026): только те, у кого есть сайт с отметкой инструмента
+ * «Fashion генератор». `teams` — доступные пользователю в текущем режиме, `owners` — названия всех таких команд (для подсказки,
+ * когда в текущем режиме доступных нет: например, в шапке выбрана команда без сайтов генератора).
+ */
+export async function siteTeams(me: CurrentUser): Promise<{ teams: TeamOption[]; owners: string[] }> {
+  const sites = await prisma.siteAccess.findMany({ where: { projects: { not: Prisma.DbNull } }, select: { teamId: true, projects: true, teams: { select: { teamId: true } } } });
+  const ids = new Set<string>();
+  for (const s of sites) {
+    if (!Array.isArray(s.projects) || !s.projects.includes("fashion")) continue;
+    if (s.teamId) ids.add(s.teamId);
+    for (const t of s.teams) ids.add(t.teamId);
+  }
+  const all = await prisma.team.findMany({ where: { id: { in: [...ids] } }, select: { id: true, name: true }, orderBy: { name: "asc" } });
+  return { teams: all.filter((t) => me.role === "ADMIN" || me.teamIds.includes(t.id)), owners: all.map((t) => t.name) };
 }
 
 export function parseFilter(get: (k: string) => string | undefined, teams: TeamOption[]): FashionFilter {
