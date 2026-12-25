@@ -24,6 +24,16 @@ export type AiCtx = { userId: string; teamId: string; refId?: string };
  */
 export const FLEX_ON = process.env.FASHION_FLEX !== "off";
 const FLEX_ROUTE = { order: ["openai/flex", "openai"], allow_fallbacks: true };
+/**
+ * Терпеливый flex (слово владельца 25.12.2026: «нам не надо мега быстро, надо, чтобы за сутки сгенерилось»). Запрос идёт ТОЛЬКО
+ * на flex, без ухода на обычный тариф; если flex занят или отвечает долго — ждём и повторяем с растущей паузой. На обычный
+ * тариф (вдвое дороже) вызов уходит, только когда flex не ответил за FASHION_FLEX_WAIT_MIN минут (по умолчанию 30).
+ * FASHION_FLEX_WAIT_MIN=0 — прежнее поведение: flex первым, обычный тариф сразу в том же запросе.
+ */
+const FLEX_ONLY = { order: ["openai/flex"], allow_fallbacks: false };
+const FLEX_WAIT_MS = Math.max(0, Number(process.env.FASHION_FLEX_WAIT_MIN ?? 30) || 0) * 60_000;
+const FLEX_TIMEOUT_MS = 600_000;
+const FLEX_PAUSE_MS = [15_000, 30_000, 60_000, 120_000, 300_000];
 
 /** Одновременных запросов инструмента на один ключ (в тестах — 6 статей разом, у каждой по одному запросу). */
 const KEY_CONCURRENCY = 8;
@@ -67,8 +77,16 @@ export async function callJson(ctx: AiCtx, model: string, system: string, user: 
   const started = Date.now();
   let spent = 0;
   let last: FashionAiError | null = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt) await sleep(RETRY_PAUSE_MS[attempt - 1]);
+  const useFlex = FLEX_ON && model.startsWith("openai/");
+  const flexUntil = useFlex && FLEX_WAIT_MS ? started + FLEX_WAIT_MS : 0;
+  let waits = 0; // сколько раз ждали flex
+  let pause = 0; // пауза перед следующей попыткой
+  // attempt считает попытки «обычного» счёта (до трёх); ожидание flex в этот счёт не входит.
+  for (let attempt = 0; attempt < 3; ) {
+    if (pause) await sleep(pause);
+    const patient = flexUntil > Date.now();
+    // Пока ждём flex, продлеваем аренду статьи у воркера, чтобы её не сочли зависшей и не взяли второй раз.
+    if (patient && ctx.refId) await prisma.fashionArticle.updateMany({ where: { id: ctx.refId, status: "processing" }, data: { leaseUntil: new Date(Date.now() + FLEX_TIMEOUT_MS + 10 * 60_000) } }).catch(() => undefined);
     let pre: ResolvedSlot;
     try {
       pre = await resolveFashionSlot(ctx, slot);
@@ -84,9 +102,9 @@ export async function callJson(ctx: AiCtx, model: string, system: string, user: 
         userId: ctx.userId,
         projectSlug: PROJECT_SLUG,
         slotKey: slot,
-        payload: { messages, temperature, max_tokens: maxTokens, response_format: { type: "json_object" }, reasoning: { effort: "none" }, ...(FLEX_ON && model.startsWith("openai/") ? { provider: FLEX_ROUTE } : {}) },
+        payload: { messages, temperature, max_tokens: maxTokens, response_format: { type: "json_object" }, reasoning: { effort: "none" }, ...(useFlex ? { provider: patient ? FLEX_ONLY : FLEX_ROUTE } : {}) },
         model: `openrouter:${model}`,
-        timeoutMs: TIMEOUT_MS,
+        timeoutMs: patient ? FLEX_TIMEOUT_MS : TIMEOUT_MS,
         meta: { teamId: ctx.teamId, refId: ctx.refId },
         pre,
       });
@@ -95,17 +113,23 @@ export async function callJson(ctx: AiCtx, model: string, system: string, user: 
         const fatal = [401, 402, 403, 409].includes(res.status) || /исчерпал месячный лимит|insufficient|credits/i.test(res.error ?? "");
         last = new FashionAiError(`${model}: ${(res.error ?? `HTTP ${res.status}`).slice(0, 300)}`, res.status, fatal);
         if (fatal) break;
+        // Отказ или молчание flex — не ошибка: ждём и пробуем снова, пока не выйдет срок ожидания.
+        if (patient) { pause = Math.min(FLEX_PAUSE_MS[Math.min(waits++, FLEX_PAUSE_MS.length - 1)], Math.max(1_000, flexUntil - Date.now())); continue; }
+        pause = RETRY_PAUSE_MS[Math.min(attempt++, RETRY_PAUSE_MS.length - 1)];
         continue;
       }
       const inner = (res.data as { error?: { message?: string; code?: number } } | null)?.error;
       if (inner) {
         last = new FashionAiError(`${model}: ${String(inner.message ?? "ошибка провайдера").slice(0, 300)}`, Number(inner.code) || 502, false);
+        if (patient) { pause = Math.min(FLEX_PAUSE_MS[Math.min(waits++, FLEX_PAUSE_MS.length - 1)], Math.max(1_000, flexUntil - Date.now())); continue; }
+        pause = RETRY_PAUSE_MS[Math.min(attempt++, RETRY_PAUSE_MS.length - 1)];
         continue;
       }
       const text = extractText(res.data);
       const json = text.trim() ? parseJsonLenient(text) : null;
       if (json == null || typeof json !== "object") {
         last = new FashionAiError(`${model}: ${text.trim() ? "ответ не разобран как JSON" : "пустой ответ"}`, 502, false);
+        pause = RETRY_PAUSE_MS[Math.min(attempt++, RETRY_PAUSE_MS.length - 1)];
         continue;
       }
       return { json, cost: spent, sec: Math.round((Date.now() - started) / 1000) };
