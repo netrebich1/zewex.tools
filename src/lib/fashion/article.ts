@@ -28,11 +28,12 @@ import { NCFG } from "./engine/cfg";
 import { BLOCKS_SLIM, BLOCKS_V1, L6, LP, STRONG, TERRA26, blockCheck26, codeCheck, keyFix, nDraft, nIns, nLayout, nLayoutStr, nTips, stepHeads, stepKeys, stepKnow, stepPlan, stepPlanKeys, stepTag, type Art, type CallJson, type Engine, type Keys, type KeysRaw, type KnowItem, type NIns, type Ph20, type Plan20 } from "./engine/core";
 import { FLEX_ON, FashionAiError, callJson, spentOf, type AiCtx } from "./ai";
 import { addRunKnowCost, pauseRun, refreshRun, runGate } from "./runState";
-import { bankOf, bankProblem, factsOf, gloss, liveOf } from "./bankFiles";
+import { bankOf, bankProblem, factsOf, freqOf, gloss, liveOf } from "./bankFiles";
 import { pickPhotos } from "./photos";
 import { collectSuggestions } from "./suggest";
 import { readTopicConfig, type TopicConfig } from "./topic";
 import { articleBody } from "./html";
+import { ANGLES_ON, angleStats, faqPhrases, planAngles, stepFaq, type AnglePlan } from "./engine/angles";
 import { seoReport } from "./seo";
 import { stepMeta, type ArtMeta } from "./meta";
 import { readUrls } from "./site";
@@ -117,7 +118,7 @@ export const STATUS_LABEL: Record<string, string> = { pending: "В очеред�
 export type StepLog = { step: StepKey; label: string; note: string; model: string; cost: number; sec: number };
 type LayoutSaved = { tipIdx: number[]; refs: Record<number, any[]>; bt: Record<number, any>; plan: Record<number, NIns>; str: string };
 /** n — число идей (секций) статьи, задаётся прогоном (случайно в его границах); у статей до 25.12.2026 поля нет — 20. */
-export type ArticleData = { n?: number; slugYear?: boolean; meta?: ArtMeta; links?: InLink[]; prepMode?: PrepMode; topic?: TopicConfig; photos?: Ph20[]; tags?: any[]; plan?: Plan20; keys?: Keys; layout?: LayoutSaved; art?: Art };
+export type ArticleData = { n?: number; slugYear?: boolean; meta?: ArtMeta; links?: InLink[]; prepMode?: PrepMode; topic?: TopicConfig; photos?: Ph20[]; tags?: any[]; plan?: Plan20; keys?: Keys; layout?: LayoutSaved; angles?: AnglePlan | null; art?: Art };
 
 class CostCapError extends Error {
   readonly stop = true;
@@ -180,6 +181,8 @@ function engine(c: Ctx, know: KnowItem[]): Engine {
     call: c.call,
     bank: (f) => bankOf(niche, f), facts: () => factsOf(niche), live: () => liveOf(niche),
     gloss, today: new Date().toISOString().slice(0, 10),
+    // Слой углов (FASHION_ANGLES=on): раскладка сохранена шагом «draft»; у статей, написанных без неё, поля нет — движок работает по-старому.
+    angles: ANGLES_ON ? c.data.angles ?? null : null,
   };
 }
 
@@ -280,7 +283,7 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
       if (prep.merged && data.keys) {
         // Ключи и хвосты уже получены вместе с планом; заголовки секций пишет отдельный короткий вызов по раскладке кода.
         if (!HEADS_ON) return { note: "ключи и хвосты получены вместе с планом", model: "" };
-        const h = await stepHeads({ cfg, t: c.topic, ps: data.photos ?? [], plan: data.plan as Plan20, call: c.call }, data.keys, LP, a.seq);
+        const h = await stepHeads({ cfg, t: c.topic, ps: data.photos ?? [], plan: data.plan as Plan20, call: c.call }, data.keys, LP, a.seq, ANGLES_ON ? freqOf(String(data.keys.main || c.topic.key)) : null);
         return { data: { keys: { ...data.keys, h2: h.h2 } }, note: h.note, model: LP };
       }
       const keysModel = prep.model;
@@ -290,6 +293,18 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
       return { data: { keys: r.keys }, note: tailNote(raw, r.keys), model: keysModel };
     }
     case "draft": {
+      if (ANGLES_ON) {
+        // Слой углов: раскладка порад и вставок считается до автора (она зависит только от плана, признаков и банков), чтобы короткие
+        // блоки стояли только над порадой или вставкой, а углы «чем заменить», «кому не подойдёт» не дублировали вставку под абзацем.
+        const E0 = engine(c, await knowOf(c)); const nb = blocksOf(data.plan?.order?.length ?? nOf(data));
+        const L = nLayout(E0, a.seq * 17 + 3, nb, await banOf(a), BLOCKS.refs, nb);
+        const angles = planAngles(E0, L, a.seq);
+        if (angles) {
+          const layout: LayoutSaved = { tipIdx: [...L.tipIdx], refs: L.refs, bt: L.bt, plan: L.plan, str: nLayoutStr(E0, L) };
+          const art = await nDraft({ ...E0, angles }, a.seq);
+          return { data: { art, layout, angles }, note: lastNote(art), model: LP };
+        }
+      }
       const art = await nDraft(engine(c, await knowOf(c)), a.seq);
       return { data: { art }, note: lastNote(art), model: LP };
     }
@@ -300,8 +315,10 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
     case "tips": {
       const E = engine(c, []);
       const nb = blocksOf((data.art as Art)?.w1?.sections?.length ?? nOf(data));
-      const L = nLayout(E, a.seq * 17 + 3, nb, await banOf(a), BLOCKS.refs, nb);
-      const layout: LayoutSaved = { tipIdx: [...L.tipIdx], refs: L.refs, bt: L.bt, plan: L.plan, str: nLayoutStr(E, L) };
+      // Слой углов: раскладка уже посчитана и сохранена шагом «draft» — берём её, чтобы блоки встали туда, куда рассчитывал автор.
+      const saved = ANGLES_ON && data.angles && data.layout ? data.layout : null;
+      const L = saved ? { tipIdx: new Set<number>(saved.tipIdx), refs: saved.refs, bt: saved.bt, plan: saved.plan } : nLayout(E, a.seq * 17 + 3, nb, await banOf(a), BLOCKS.refs, nb);
+      const layout: LayoutSaved = saved ?? { tipIdx: [...L.tipIdx], refs: L.refs, bt: L.bt, plan: L.plan, str: nLayoutStr(E, L) };
       const used = { ex: Object.values(L.plan).flatMap((x) => x.ex.map((b) => String(b.id))), facts: Object.values(L.plan).filter((x) => !x.ex.length).map((x) => String(x.item.id)) };
       const art = await nTips(E, data.art as Art, L.bt, L.refs, BLOCKS);
       return { data: { art, layout }, note: lastNote(art), model: TERRA26, extra: { usedBank: json(used) } };
@@ -315,6 +332,15 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
       const checked = await blockCheck26(engine(c, []), data.art as Art);
       const blocksNote = checked.steps.length > before ? lastNote(checked) : "блоков для проверки нет";
       const art = await keyFix(engine(c, []), checked);
+      if (ANGLES_ON && data.angles) {
+        // Слой углов: блок «Питання й відповіді» (вопросы — поисковые фразы темы, ответы — из знаний темы и текста статьи) и сводка проверок.
+        const secs: Array<{ h2?: string; p?: string }> = art.w1?.sections ?? []; const main = String(data.keys?.main || c.topic.key);
+        const fr = await stepFaq({ cfg, call: c.call }, LP, { main, phrases: faqPhrases(freqOf(main), data.keys?.clean ?? [], main), know: (await knowOf(c)).map((k) => k.text), intro: String(art.w1?.intro ?? ""), heads: secs.map((s) => String(s.h2 ?? "")), paras: secs.map((s) => String(s.p ?? "")) });
+        if (fr.faq.length) art.w2.faq = fr.faq;
+        art.cost += fr.cost; art.sec += fr.sec; const st = angleStats(data.angles, secs.map((s) => String(s.p ?? "")));
+        art.steps.push({ step: `${fr.note}; углы: абзацев без действия ${st.noUse}, повторов зачина ${st.sameStart}, «я» вне назначенных блоков ${st.firstOut}, вопросов вне назначенных ${st.questionsOut}, слов в абзацах ${st.words}`, model: LP, cost: fr.cost, sec: fr.sec });
+        return { data: { art }, note: `${blocksNote}; ${art.steps[art.steps.length - 2].step}; ${lastNote(art)}`, model: LP };
+      }
       return { data: { art }, note: `${blocksNote}; ${lastNote(art)}`, model: LP };
     }
     case "meta": {
@@ -327,7 +353,7 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
           ])
         : [[], null];
       const taken = new Set<string>([...others.map((x) => String(x.wpSlug)), ...readUrls(fsite?.urls).map((u) => u.slug)].filter(Boolean));
-      const r = await stepMeta({ cfg, t: c.topic, call: c.call }, { art, keys: data.keys ?? null, h1: String(art.w2?.h1 || data.plan?.h1_plain || a.title), angle: String(data.plan?.angle ?? ""), year: !!data.slugYear, taken });
+      const r = await stepMeta({ cfg, t: c.topic, call: c.call }, { art, keys: data.keys ?? null, h1: String(art.w2?.h1 || data.plan?.h1_plain || a.title), angle: String(data.plan?.angle ?? ""), year: !!data.slugYear, taken, freq: ANGLES_ON && data.angles ? freqOf(String(data.keys?.main || c.topic.key)) : null });
       return { data: { meta: r.meta }, note: r.note, model: LP, extra: a.wpSlug ? {} : { wpSlug: r.meta.slug } };
     }
     case "render":

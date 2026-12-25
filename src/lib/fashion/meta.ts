@@ -13,6 +13,7 @@
 import { countForm, isThingKey, type NCfg, type NTopic } from "./engine/cfg";
 import { LP, fixCount, type Art, type CallJson, type Keys } from "./engine/core";
 import { has, tok } from "./seo";
+import { reversedForm, secondForm, type Freq } from "./engine/angles";
 
 export type ArtMeta = { seoTitle: string; seoDesc: string; ogTitle: string; ogDesc: string; xTitle: string; xDesc: string; slug: string; slugTail: string; fallback: string[] };
 
@@ -72,7 +73,7 @@ export function slugTailOk(tail: string, head: string, h2s: string[]): boolean {
 
 export async function stepMeta(
   E: { cfg: NCfg; t: NTopic; call: CallJson },
-  p: { art: Art; keys: Keys | null; h1: string; angle: string; year: boolean; taken: Set<string> },
+  p: { art: Art; keys: Keys | null; h1: string; angle: string; year: boolean; taken: Set<string>; /** слой углов: частоты фраз (может быть пустым списком); задан — карточки соцсетей пишутся утверждением */ freq?: Freq | null },
 ): Promise<{ meta: ArtMeta; cost: number; sec: number; note: string }> {
   const { cfg, t } = E;
   const secs: Array<{ h2?: string }> = p.art.w1?.sections ?? [];
@@ -90,13 +91,20 @@ export async function stepMeta(
     : `seo_desc – 140-155 знаків: головний запит у першій половині; що саме читачка знайде (кількість, за якими ознаками підібрано, одна конкретна користь зі статті). Без «читайте», «дізнайтеся», «у нашій статті».`;
   // Слова ниши, которым в метатегах не место (cfg.card_flags без нормы повторов): «поділ» у темы про джинсы и штаны, «на фото», «картка».
   const nicheBad = (s: string) => (cfg.card_flags ?? []).some((cf) => cf.max == null && cf.share == null && (!cf.when || new RegExp(cf.when, "i").test(t.en)) && !(cf.unless && new RegExp(cf.unless, "i").test(t.en)) && new RegExp(cf.re).test(s));
+  // Слой углов: вторая форма ключа и его перестановка — один раз в описании; карточка Discover — утверждение с вещью, числом и
+  // пользой, без вопроса-загадки (слово владельца 25.12.2026: «Довгі штанини збираються на підлозі? Як перевірити…» — размыто).
+  const stmt = p.freq != null; const second = stmt ? secondForm(p.freq ?? [], main) : ""; const rev = stmt ? reversedForm(p.freq ?? [], main) : "";
+  const formsRule = second || rev ? ` Якщо стає граматично й природно, один раз вжий у другому реченні ще одну форму запиту: ${[rev, second].filter(Boolean).map((x) => `«${x}»`).join(" або ")} (слова поруч, відмінок можна змінити).` : "";
+  const discRule = stmt
+    ? `discover_title – для стрічки Google Discover і картки Facebook, 60-90 знаків: ТВЕРДЖЕННЯ, не запитання. У ньому є назва теми її словами, кількість («${form}») і конкретна користь, яка справді є в статті (що саме читачка зможе підібрати, перевірити чи зробити). Суті не приховуй: із самого заголовка зрозуміло, що всередині. Без загадок, без «ось чому», «що не так», «як перевірити». Інша побудова, ніж у seo_title.`
+    : `discover_title – для стрічки Google Discover і картки Facebook, 60-90 знаків: чіпляє цікавістю або конкретною користю, що справді є в статті (типова помилка, несподіване спостереження, побутова ситуація з вступу), і називає тему її словом. Це не повтор seo_title: інша побудова, жива мова, можна звертання на «ви». Гачок мусить бути чесним: читачка, відкривши статтю, одразу бачить обіцяне.`;
   const sys = `Ти – SEO-редакторка й редакторка соцмереж українського жіночого видання ${cfg.mag}. Перед тобою готова стаття-добірка: заголовок, вступ і заголовки секцій. Напиши метадані трьох видів. Усе – природною українською, коротке тире «–», без окличних знаків, без слів великими літерами.
 Чесність понад усе: жодної обіцянки чи факту, якого немає в статті; нічого медичного («лікує», «зміцнює»); жодних оцінок зовнішності («молодить», «стрункішить», «приховує недоліки»); без «найкращі», «ідеальні», «шок», «ви не повірите». Кількість у статті – рівно ${form}: іншого числа ніде не пиши.
 1) ${seoTitleRule}
-2) ${seoDescRule}
-3) discover_title – для стрічки Google Discover і картки Facebook, 60-90 знаків: чіпляє цікавістю або конкретною користю, що справді є в статті (типова помилка, несподіване спостереження, побутова ситуація з вступу), і називає тему її словом. Це не повтор seo_title: інша побудова, жива мова, можна звертання на «ви». Гачок мусить бути чесним: читачка, відкривши статтю, одразу бачить обіцяне.
-4) discover_desc – 90-140 знаків: продовжує discover_title однією конкретною деталлю зі статті.
-5) social_title – для картки X (Twitter), 45-70 знаків: розмовно, як підпис до допису; інші слова, ніж у двох попередніх заголовках.
+2) ${seoDescRule}${formsRule}
+3) ${discRule}
+4) discover_desc – 90-140 знаків: продовжує discover_title однією конкретною деталлю зі статті${stmt ? " (річ, мірка чи дія); твердження, без запитань" : ""}.
+5) social_title – для картки X (Twitter), 45-70 знаків: розмовно, як підпис до допису; інші слова, ніж у двох попередніх заголовках${stmt ? "; твердження з назвою теми, без запитань" : ""}.
 6) social_desc – 80-125 знаків: що всередині, одним реченням.
 7) slug_tail – 1-3 українські слова малими літерами для адреси сторінки: низькочастотний хвіст головного запиту. Спершу подивися в «Пошукові фрази» (так справді шукають): якщо серед них є уточнення, яке пасує ВСІЙ статті («з чим носити», «кому підходить», «ідеї», «фото»), – візьми його слова. Вузьку ознаку (колір, принт, довжину, тип волосся – «в горошок», «на хвилясте волосся») бери лише тоді, коли вона є в більшості секцій: адреса не може обіцяти того, чого в статті мало. Якщо жодне не пасує – власне уточнення: за чим підібрано варіанти або для кого вони. Без слів головного запиту, без чисел і року. Наприклад: «на короткі нігті», «за типом волосся», «для офісу».
 Тільки JSON: {"seo_title":"","seo_desc":"","discover_title":"","discover_desc":"","social_title":"","social_desc":"","slug_tail":""}`;
@@ -117,7 +125,7 @@ export async function stepMeta(
   const hasKey = (s: string) => has(main, tok(s)) > 0;
   const h1 = clean(p.h1);
   const wear = (s: string) => /з чим носити/i.test(s);
-  const seoFb = thing ? clip(`${capFirst(main)}: з чим носити у 2027 – ${form}`, 66) : clip(`${capFirst(main)} 2027: ${form} ${t.h1_tail}`.replace(/\s+/g, " ").trim(), 62);
+  const seoFb = thing ? clip(`${capFirst(main)}: з чим носити у 2027 – ${form}`, 66) : ((full: string) => (full.length <= 62 ? full : `${capFirst(main)} 2027: ${form}`))(`${capFirst(main)} 2027: ${form} ${t.h1_tail}`.replace(/\s+/g, " ").trim());
   const descFb = clip(intro, 153);
   // Запасное описание темы-вещи: целые предложения (замер 25.12.2026: обрезанный вступ с «…» в описании выглядел обрывком).
   const thingD1 = `${capFirst(main)}: з чим носити у 2027 році – ${form} ${t.h1_tail}`.replace(/\s+/g, " ").trim() + ".";
@@ -126,9 +134,12 @@ export async function stepMeta(
   // длинное описание обрезаем по последнему целому предложению (Google режет около 155–160 знаков), а не заменяем запасным
   const sent = (v: unknown, max: number) => { const s = clean(v); if (s.length <= max) return s; const cut = s.slice(0, max + 1); const i = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! ")); return i >= 90 ? cut.slice(0, i + 1) : s; };
   const seoDesc = pick("seo_desc", sent(j.seo_desc, 160), 100, 160, seoDescFb, (s) => !thing || wear(s.slice(0, 120)));
-  const ogTitle = pick("discover_title", j.discover_title, 40, 100, h1, (s) => s.toLowerCase() !== seoTitle.toLowerCase());
-  const ogDesc = pick("discover_desc", j.discover_desc, 60, 160, descFb);
-  const xTitle = pick("social_title", j.social_title, 30, 80, h1);
+  // Слой углов: карточка без вопроса, с числом секций и со словом темы; запасной вариант кодом — «Вещь у 2027: N … + за чем подобрано».
+  const noQ = (s: string) => !stmt || !/\?/.test(s); const topicWord = (s: string) => { const ws = tok(s).map((w) => w.slice(0, 4)); return tok(main).filter((w) => w.length > 3).some((w) => ws.includes(w.slice(0, 4))); };
+  const ogFb = stmt ? clip(`${capFirst(main)} у 2027: ${form} ${t.h1_tail}`.replace(/\s+/g, " ").trim(), 96) : h1;
+  const ogTitle = pick("discover_title", j.discover_title, 40, 100, ogFb, (s) => s.toLowerCase() !== seoTitle.toLowerCase() && noQ(s) && (!stmt || (new RegExp(`(?<!\\d)${N}(?!\\d)`).test(s) && topicWord(s))));
+  const ogDesc = pick("discover_desc", j.discover_desc, 60, 160, descFb, noQ);
+  const xTitle = pick("social_title", j.social_title, 30, 80, h1, noQ);
   const xDesc = pick("social_desc", j.social_desc, 50, 140, clip(intro, 120));
   const rawTail = clean(j.slug_tail).toLowerCase().replace(/[^a-zа-яіїєґ'’ʼ -]/gi, " ").replace(/\s+/g, " ").trim().split(" ").slice(0, 4).join(" ");
   // Хвост адреса обязан описывать всю статью: общий поисковый хвост («з чим носити», «ідеї») годится всегда, узкий признак

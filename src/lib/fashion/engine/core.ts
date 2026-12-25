@@ -14,6 +14,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { countForm, isThingKey, type NCfg, type NTopic } from "./cfg";
 import { has, tok } from "../seo";
+import { ANGLES_VS, ANGLE_SYS, angleFlags, angleTask, dropTwins, isQuestionKey, isReversed, secondForm, vsOpeners, type AnglePlan, type Freq } from "./angles";
 
 export const LP = "openai/gpt-6-luna-pro";
 export const L6 = "openai/gpt-6-luna";
@@ -53,6 +54,10 @@ export type Engine = {
   gloss: Gloss;
   /** Сегодня, YYYY-MM-DD: факты о ценах с истёкшим сроком не берём */
   today: string;
+  /** Раскладка «углов» по блокам (engine/angles.ts, рубильник FASHION_ANGLES); нет — движок работает по-старому. */
+  angles?: AnglePlan | null;
+  /** Частоты поисковых фраз темы (Google Украина), если собраны: порядок ключей в заголовках, вторая форма, вопросы. */
+  freq?: Freq;
 };
 
 const clone = (a: Art): Art => JSON.parse(JSON.stringify(a));
@@ -211,10 +216,14 @@ export function headStats(h2: string[], keys: Pick<Keys, "main" | "clean"> | nul
     sameShape: Math.max(0, ...Object.values(sk)),
   };
 }
-export async function stepHeads(E: Pick<Engine, "cfg" | "t" | "ps" | "plan" | "call">, keys: Keys, model: string, an = 1): Promise<{ h2: Record<string, string>; cost: number; sec: number; stats: HeadStats; note: string }> {
+export async function stepHeads(E: Pick<Engine, "cfg" | "t" | "ps" | "plan" | "call">, keys: Keys, model: string, an = 1, freq: Freq | null = null): Promise<{ h2: Record<string, string>; cost: number; sec: number; stats: HeadStats; note: string }> {
   const t = E.t; const p = E.plan, ps = E.ps; const order = p.order; const N = order.length; const main = String(keys.main || t.key).trim();
   const norm = (q: string) => contentWords(q).join(" ");
-  const cand = (k: number) => arr(keys.by?.[String(k)]).map((q) => q.trim()).filter((q) => q && q.length <= 48 && !HEAD_BAD.test(q));
+  // Слой углов (freq задан): вопросы («з чим носити …», «як називаються …») уходят в блок «Питання й відповіді», перестановка
+  // главного ключа («джинси широкі») — только в описание; остальные хвосты идут в заголовки по убыванию частоты.
+  const fq = (q: string) => freq?.find((x) => x.q.trim().toLowerCase() === q.toLowerCase())?.n ?? 0;
+  const cand0 = (k: number) => arr(keys.by?.[String(k)]).map((q) => q.trim()).filter((q) => q && q.length <= 48 && !HEAD_BAD.test(q));
+  const cand = (k: number) => (freq ? cand0(k).filter((q) => !isQuestionKey(q) && !isReversed(q, String(keys.main || E.t.key))).map((q, j) => ({ q, j })).sort((a, b) => fq(b.q) - fq(a.q) || a.j - b.j).map((x) => x.q) : cand0(k));
   // хвосты: около половины секций, каждый хвост один раз; хвостов с полным главным ключом — с потолком (иначе 20 заголовков «… мідний колір волосся»)
   const mainWords = contentWords(main).length; const withMainCap = mainWords >= 3 ? 6 : mainWords === 2 ? 9 : N; const target = Math.round(N * 0.55);
   const used = new Set<string>(); const tail: Record<number, string> = {}; let withMain = 0;
@@ -225,6 +234,12 @@ export async function stepHeads(E: Pick<Engine, "cfg" | "t" | "ps" | "plan" | "c
     tail[k] = c; used.add(norm(c)); if (headHas(main, c)) withMain++;
   }
   // слово темы без хвоста: чтобы хвост или слово темы были примерно в двух третях заголовков (в теме с бедными подсказками — основной способ)
+  // Слой углов: главный ключ целиком — в двух заголовках, вторая по частоте форма — в одном (если их там ещё нет).
+  if (freq) {
+    const freeK = () => order.filter((k) => !tail[k]); const sf = secondForm(freq, main);
+    for (let j = 0; withMain < 2 && freeK().length > 2 && j < 2; j++) { const fk = freeK(); const k = fk[Math.floor(((j * 2 + 1) * fk.length) / 4) % fk.length]; tail[k] = main; withMain++; }
+    if (sf && !Object.values(tail).some((q) => headHas(sf, q)) && freeK().length > 2) { const fk = freeK(); tail[fk[(an * 3 + 1) % fk.length]] = sf; }
+  }
   const rest = order.filter((k) => !tail[k]); const needWord = Math.max(0, Math.round(N * 0.7) - Object.keys(tail).length); const word = new Set<number>();
   for (let j = 0; j < rest.length && word.size < needWord; j++) word.add(rest[Math.floor((j * rest.length) / Math.max(needWord, 1)) % rest.length]);
   const shapes = E.cfg.head_shapes?.length ? E.cfg.head_shapes : HEAD_SHAPES;
@@ -335,26 +350,35 @@ const N_SEO_SYS = (main: string) => `
 export async function nDraft(E: Engine, an = 1): Promise<Art> {
   const cfg = E.cfg, t = E.t; const p = E.plan, ps = E.ps; const kn = E.know;
   const V = NVAR; const live = V.includes("L") ? E.live() : []; const liveUsed = new Set<string>(); const tagsAll = E.tags; const keys = V.includes("S") ? E.keys : null;
-  const liveBy: Record<number, any[]> = {}; const liveM = V.includes("M") ? E.live() : []; const sysAdd = (live.length ? N_LIVE_SYS : "") + (liveM.length ? N_MOVE_SYS : "") + (V.includes("D") ? N_DICT_SYS : "") + (keys ? N_SEO_SYS(keys.main) + (cfg.seo_add ?? "") : "");
+  const ang = E.angles ?? null;
+  const liveBy: Record<number, any[]> = {}; const liveM = V.includes("M") ? E.live() : []; const sysAdd = (live.length ? N_LIVE_SYS : "") + (liveM.length ? N_MOVE_SYS : "") + (V.includes("D") ? N_DICT_SYS : "") + (keys ? N_SEO_SYS(keys.main) + (cfg.seo_add ?? "") : "") + (ang ? ANGLE_SYS : "");
   const order = p.order; const nParts = 2, per = Math.ceil(order.length / nParts);
   // «12-14 конкретних порад» в правилах автора рассчитаны на 20 секций: при другом числе секций — те же 60–70 %.
   const authorSys = order.length === 20 ? cfg.author_sys(t) : cfg.author_sys(t).replace("12-14 конкретних порад", `${Math.round(order.length * 0.6)}-${Math.round(order.length * 0.7)} конкретних порад`);
-  const paras: any[] = []; let intro = "", last: any = {}, cost = 0, sec = 0, prev = ""; const liveSits = new Set<string>();
+  const paras: any[] = []; let intro = "", last: any = {}, cost = 0, sec = 0, prev = ""; const liveSits = new Set<string>(); let checkN = 0; const vsTaken = new Set<string>(); let vsCost = 0;
   for (let part = 0; part < nParts; part++) {
     const chunk = order.slice(part * per, (part + 1) * per); if (!chunk.length) continue;
     const tasks: string[] = [], fields: string[] = [];
     if (part === 0) { tasks.push(`intro – один абзац на 65-85 слів: ${cfg.intro_task(t)}; містить «${keys?.main ?? t.key}» і «${cfg.year}»${keys?.general?.length ? `; якщо лягає природно, вжий у вступі ще одну назву: ${keys.general.slice(0, 2).map((x) => `«${x}»`).join(" або ")}` : ""}`); fields.push(`"intro":""`); }
-    tasks.push(`по абзацу на кожен ${cfg.unit_low} нижче, ${cfg.para_len} кожен, у цьому порядку; до кожного caption (підпис: одне речення на 12-22 слова, лише видиме: ${cfg.caption_what}) та alt (8-14 слів)`); fields.push(`"sections":[{"caption":"","alt":"","p":""}]`);
+    tasks.push(`по абзацу на кожен ${cfg.unit_low} нижче, ${ang ? "обсяг і кут кожного вказано біля секції" : `${cfg.para_len} кожен`}, у цьому порядку; до кожного caption (підпис: одне речення на 12-22 слова, лише видиме: ${cfg.caption_what}) та alt (8-14 слів)`); fields.push(ang ? `"sections":[{"caption":"","alt":"","p":"","steps":[]}]` : `"sections":[{"caption":"","alt":"","p":""}]`);
     if (part === nParts - 1) {
       tasks.push(`tips_p – абзац на 40-60 слів до блоку «${p.tips_h2}»; tips_list – 4 пункти по 12-22 слова: ${(p.tips_points ?? []).join(" | ")}`); fields.push(`"tips_p":"","tips_list":["","","",""]`);
       tasks.push(`outro – 2-3 речення, 35-55 слів, містить «${cfg.year}» один раз${keys ? `, і «${keys.main}» один раз` : ""}`); fields.push(`"outro":""`);
     }
     const nK = 4;
     const knowTxt = kn.length ? `${cfg.know_title(t)} (англійською; це знання, а не план – візьми ${nK}-${nK + 1} спостереження на цю частину статті, лише туди, де воно справді стосується того, що є в картці, і перекажи по-своєму):\n${kn.map((k) => `- ${k.text}`).join("\n")}\n\n` : "";
+    const h2at = (kk: number) => { const h = String(keys?.h2?.[String(kk)] ?? "").trim(); return h.length >= 12 && h.length <= 72 && !/20\d\d|:/.test(h) ? h : p.photos[kk - 1].h2; };
+    // Пробная ветка «verbalized sampling»: первые предложения обычных блоков выбираются отдельным вызовом из редких вариантов.
+    let vsFirst: Record<number, string> = {};
+    if (ang && ANGLES_VS) {
+      const bl = chunk.map((k, i) => ({ k, s: ang.slots[part * per + i], n: i + 1 })).filter((x) => x.s && x.s.voice === "none" && x.s.form === "para" && x.s.angle !== "check");
+      const vr = await vsOpeners(E.call, LP, authorSys, bl.map((x) => ({ n: x.n, head: h2at(x.k), card: card20(ps, x.k), task: angleTask(x.s, E.niche, "", "").split("\n")[0].replace(/^[^:]+:\s*/, ""), opener: x.s.opener ?? "" })), vsTaken);
+      vsFirst = vr.first; cost += vr.cost; sec += vr.sec; vsCost += vr.cost;
+    }
     const body = chunk.map((k, i) => {
-      const ii = part * per + i;
+      const ii = part * per + i; const slot = ang?.slots[ii] ?? null;
       const moveText = (m: string) => cfg.moves?.[m] ?? (m === "voice" && cfg.voice_as ? N_MOVES[m].replace("майстриня каже клієнтці в кріслі", cfg.voice_as) : N_MOVES[m]);
-      const mvs = Object.keys(N_MOVES).filter((m) => !(V.includes("D") && m === "sense")); const mv = mvs[(ii * 3 + an * 5) % mvs.length];
+      const mvs = Object.keys(N_MOVES).filter((m) => !(V.includes("D") && m === "sense") && !(ang && m === "voice")); const mv = mvs[(ii * 3 + an * 5) % mvs.length];
       const LEN = [55, 85, 65, 95, 50, 75], ROLE = ["спостереження і одна порада", "одна порада з поясненням, чому вона працює", "застереження і що зробити натомість", "порівняння з попереднім варіантом і одна порада", "дві короткі поради"];
       const vline = V.includes("V") ? `\nобсяг: близько ${LEN[(ii + an) % LEN.length]} слів; роль абзацу: ${ROLE[(ii * 2 + an) % ROLE.length]}` : "";
       // Образцы хода: без первого лица (в банке «voice» майстриня говорит про себе — автор переносил «я» в текст) и с разными
@@ -376,7 +400,16 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
       const scenes = SITS_ON ? cfg.scenes ?? [] : [];
       const sn = Math.floor(ii / 3) * 2 + an * 3;
       const sceneLine = scenes.length >= 6 && ii % 3 === 1 ? `\nпобутова сцена на вибір (бери лише якщо вона прямо пов’язана з тим, що є в картці, – довжиною, формою, деталлю – і дає читачці практичний висновок; зв’язок натягнутий – не бери жодної й напиши абзац без неї): ${scenes[sn % scenes.length]}; ${scenes[(sn + 1) % scenes.length]}` : "";
-      const checkLine = acts.length ? cfg.check.replace(/\([^)]*\)/, `(${acts[(Math.floor(ii / 3) + an) % acts.length]})`) + "; речення з перевіркою почни інакше, ніж в інших абзацах" : cfg.check;
+      const checkLine = acts.length ? cfg.check.replace(/\([^)]*\)/, `(${acts[((slot ? checkN : Math.floor(ii / 3)) + an) % acts.length]})`) + "; речення з перевіркою почни інакше, ніж в інших абзацах" : cfg.check;
+      if (slot) {
+        // Слой углов: вместо роли и проверки в каждом третьем абзаце — угол, форма, зачин и голос, назначенные кодом. «Ход» с образцами
+        // остаётся у обычных абзацев; у блоков с голосом, коротких и списком его нет (два задания на два предложения мешают друг другу).
+        if (slot.angle === "check") checkN++;
+        const plain = slot.voice === "none" && slot.form === "para";
+        const lvA = plain && V.includes("M") ? lv : []; liveBy[k] = lvA;
+        const shapeA = lvA.length ? `\nхід абзацу (вказівка тобі, у текст її слова не йдуть): ${moveText(mv)}\nзразки ходу (про інше; не переписуй):\n${lvA.map((b) => `- ${b.text}`).join("\n")}` : "";
+        return `${cfg.unit} ${i + 1} (заголовок секції: «${h2of(k)}»)\n${card20(ps, k)}\n${angleTask(slot, E.niche, checkLine, ii > 0 ? h2of(order[ii - 1]) : "", vsFirst[i + 1])}${shapeA}${plain && ii % 3 === 1 ? sceneLine : ""}`;
+      }
       const shape = V.includes("M") ? `\nхід абзацу (вказівка тобі, у текст її слова не йдуть): ${moveText(mv)}\nзразки ходу (про інше; не переписуй):\n${lv.map((b) => `- ${b.text}`).join("\n")}` : V.includes("R") ? "" : `\nзачин абзацу: ${cfg.opens[(ii * 3 + an) % cfg.opens.length]}\nфінал абзацу: ${cfg.ends[((ii + 1) * 3 + an) % cfg.ends.length]}`;
       return `${cfg.unit} ${i + 1} (заголовок секції: «${h2of(k)}»)\n${card20(ps, k)}${shape}${vline}${ii % 3 === 0 ? `\n${checkLine}` : ""}${sceneLine}` + (lv.length && !V.includes("M") ? `\nживі фрази-зразки (не переписуй):\n${lv.map((b) => `- ${b.text}`).join("\n")}` : "");
     }).join("\n\n");
@@ -384,11 +417,12 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
     const usedSits: Record<string, number> = {}; for (const s of paras) for (const n of sitsIn(cfg, s.p)) usedSits[n] = (usedSits[n] ?? 0) + 1;
     const twice = Object.entries(usedSits).filter(([, n]) => n >= 2).map(([n]) => n);
     const usedTxt = !SITS_ON ? "" : `\nПобутові ситуації з життя читачки (що вона робить руками, з одягом, удома, на роботі, надворі) доречні там, де картка справді дає для них підставу, – приблизно в кожному другому абзаці: на них видно, як поводиться варіант. Вони різні: одна й та сама ситуація чи перевірка – щонайбільше у двох абзацах усієї статті.${part > 0 && twice.length ? ` У написаній частині вже двічі були (тут їх не згадуй зовсім): ${twice.join("; ")}.` : ""}\n`;
-    const user = `Заголовок статті: ${p.h1_plain}\n` + (part > 0 ? `\nПопередню частину вже написано – продовжуй тим самим голосом, не повторюй її зворотів, зачинів і думок:\n${prev}\n` : "") + usedTxt + `\nНапиши:\n${tasks.map((x, i) => `${i + 1}) ${x};`).join("\n")}\n\n${knowTxt}${body}\n\nТільки JSON: {${fields.join(",")}} – ${chunk.length} секцій.`;
+    const startsTxt = ang && part > 0 ? `\nПерші слова вже написаних абзаців (так нові абзаци не починай): ${paras.map((x) => String(x.p ?? "").split(/\s+/).slice(0, 3).join(" ")).join(" | ")}\n` : "";
+    const user = `Заголовок статті: ${p.h1_plain}\n` + (part > 0 ? `\nПопередню частину вже написано – продовжуй тим самим голосом, не повторюй її зворотів, зачинів і думок:\n${prev}\n` : "") + startsTxt + usedTxt + `\nНапиши:\n${tasks.map((x, i) => `${i + 1}) ${x};`).join("\n")}\n\n${knowTxt}${body}\n\nТільки JSON: {${fields.join(",")}} – ${chunk.length} секцій.`;
     // Ответ автора проверяем по содержанию, а не только по числу секций: модель изредка отдаёт подпись и абзац отдельными
     // элементами (замер 25.12.2026: в 1 статье из 16 у десяти секций абзац или подпись были пустыми). Такие куски склеиваем,
     // не вышло — один повтор вызова, потом ошибка шага (очередь повторит).
-    const fullSec = (s: any) => String(s?.p ?? "").trim().split(/\s+/).length >= 20 && String(s?.caption ?? "").trim().length >= 10;
+    const fullSec = (s: any) => `${s?.p ?? ""} ${Array.isArray(s?.steps) ? s.steps.join(" ") : ""}`.trim().split(/\s+/).length >= (ang ? 14 : 20) && String(s?.caption ?? "").trim().length >= 10;
     const glue = (ss: any[]) => {
       const out: any[] = []; let cur: any = null;
       for (const s of ss) {
@@ -408,12 +442,14 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
       if (attempt === 1) throw new Error(`часть ${part + 1}: секций ${ss.length} из ${chunk.length} либо пустые абзацы или подписи`);
     }
     if (part === 0) intro = String(j.intro ?? "");
+    // Список шагов остаётся только у блока-инструкции и только полноценный (3–5 непустых пунктов); иначе поле убирается.
+    if (ang) chunk.forEach((_k, i) => { const s2 = j.sections[i]; const st = (Array.isArray(s2.steps) ? s2.steps : []).map((x: any) => String(x ?? "").replace(/^\s*\d+[.)]\s*/, "").trim()).filter(Boolean); if (ang.slots[part * per + i]?.form === "list" && st.length >= 3 && st.length <= 5) s2.steps = st; else delete s2.steps; });
     chunk.forEach((k, i) => paras.push({ ...j.sections[i], k, h2: keys?.h2?.[String(k)] && String(keys.h2[String(k)]).length >= 12 && String(keys.h2[String(k)]).length <= 72 && !/20\d\d|:/.test(String(keys.h2[String(k)])) ? String(keys.h2[String(k)]).trim() : p.photos[k - 1].h2, first: true }));
     last = j; prev = [intro, ...paras.map((x) => x.p ?? "")].join("\n");
   }
   const w4 = (x: string) => { const w = x.toLowerCase().replace(/[^a-zа-яіїєґ'ʼ’ -]/gi, " ").split(/\s+/).filter(Boolean); const o = new Set<string>(); for (let q = 0; q + 4 <= w.length; q++) o.add(w.slice(q, q + 4).join(" ")); return o; };
   let copied = 0; for (const s of paras) { const mine = w4(String(s.p ?? "")); for (const b of liveBy[s.k] ?? []) if ([...w4(b.text)].some((g) => mine.has(g))) { copied++; break; } }
-  return { w1: { intro, sections: paras }, w2: { sections: [], tips_p: last.tips_p, tips_list: last.tips_list, outro: last.outro, h1: p.h1_plain, hyp: VARIANT }, cost, sec, steps: [{ step: `автор${V ? ` вариант ${V}` : ""}${live.length || liveM.length ? `, абзацев с куском образца: ${copied}` : ""}`, model: LP, cost, sec }] };
+  return { w1: { intro, sections: paras }, w2: { sections: [], tips_p: last.tips_p, tips_list: last.tips_list, outro: last.outro, h1: p.h1_plain, hyp: VARIANT }, cost, sec, steps: [{ step: `автор${V ? ` вариант ${V}` : ""}${live.length || liveM.length ? `, абзацев с куском образца: ${copied}` : ""}${ang ? `; ${ang.note}${vsCost ? `; первые предложения отдельным вызовом $${vsCost.toFixed(4)}` : ""}` : ""}`, model: LP, cost, sec }] };
 }
 
 // --- подбор по признакам: общий для порад, вставок и фактов ---
@@ -585,12 +621,16 @@ function unitsOf(a: Art, cfg?: NCfg): Unit[] {
   return u;
 }
 /** baseSits — сколько раз ситуация уже встретилась вне проверяемых кусков (для порад и вставок: счёт по абзацам статьи). */
-function scanArt(E: Pick<Engine, "gloss" | "cfg" | "ps" | "t">, a: Art, baseSits: Record<string, number> = {}): Flag[] {
-  const g = E.gloss; const units = unitsOf(a, E.cfg); const out: Flag[] = [];
+function scanArt(E: Pick<Engine, "gloss" | "cfg" | "ps" | "t" | "angles">, a: Art, baseSits: Record<string, number> = {}): Flag[] {
+  const g = E.gloss; const units = unitsOf(a, E.cfg); const out: Flag[] = []; const ang = E.angles ?? null;
+  // Слой углов: в блоках с назначенным голосом первое лицо разрешено, вопрос к читательнице — только в блоках «обращение».
+  const secNo = new Map<number, number>(); { let n = 0; units.forEach((u, i) => { if (u.sec) secNo.set(i, n++); }); }
+  const voiceOf = (i: number) => (ang && secNo.has(i) ? ang.slots[secNo.get(i) as number]?.voice ?? "none" : "none");
   // Проверки по словам ниши (cfg.card_flags): слово в тексте при условии на карточку фото («поділ» при джинсах), служебные слова,
   // пустые обороты сверх нормы. У вступления, абзаца порад и вывода карточки нет — условие проверяется по названию темы.
   const nSec = units.filter((u) => u.sec).length;
   for (const cf of E.cfg.card_flags ?? []) {
+    if (ang && cf.q) continue; // вопросы под слоем углов считает angleFlags (по назначенным блокам)
     const when = cf.when ? new RegExp(cf.when, "i") : null, unless = cf.unless ? new RegExp(cf.unless, "i") : null; const cap = cf.share != null ? Math.round(nSec * cf.share) : cf.max ?? 0; let seen = 0;
     units.forEach((u, i) => {
       const card = u.k ? Object.entries(E.ps[u.k - 1]?.card ?? {}).filter(([key]) => key !== "not_visible" && key !== "where").map(([, v]) => (Array.isArray(v) ? v.join(" ") : String(v ?? ""))).join(" ") : String(E.t?.en ?? "");
@@ -637,15 +677,20 @@ function scanArt(E: Pick<Engine, "gloss" | "cfg" | "ps" | "t">, a: Art, baseSits
   // ярлыки ходов и первое лицо
   units.forEach((u, i) => {
     for (const s of labelOpeners(u.get())) out.push({ i, frag: s, hint: "зачин до двокрапки чи тире – службова назва прийому, читачці вона не потрібна: прибери його й одразу скажи саму думку", kind: "label" });
-    for (const s of firstPerson(u.get())) out.push({ i, frag: s, hint: "без першої особи й без власного досвіду авторки – скажи те саме як пораду чи запитання до читачки на «ви»", kind: "first" });
+    if (voiceOf(i) === "experience" || voiceOf(i) === "opinion") return;
+    for (const s of firstPerson(u.get())) out.push({ i, frag: s, hint: ang ? "без першої особи й без власного досвіду авторки – скажи те саме як пораду чи твердження" : "без першої особи й без власного досвіду авторки – скажи те саме як пораду чи запитання до читачки на «ви»", kind: "first" });
   });
+  if (ang) {
+    const cardOf = (k: number) => Object.entries(E.ps[k - 1]?.card ?? {}).filter(([key]) => key !== "not_visible").map(([, v]) => (Array.isArray(v) ? v.join(" ") : String(v ?? ""))).join(" ");
+    out.push(...angleFlags(ang, units.map((u) => ({ id: u.id, k: u.k, sec: u.sec, text: u.get() })), cardOf, String(E.t?.en ?? "")));
+  }
   return out;
 }
 function autoFix(E: Pick<Engine, "gloss" | "cfg">, a0: Art): { a: Art; n: number } {
   const a = clone(a0); const g = E.gloss; let n = 0;
   const rules: Array<{ re: string; to: string }> = [...(g.items as GlossItem[]).filter((x) => x.mode === "replace"), ...g.euphony.rules];
   const fix = (t: string) => { let s = String(t ?? ""); for (const r of rules) { const re = new RegExp(r.re, "g"); s = s.replace(re, (...m) => { n++; return r.to.replace(/\$(\d)/g, (_x, d) => m[Number(d)] ?? ""); }); } return s; };
-  for (const s of a.w1.sections as any[]) { s.p = fix(s.p); s.caption = fix(s.caption); if (s.tip) s.tip = fix(s.tip); if (E.cfg?.check_captions && s.h2) s.h2 = fix(s.h2); }
+  for (const s of a.w1.sections as any[]) { s.p = fix(s.p); s.caption = fix(s.caption); if (Array.isArray(s.steps)) s.steps = s.steps.map((x: string) => fix(x)); if (s.tip) s.tip = fix(s.tip); if (E.cfg?.check_captions && s.h2) s.h2 = fix(s.h2); }
   a.w1.intro = fix(a.w1.intro);
   return { a, n };
 }
@@ -684,6 +729,8 @@ export async function codeCheck(E: Engine, a0: Art, baseSits: Record<string, num
       }
     }
   }
+  // Слой углов: после точечных правок в абзаце иногда остаются два предложения об одном и том же — позднее убирается кодом.
+  if (E.angles) for (const u of units) if (u.sec) { const t0 = u.get(); const t1 = dropTwins(t0); if (t1 !== t0) u.set(t1); }
   const leftF = scanArt(E, a, baseSits); const k0 = kinds(flags0), k1 = kinds(leftF);
   const extra = NEW_KINDS.some((k) => k0[k]) ? `; из них повтор ситуации ${k0.sit ?? 0} → ${k1.sit ?? 0}, ярлык хода ${k0.label ?? 0} → ${k1.label ?? 0}, первое лицо ${k0.first ?? 0} → ${k1.first ?? 0}${k0.card ? `, слова ниши ${k0.card} → ${k1.card ?? 0}` : ""}` : "";
   a.cost += cost; a.sec += sec; a.steps.push({ step: `проверка кодом: авто ${nAuto}, флагов ${flags0.length} в ${paras0} абз., переписано ${nFix} (абзацев ${touched.size}), осталось ${leftF.length}${extra}`, model: LP, cost, sec });
@@ -697,7 +744,7 @@ export async function blockCheck26(E: Engine, a0: Art): Promise<Art> {
   if (!refsB.length) return a;
   const tmp = clone(a); tmp.w1.intro = ""; tmp.w2 = {}; tmp.w1.sections = refsB.map((r) => ({ k: secs[r.i].k, h2: secs[r.i].h2, caption: "", p: r.f === "tip" ? secs[r.i].tip : secs[r.i].ins.text }));
   const baseSits: Record<string, number> = {}; for (const s of secs) for (const n of sitsIn(E.cfg, s.p)) baseSits[n] = (baseSits[n] ?? 0) + 1;
-  const c0 = tmp.cost, n0 = tmp.steps.length; const r = await codeCheck(E, tmp, baseSits);
+  const c0 = tmp.cost, n0 = tmp.steps.length; const r = await codeCheck({ ...E, angles: null }, tmp, baseSits);
   refsB.forEach((x, j) => { const p2 = String(r.w1.sections[j].p ?? ""); if (!p2) return; if (x.f === "tip") secs[x.i].tip = p2; else secs[x.i].ins.text = p2; });
   a.cost += r.cost - c0; a.sec += r.sec - tmp.sec; const st = r.steps[n0]; if (st) a.steps.push({ ...st, step: "блоки: " + st.step });
   return a;

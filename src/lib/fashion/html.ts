@@ -25,7 +25,7 @@ const safeUrl = (u: unknown) => (/^https?:\/\//i.test(String(u ?? "")) ? e(u) : 
 
 type Fact = { who?: string; when?: string; source_url?: string; source_name?: string };
 type Ins = { type: string; text?: string; lead?: string; items?: string[]; fact?: Fact };
-type Sec = { k: number; h2?: string; caption?: string; alt?: string; p?: string; tip?: string; ins?: Ins };
+type Sec = { k: number; h2?: string; caption?: string; alt?: string; p?: string; tip?: string; ins?: Ins; steps?: string[] };
 
 export function articleBody(p: { niche: string; art: Art; photos: Ph20[]; plan: Plan20 }): string {
   const ni = NI[p.niche] ?? NI.nails;
@@ -60,6 +60,7 @@ export function articleBody(p: { niche: string; art: Art; photos: Ph20[]; plan: 
     out.push(`<section id="s${i + 1}"><h2><span class="n">${i + 1}</span>${e(s.h2)}</h2>`);
     out.push(`<figure><img loading="lazy" src="${safeUrl(photo?.url)}" alt="${e(s.alt || s.caption)}"><figcaption>${cap}.${src}</figcaption></figure>`);
     out.push(`<p>${e(s.p)}</p>`);
+    if (Array.isArray(s.steps) && s.steps.length) out.push(`<ol class="steps">${(s.steps as string[]).map((t) => `<li>${e(t)}</li>`).join("")}</ol>`);
     if (s.tip) out.push(block("tip", `<p>${e(s.tip)}</p>`));
     const x = s.ins;
     if (x) {
@@ -80,6 +81,7 @@ export function articleBody(p: { niche: string; art: Art; photos: Ph20[]; plan: 
     if (w2.tips_list?.length) out.push(`<ul class="sum">${(w2.tips_list as string[]).map((t) => `<li>${e(t)}</li>`).join("")}</ul>`);
     out.push("</section>");
   }
+  if (Array.isArray(w2.faq) && w2.faq.length) out.push(`<section><h2>Питання й відповіді</h2>${(w2.faq as Array<{ q: string; a: string }>).map((x) => `<h3>${e(x.q)}</h3><p>${e(x.a)}</p>`).join("")}</section>`);
   if (w2.outro) out.push(`<p class="outro">${e(w2.outro)}</p>`);
   return out.join("\n");
 }
@@ -140,6 +142,7 @@ export function articleWpBody(p: { niche: string; art: Art; photos: Ph20[]; plan
     out.push(`<figure class="zx-photo" style="margin:0 0 18px"><img src="${url}" alt="${e(s.alt || s.caption)}" loading="lazy" style="width:100%;height:auto;border-radius:14px" /><figcaption style="margin-top:8px;font-size:14px;color:#6f6a63">${cap}.${src}</figcaption></figure>`);
     const ln = (p.links ?? []).filter((l) => l.i === i && safeUrl(l.url) && l.anchor).map((l) => ` ${e(l.before)}<a href="${safeUrl(l.url)}">${e(l.anchor)}</a>${e(l.after)}`).join("");
     out.push(`<p>${e(s.p)}${ln}</p>`);
+    if (Array.isArray(s.steps) && s.steps.length) out.push(`<ol>${(s.steps as string[]).map((t) => `<li>${e(t)}</li>`).join("")}</ol>`);
     if (s.tip) out.push(block("tip", para(s.tip)));
     const x = s.ins;
     if (x) {
@@ -160,6 +163,11 @@ export function articleWpBody(p: { niche: string; art: Art; photos: Ph20[]; plan
     out.push(p.themeToc ? `<h3 class="zx-sum-h">${e(p.plan.tips_h2 || "Що варто запам’ятати")}</h3>` : `<h2>${e(p.plan.tips_h2 || "Що варто запам’ятати")}</h2>`);
     if (w2.tips_p) out.push(`<p>${e(w2.tips_p)}</p>`);
     if (w2.tips_list?.length) out.push(`<ul>${(w2.tips_list as string[]).map((t) => `<li>${e(t)}</li>`).join("")}</ul>`);
+  }
+  // Блок вопросов (слой углов): при оглавлении темы — H3, чтобы тема не нумеровала его как ещё одну идею.
+  if (Array.isArray(w2.faq) && w2.faq.length) {
+    out.push(p.themeToc ? `<h3 class="zx-faq-h">Питання й відповіді</h3>` : `<h2>Питання й відповіді</h2>`);
+    for (const x of w2.faq as Array<{ q: string; a: string }>) out.push(p.themeToc ? `<p><strong>${e(x.q)}</strong></p><p>${e(x.a)}</p>` : `<h3>${e(x.q)}</h3><p>${e(x.a)}</p>`);
   }
   if (w2.outro) out.push(`<p class="zx-outro" style="margin-top:32px;padding-top:20px;border-top:1px solid #e7e1d8">${e(w2.outro)}</p>`);
   return out.join("\n");

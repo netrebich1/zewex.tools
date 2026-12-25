@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import glossJson from "@/data/fashion/uk-errors-v1.json";
 import type { Gloss } from "./engine/core";
+import type { Freq } from "./engine/angles";
 
 export const FASHION_BANK_DIR = process.env.FASHION_BANK_DIR || "/var/www/zewex_tools_usr/data/fashion-bank";
 
@@ -58,4 +59,20 @@ export function nicheVocab(niche: string, keys: string[], bankNames: string[]): 
     }
   }
   return Object.fromEntries(Object.entries(out).map(([k, s]) => [k, [...s].sort()]));
+}
+
+/**
+ * Частоты поисковых фраз темы (слой углов): файл FASHION_BANK_DIR/keys-freq.json вида { "<ключ темы>": [["фраза", частота], …] }.
+ * Файла или темы нет — пустой список: заголовки и вопросы строятся по подсказкам, как раньше.
+ */
+let freqCache: { at: number; data: Record<string, Array<[string, number]>> } | null = null;
+export function freqOf(key: string): Freq {
+  try {
+    if (!freqCache || Date.now() - freqCache.at > 600_000) {
+      const f = path.join(process.env.FASHION_BANK_DIR ?? "/var/www/zewex_tools_usr/data/fashion-bank", "keys-freq.json");
+      freqCache = { at: Date.now(), data: fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : {} };
+    }
+    const rows = freqCache.data[String(key ?? "").trim().toLowerCase()] ?? [];
+    return rows.filter((x) => Array.isArray(x) && x[0]).map(([q, n]) => ({ q: String(q), n: Number(n) || 0 }));
+  } catch { return []; }
 }
