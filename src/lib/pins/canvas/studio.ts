@@ -3684,7 +3684,10 @@ const drawSpr: Draw = (ctx, a0, f) => {
       t2 = { x: colX(0), y: rowY(2), w: cw, h: rh }; tile(3, { x: colX(1), y: rowY(2), w: cw, h: rh }, r);
     }
     ctx.fillStyle = acc; roundRect(ctx, t1.x, t1.y, t1.w, t1.h, r); ctx.fill();
-    const one = m.v === 2, st = sprStack(ctx, a, f, { maxW: cw - 76, maxH: t1.h - (one ? 250 : 96) - (hasCta && one ? 70 : 0), ink: ink1, accent: hi2, just: true, kmin: 2, kmax: 5, num: false });
+    const one = m.v === 2, tso = { maxW: cw - 76, maxH: t1.h - (one ? 250 : 96) - (hasCta && one ? 70 : 0), ink: ink1, accent: hi2, just: true, kmin: 2, kmax: 5, num: false };
+    // Высокая плитка: если заголовок занял меньше ~2/3 места, набираем его в большее число строк — буквы крупнее, пустоты под текстом нет.
+    let st = sprStack(ctx, a, f, tso);
+    if (one) for (const km of [3, 4]) { if (st.h >= tso.maxH * 0.66) break; const alt = sprStack(ctx, a, f, { ...tso, kmin: km }); if (alt.h > st.h) st = alt; }
     if (one) {
       if (num) { RS.numBadge = true; const z = sprLine(ctx, num, f.title, wgt, 170, t1.x + 38, cw - 76, t1.y + 170, hi2, "left"); setFont(ctx, f.title, wgt, z); const nw = ctx.measureText(num).width; sprLine(ctx, ideasWord(RS.lang, Number(num)).toLocaleUpperCase(), f.sans, 800, 30, t1.x + 38 + nw + 18, cw - 96 - nw, t1.y + 166, ink1, "left", 3); }
       st.draw(t1.x + 38, cw - 76, t1.y + (num ? 214 : 60), "left");

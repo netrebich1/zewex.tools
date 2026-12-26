@@ -523,15 +523,16 @@ export function stylesForAudience<T extends { spec: { tags?: string[] } }>(style
  */
 export const STUDIO_SET_NAMES: Record<StyleAudience, string> = { women: "Женский Canvas", kids: "Детский Canvas", men: "Мужской Canvas", tattoo: "Тату Canvas", wedding: "Свадебный Canvas", interior: "Декор Canvas" };
 /**
- * «Женский весенний Canvas» (26.12.2026): весенний круг zxw:s27-* владелец тестирует отдельно. Эти шаблоны не входят в «Женский Canvas»
- * и не попадают в прогон, где наборы не выбраны (см. approvedStylesForSite) — только через свой набор или прямой выбор шаблонов.
+ * «Женский весенний Canvas» (26.12.2026): весенний круг zxw:s27-*. Владелец посмотрел тестовые пины и принял шаблоны в работу:
+ * они входят в общий «Женский Canvas» и идут в прогоны как обычные женские шаблоны, а отдельный набор оставлен, чтобы их можно было
+ * выбрать и посчитать отдельно.
  */
 export const SPRING27_SET_NAME = "Женский весенний Canvas";
-export const isSetOnlyStyle = (id: string): boolean => id.startsWith("zxw:s27-");
+export const isSpring27Style = (id: string): boolean => id.startsWith("zxw:s27-");
 export function studioSets(): Array<{ name: string; styleIds: string[] }> {
   return [
-    ...STYLE_AUDIENCES.map((a) => ({ name: STUDIO_SET_NAMES[a], styleIds: STUDIO_STYLES.filter((c) => styleAudience(c.spec.tags) === a && !isSetOnlyStyle(c.id)).map((c) => c.id) })),
-    { name: SPRING27_SET_NAME, styleIds: STUDIO_STYLES.filter((c) => isSetOnlyStyle(c.id)).map((c) => c.id) },
+    ...STYLE_AUDIENCES.map((a) => ({ name: STUDIO_SET_NAMES[a], styleIds: STUDIO_STYLES.filter((c) => styleAudience(c.spec.tags) === a).map((c) => c.id) })),
+    { name: SPRING27_SET_NAME, styleIds: STUDIO_STYLES.filter((c) => isSpring27Style(c.id)).map((c) => c.id) },
   ];
 }
 
