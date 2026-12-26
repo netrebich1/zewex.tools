@@ -40,7 +40,9 @@ export type StudioLayout =
   // Стекло и крупный текст по фото; белые коллажи и белые пины с фигурой (2026-12-16).
   | "tobi" | "white"
   // Пачка «2027»: наклейки, ленты, свечение, узорные рамки, бенто-коллажи, доски (2026-12-18).
-  | "mod";
+  | "mod"
+  // Весенний круг 2027: «под ИИ-пин», топики, текстовые пины, коллажи на 4 и 6 фото, новые форматы (2026-12-26).
+  | "spr";
 
 export interface StudioSpec {
   layout: StudioLayout;
@@ -117,6 +119,11 @@ export interface StudioSpec {
   /** white: белые коллажи (w*) и белые пины с вырезанной фигурой (c*). */
   /** mod: вид пина пачки «2027»; pat — узор фона, n — число фото (bento, board, gallery). Декор: gallery — фото в рамах, chip — карточка-выкраска, mood — мудборд. */
   mod?: { kind: "sticker" | "tape" | "aura" | "frame" | "ticker" | "corner" | "bento" | "duo" | "board" | "cutboard" | "cutsticker" | "gallery" | "chip" | "mood" | "triptych" | "pane" | "tag" | "stamp" | "film" | "numfill"; pos?: "auto" | "top" | "bottom" | "mid"; pat?: "solid" | "grid" | "dots" | "checker" | "plaid" | "stripes" | "aura" | "paper" | "terrazzo" | "scallop" | "linen"; n?: 2 | 3 | 4 | 6; flip?: boolean; inv?: boolean; align?: "left" | "center" };
+  /** spr: вид пина весеннего круга 2027; n — число фото (pastel, thumbs), v — вариант сетки, num — вид значка с числом. */
+  spr?: { kind: "cover" | "dream" | "glow" | "glasslines" | "topicbar" | "topictop" | "scribble" | "bars" | "veil" | "brut" | "knock" | "editorial" | "story" | "facts"
+    | "pinwheel" | "tiles2" | "cross4" | "pastel" | "stamps4" | "thumbs" | "ring6" | "tiles6" | "searchbar" | "ask" | "zoom" | "boardui" | "note"
+    | "glasscard" | "bigmin" | "echo" | "sticker" | "smallbig" | "badge" | "scrap" | "plaid";
+    pos?: "auto" | "top" | "bottom" | "mid"; flip?: boolean; inv?: boolean; n?: 4 | 6; v?: 1 | 2; num?: "leaf" | "pill" | "inline" };
   white?: { kind: "wtop" | "wmid" | "whero3" | "wstair" | "cstripe" | "cframe"; flip?: boolean };
   /** top1: вид пина по нашим топовым. */
   top?: { kind: "swash" | "yearsplit" | "sandwich" | "sidecol" | "checklist" | "kraft" | "tornstrip" | "swatches" | "didone" | "cornernum" | "archline" | "ribbon" | "tiles"; flip?: boolean };
@@ -134,7 +141,9 @@ export interface StudioArgs {
   subjects?: Array<SubjectRect | null | undefined>;
   accent?: string;
   /** titleNum / focusNum — форма заголовка после числа 5+ (польский, украинский): ставится, когда число стоит рядом с заголовком. */
-  text: { title: string; kicker?: string; cta?: string; focus?: string; titleNum?: string; focusNum?: string };
+  text: { title: string; kicker?: string; cta?: string; focus?: string; titleNum?: string; focusNum?: string;
+    /** spr: строка-обещание под заголовком (или вопрос для вида ask) и поисковый запрос для вида searchbar; нет — берутся универсальные подписи и заголовок. */
+    sub?: string; query?: string };
   domain?: string;
   ideaCount?: number;
   seed?: number;
@@ -3190,6 +3199,893 @@ const drawMod: Draw = (ctx, a0, f) => {
 };
 LAYOUTS.mod = drawMod;
 
+/* ---------- spr: весенний круг 2027 — «под ИИ-пин», топики, текстовые пины, фото + много текста, коллажи на 4 и 6 фото, новые форматы (2026-12-26) ---------- */
+
+interface SprBox { x: number; y: number; w: number; h: number; size: number; l: number; k: number; gapBefore: number; gapAfter: number; hot: boolean }
+
+/** Набор заголовка строками. just — каждая строка растянута кеглем на всю ширину поля («плакатный» набор);
+ *  иначе один кегль на все строки. Цветом выделяется слово (год, число или ключевое). Отдаёт рамку выделенного слова. */
+function sprStack(ctx: Ctx2D, a: StudioArgs, f: Required<StudioSpec["fonts"]>, o: { maxW: number; maxH: number; ink: string; accent: string; just?: boolean; kmin?: number; kmax?: number; cap?: number; num?: boolean; lead?: number }) {
+  const s = a.studio, big = s.big ?? { mode: "full" as const }, upper = s.title.case === "upper";
+  type Wd = { t: string; kind: "num" | "year" | "word"; w: number };
+  const words: Wd[] = titleText(a.text.title, upper ? "upper" : "title").split(" ").filter(Boolean).map((t) => ({ t, kind: /^20\d\d$/.test(t) ? "year" as const : "word" as const, w: 0 }));
+  const year = (a.text.kicker || "").match(/\b20\d\d\b/)?.[0];
+  if (year && !words.some((w) => w.kind === "year")) words.push({ t: year, kind: "year", w: 0 });
+  if (o.num && a.ideaCount) words.unshift({ t: numText(a), kind: "num", w: 0 });
+  const norm = (x: string) => x.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const fw = (a.text.focus || "").split(/\s+/).map(norm).filter(Boolean);
+  let hot = big.accent === "year" ? words.findIndex((w) => w.kind === "year") : big.accent === "number" ? words.findIndex((w) => w.kind === "num")
+    : big.accent === "focus" ? words.findIndex((w) => w.kind === "word" && fw.includes(norm(w.t))) : -1;
+  if (hot < 0) hot = words.findIndex((w) => w.kind === "word");
+  const isHot = (i: number) => i === hot || (big.accent === "focus" && words[i].kind === "word" && fw.includes(norm(words[i].t)));
+  const sq = big.squeeze ?? 1, REF = 100, trk = (z: number) => (s.title.tracking ?? 0) * (z / 100);
+  setFont(ctx, f.title, s.title.weight, REF);
+  for (const w of words) w.w = trackedWidth(ctx, w.t, trk(REF)) * sq;
+  const sp = ctx.measureText(" ").width * sq + trk(REF);
+  const asc = (ctx.measureText(upper ? "H0" : "Hd").actualBoundingBoxAscent || 72) / REF;
+  const lead = o.lead ?? s.title.leading - 1 + 0.22, n = words.length, cap = o.cap ?? s.title.max * (o.just ? 2.4 : 1.3);
+  // Длинный заголовок (9+ слов с числом и годом, обычно не английский): разрешаем на строку больше, иначе средняя строка выходит мелкой.
+  const kmax = Math.max(1, Math.min(n, (o.kmax ?? 4) + (n >= 9 ? 1 : 0))), kmin = Math.min(kmax, o.kmin ?? 1);
+  const nat = (i0: number, i1: number) => { let w = 0; for (let i = i0; i < i1; i++) w += words[i].w + (i > i0 ? sp : 0); return w; };
+  const desc = (i0: number, i1: number) => (!upper && words.slice(i0, i1).some((w) => /[gjpqy]/.test(w.t)) ? 0.2 : 0);
+  type Ln = { i0: number; i1: number; size: number; nat: number };
+  let best: { score: number; lines: Ln[]; h: number } | null = null;
+  // Зазор между строками: не меньше выносных элементов верхней строки (g, p, y), иначе строки слипаются.
+  const gapOf = (pv: Ln, l: Ln) => Math.max(Math.min(l.size, pv.size) * asc * lead, pv.size * desc(pv.i0, pv.i1) * 1.3 + Math.min(l.size, pv.size) * 0.04);
+  const hOf = (ls: Ln[]) => ls.reduce((t, l, i) => t + l.size * asc + (i === ls.length - 1 ? l.size * desc(l.i0, l.i1) : 0) + (i ? gapOf(ls[i - 1], l) : 0), 0);
+  const tryCuts = (cuts: number[]) => {
+    const e = [0, ...cuts, n], k = e.length - 1;
+    let ls: Ln[] = [];
+    for (let l = 0; l < k; l++) ls.push({ i0: e[l], i1: e[l + 1], size: 0, nat: nat(e[l], e[l + 1]) });
+    const mxNat = Math.max(...ls.map((l) => l.nat)), even = Math.min(cap, (o.maxW / mxNat) * REF);
+    ls = ls.map((l) => ({ ...l, size: o.just ? Math.min(cap, (o.maxW / l.nat) * REF) : even }));
+    let h = hOf(ls), fillK = 1;
+    if (h > o.maxH) { const q = o.maxH / h; fillK = q; ls = ls.map((l) => ({ ...l, size: l.size * q })); h = o.maxH; }
+    const zs = ls.map((l) => l.size), mn = Math.min(...zs), mx = Math.max(...zs);
+    // Плакатный набор: больше «краски» — лучше, но строки не должны различаться кеглем слишком сильно.
+    const score = o.just ? ls.reduce((t, l) => t + l.size * l.size * l.nat, 0) * (mx / mn > 2.2 ? 0.45 : mx / mn > 1.7 ? 0.75 : 1)
+      : mn * (Math.min(...ls.map((l) => l.nat)) / mxNat < 0.45 ? 0.86 : 1) * (1 - (k - 1) * 0.03);
+    if (!best || score > best.score) best = { score, lines: ls, h };
+  };
+  const walk = (start: number, left: number, cuts: number[]) => { if (left === 0) { tryCuts(cuts); return; } for (let i = start; i <= n - left; i++) walk(i + 1, left - 1, [...cuts, i]); };
+  for (let k = kmin; k <= kmax; k++) walk(1, k - 1, []);
+  const B = best as unknown as { lines: Ln[]; h: number };
+  const out = {
+    h: B.h, k: B.lines.length, size: Math.max(...B.lines.map((l) => l.size)), width: Math.max(...B.lines.map((l) => (l.nat * l.size) / REF)), hotBox: null as Box | null,
+    draw(x: number, w: number, top: number, al: "left" | "center" | "right" = "center", opt: { before?: (b: SprBox) => void; inkOf?: (b: SprBox) => string | undefined; accOf?: (b: SprBox) => string | undefined } = {}) {
+      let y = top;
+      ctx.save();
+      B.lines.forEach((l, li) => {
+        const z = l.size, lwp = (l.nat * z) / REF, lx = al === "left" ? x : al === "right" ? x + w - lwp : x + (w - lwp) / 2, A = z * asc;
+        const gapB = li ? gapOf(B.lines[li - 1], l) : 0, gapA = li < B.lines.length - 1 ? gapOf(l, B.lines[li + 1]) : 0;
+        y += gapB;
+        let lineHot = false;
+        for (let i = l.i0; i < l.i1; i++) if (isHot(i)) lineHot = true;
+        const bx: SprBox = { x: lx, y, w: lwp, h: A, size: z, l: li, k: B.lines.length, gapBefore: gapB, gapAfter: gapA, hot: lineHot };
+        opt.before?.(bx);
+        setFont(ctx, f.title, s.title.weight, z);
+        let cx = lx;
+        for (let i = l.i0; i < l.i1; i++) {
+          const wp = (words[i].w * z) / REF;
+          if (i === hot) out.hotBox = { x: cx, y, w: wp, h: A };
+          ctx.fillStyle = isHot(i) ? (opt.accOf?.(bx) ?? o.accent) : (opt.inkOf?.(bx) ?? o.ink);
+          if (sq === 1) drawTracked(ctx, words[i].t, cx, y + A, trk(z));
+          else { ctx.save(); ctx.translate(cx, y + A); ctx.scale(sq, 1); drawTracked(ctx, words[i].t, 0, 0, trk(z)); ctx.restore(); }
+          cx += ((words[i].w + sp) * z) / REF;
+        }
+        y += A;
+      });
+      ctx.restore();
+    },
+  };
+  return out;
+}
+
+/** Копия холста как источник для drawImage (размытие, стекло, свечение). */
+function sprSnap(ctx: Ctx2D): CanvasImageSource {
+  const h = getHost(), c = h.createCanvas(W, H), x = c.getContext("2d");
+  x.drawImage((ctx as unknown as { canvas: CanvasImageSource }).canvas, 0, 0);
+  return (h.snapshot ? h.snapshot(c) : c) as unknown as CanvasImageSource;
+}
+/** Мягкое свечение фото («глянец» ИИ-картинки): размытая копия поверх в режиме screen. */
+function sprBloom(ctx: Ctx2D, k = 0.26) {
+  const im = sprSnap(ctx), x = ctx as unknown as { globalAlpha: number; globalCompositeOperation: string };
+  ctx.save(); setFilter(ctx, "blur(26px) saturate(1.3)"); x.globalAlpha = k; x.globalCompositeOperation = "screen"; ctx.drawImage(im, 0, 0, W, H); ctx.restore();
+  setFilter(ctx, "none");
+}
+/** Матовое стекло: размытый кусок фото под плашкой, светлая или тёмная плёнка, блик и тонкая светлая кромка. */
+function sprGlass(ctx: Ctx2D, snap: CanvasImageSource, b: Box, rad: number, dark: boolean, tint?: string) {
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,.26)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = 10; ctx.fillStyle = "rgba(0,0,0,.3)"; roundRect(ctx, b.x, b.y, b.w, b.h, rad); ctx.fill(); ctx.restore();
+  ctx.save(); roundRect(ctx, b.x, b.y, b.w, b.h, rad); ctx.clip();
+  setFilter(ctx, "blur(24px)"); ctx.drawImage(snap, 0, 0, W, H); setFilter(ctx, "none");
+  ctx.fillStyle = tint ? rgba(tint, dark ? 0.55 : 0.5) : dark ? "rgba(14,14,20,.5)" : "rgba(255,255,255,.52)"; ctx.fillRect(b.x, b.y, b.w, b.h);
+  const g = ctx.createLinearGradient(0, b.y, 0, b.y + b.h); g.addColorStop(0, "rgba(255,255,255,.26)"); g.addColorStop(0.55, "rgba(255,255,255,0)"); ctx.fillStyle = g; ctx.fillRect(b.x, b.y, b.w, b.h);
+  ctx.restore();
+  ctx.save(); ctx.strokeStyle = "rgba(255,255,255,.8)"; ctx.lineWidth = 2.5; roundRect(ctx, b.x + 1.5, b.y + 1.5, b.w - 3, b.h - 3, Math.max(0, rad - 1.5)); ctx.stroke(); ctx.restore();
+}
+/** Строка, ужатая кеглем под ширину; возвращает итоговый кегль. */
+function sprLine(ctx: Ctx2D, text: string, family: string, weight: number, size: number, x: number, w: number, baseline: number, color: string, al: "left" | "center" | "right" = "center", tr = 0): number {
+  let z = size; setFont(ctx, family, weight, z);
+  let tw = trackedWidth(ctx, text, tr * (z / size));
+  if (tw > w) { z *= w / tw; setFont(ctx, family, weight, z); tw = trackedWidth(ctx, text, tr * (z / size)); }
+  ctx.fillStyle = color; drawTracked(ctx, text, al === "left" ? x : al === "right" ? x + w - tw : x + (w - tw) / 2, baseline, tr * (z / size));
+  return z;
+}
+function sprWrap(ctx: Ctx2D, text: string, maxW: number, maxLines: number): string[] {
+  const ws = text.split(/\s+/).filter(Boolean), out: string[] = []; let cur = "";
+  for (const w of ws) { const t = cur ? cur + " " + w : w; if (!cur || ctx.measureText(t).width <= maxW) cur = t; else { out.push(cur); cur = w; } }
+  if (cur) out.push(cur);
+  return out.slice(0, maxLines);
+}
+/** Ряд ярлыков-капсул с переносом; dry — только высота. */
+function sprChips(ctx: Ctx2D, font: string, tags: string[], x: number, y: number, maxW: number, size: number, fill: string, ink: string, al: "left" | "center", stroke?: string, dry = false): number {
+  const tr = size * 0.08, h = size * 2.1, gap = size * 0.5;
+  setFont(ctx, font, 700, size);
+  const items = tags.map((t) => { const u = t.toLocaleUpperCase(); return { u, w: trackedWidth(ctx, u, tr) + size * 1.5 }; });
+  const rows: Array<typeof items> = [[]]; let rw = 0;
+  for (const it of items) { if (rw && rw + gap + it.w > maxW) { rows.push([]); rw = 0; } rows[rows.length - 1].push(it); rw += (rw ? gap : 0) + it.w; }
+  const total = rows.length * h + (rows.length - 1) * gap * 0.8;
+  if (dry) return total;
+  rows.forEach((row, ri) => {
+    const tw = row.reduce((t, it) => t + it.w, 0) + gap * (row.length - 1), yy = y + ri * (h + gap * 0.8); let cx = al === "left" ? x : x + (maxW - tw) / 2;
+    for (const it of row) {
+      ctx.fillStyle = fill; roundRect(ctx, cx, yy, it.w, h, h / 2); ctx.fill();
+      if (stroke) { ctx.save(); ctx.strokeStyle = stroke; ctx.lineWidth = 2.5; roundRect(ctx, cx, yy, it.w, h, h / 2); ctx.stroke(); ctx.restore(); }
+      ctx.fillStyle = ink; setFont(ctx, font, 700, size); drawTracked(ctx, it.u, cx + size * 0.75 + tr / 2, yy + h / 2 + size * 0.36, tr); cx += it.w + gap;
+    }
+  });
+  return total;
+}
+/** Значок с числом идей: pill — капсула «27 IDEAS», leaf — листок календаря, tile — скруглённая плитка. */
+function sprNum(ctx: Ctx2D, f: Required<StudioSpec["fonts"]>, weight: number, kind: "leaf" | "pill" | "tile", cx: number, cy: number, sz: number, fill: string, num: string, top: string, rot = 0) {
+  RS.numBadge = true;
+  const ink = inkOn(fill), iw = ideasWord(RS.lang, Number(num) || 0).toLocaleUpperCase();
+  const fitNum = (size: number, maxW: number) => { let z = size; setFont(ctx, f.title, weight, z); while (z > 24 && ctx.measureText(num).width > maxW) { z -= 3; setFont(ctx, f.title, weight, z); } return z; };
+  const fitWord = (size: number, maxW: number, tr: number) => { let z = size; setFont(ctx, f.sans, 800, z); while (z > 12 && trackedWidth(ctx, iw, tr) > maxW) { z -= 1; setFont(ctx, f.sans, 800, z); } return z; };
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot);
+  const shadow = () => { ctx.shadowColor = "rgba(0,0,0,.28)"; ctx.shadowBlur = 22; ctx.shadowOffsetY = 8; };
+  if (kind === "pill") {
+    setFont(ctx, f.title, weight, sz); const nw = ctx.measureText(num).width, m0 = ctx.measureText(num), asc = m0.actualBoundingBoxAscent || sz * 0.72;
+    const ws = sz * 0.4, tr = ws * 0.1; setFont(ctx, f.sans, 800, ws); const ww = trackedWidth(ctx, iw, tr), bw = nw + ww + sz * 1.25, bh = sz * 1.5;
+    ctx.save(); shadow(); ctx.fillStyle = fill; roundRect(ctx, -bw / 2, -bh / 2, bw, bh, bh / 2); ctx.fill(); ctx.restore();
+    ctx.fillStyle = ink; setFont(ctx, f.title, weight, sz); ctx.fillText(num, -bw / 2 + sz * 0.5, asc / 2);
+    setFont(ctx, f.sans, 800, ws); drawTracked(ctx, iw, -bw / 2 + sz * 0.5 + nw + sz * 0.26, ws * 0.36, tr);
+  } else if (kind === "leaf") {
+    const w = sz * 1.6, h = sz * 1.86, hd = h * 0.25, rad = sz * 0.16;
+    ctx.save(); shadow(); ctx.fillStyle = "#FFFFFF"; roundRect(ctx, -w / 2, -h / 2, w, h, rad); ctx.fill(); ctx.restore();
+    ctx.save(); roundRect(ctx, -w / 2, -h / 2, w, h, rad); ctx.clip(); ctx.fillStyle = fill; ctx.fillRect(-w / 2, -h / 2, w, hd); ctx.restore();
+    if (top) { const tz = hd * 0.5; setFont(ctx, f.sans, 800, tz); const tw = trackedWidth(ctx, top, tz * 0.12); ctx.fillStyle = ink; drawTracked(ctx, top, -tw / 2 + tz * 0.06, -h / 2 + hd * 0.68, tz * 0.12); }
+    const z = fitNum(sz * 1.02, w * 0.8), mm = ctx.measureText(num), asc = mm.actualBoundingBoxAscent || z * 0.72;
+    ctx.fillStyle = "#161616"; ctx.fillText(num, -mm.width / 2, -h / 2 + hd + (h - hd) * 0.36 + asc / 2);
+    const wz = fitWord(sz * 0.2, w * 0.8, sz * 0.03), tw2 = trackedWidth(ctx, iw, sz * 0.03); void wz; drawTracked(ctx, iw, -tw2 / 2 + sz * 0.015, h / 2 - sz * 0.17, sz * 0.03);
+  } else {
+    const w = sz * 1.7, rad = sz * 0.3;
+    ctx.save(); shadow(); ctx.fillStyle = fill; roundRect(ctx, -w / 2, -w / 2, w, w, rad); ctx.fill(); ctx.restore();
+    const z = fitNum(sz * 0.98, w * 0.76), mm = ctx.measureText(num), asc = mm.actualBoundingBoxAscent || z * 0.72;
+    ctx.fillStyle = ink; ctx.fillText(num, -mm.width / 2, -w * 0.1 + asc / 2);
+    fitWord(sz * 0.22, w * 0.8, sz * 0.03); const tw2 = trackedWidth(ctx, iw, sz * 0.03); drawTracked(ctx, iw, -tw2 / 2 + sz * 0.015, w * 0.36, sz * 0.03);
+  }
+  ctx.restore();
+}
+
+const drawSpr: Draw = (ctx, a0, f) => {
+  const a: StudioArgs = a0.studio.big ? a0 : { ...a0, studio: { ...a0.studio, big: { mode: "full" } } };
+  const s = a.studio, p = a.palette, m = s.spr ?? { kind: "cover" as const }, seed = a.seed || 0, R = rnd(seed + 131);
+  const acc = p.accent, acc2 = p.accent2 ?? mix(p.accent, p.bg, 0.5), wgt = s.title.weight, full: Box = { x: 0, y: 0, w: W, h: H };
+  const hasCta = !!(a.text.cta || "").trim() && !edgeMode(a);
+  const cap = a.captions?.tags ?? [], year = (a.text.kicker || a.text.title).match(/\b20\d\d\b/)?.[0] ?? "";
+  const num = a.ideaCount ? String(a.ideaCount) : "";
+  const sub = ((a.text as { sub?: string }).sub || a.captions?.line || "").trim();
+  const label = (a.captions?.label || "").trim();
+  const lightAcc = lum(acc) > 0.42 ? acc : mix(acc, "#FFFFFF", 0.62);
+  const hiBg = fitContrast(acc, p.bg, 3);
+  /** Фото на весь пин (или в окно); место под текст — по свободному полю и точке внимания фото. */
+  const bleed = (pref: "auto" | "top" | "bottom" = (m.pos === "top" || m.pos === "bottom" ? m.pos : "auto"), box: Box = full) => {
+    const img = a.photos[0], subj = a.subjects?.[0] ?? null;
+    const crop = coverBy(img, box, subj, 0.5, 0.8); drawCrop(ctx, img, crop, box);
+    const on = crop.on, fyN = subj ? ((subj as unknown as { fy?: number }).fy ?? subj.y0 + (subj.y1 - subj.y0) * 0.2) : 0.3;
+    const focusY = clamp(((fyN * img.height - crop.sy) / crop.sh) * box.h, 0, box.h);
+    const topFree = on ? Math.max(0, on.y - box.y) : box.h * 0.15, botFree = on ? Math.max(0, box.y + box.h - on.y - on.h) : box.h * 0.15;
+    const pos: "top" | "bottom" = pref !== "auto" ? pref : topFree >= 300 && topFree >= botFree ? "top" : botFree >= 300 ? "bottom" : focusY < box.h * 0.5 ? "bottom" : "top";
+    return { pos, pc: photoColor(img, subj) ?? acc, topFree, crop, img, subj };
+  };
+  const shade = (pos: "top" | "bottom", h: number, alpha: number, col = "#000000") => {
+    const y0 = pos === "top" ? h : H - h, y1 = pos === "top" ? 0 : H, gr = ctx.createLinearGradient(0, y0, 0, y1);
+    gr.addColorStop(0, rgba(col, 0)); gr.addColorStop(0.55, rgba(col, alpha * 0.8)); gr.addColorStop(1, rgba(col, alpha)); ctx.fillStyle = gr; ctx.fillRect(0, Math.min(y0, y1), W, h);
+  };
+  const ctaOnPhoto = (baseline = H - 56) => { if (!hasCta) return; shade("bottom", 220, 0.5); smallCta(ctx, a, f, 60, W - 120, baseline, "#FFFFFF", acc, "center", p.onAccent); };
+  const tile = (i: number, b: Box, r = s.radius ?? 0) => photo(ctx, a, i, b, "rect", r);
+  /** Плашка-кнопка с тенью (призыв поверх фото). */
+  const ctaTag = (cx: number, y: number, fill: string, size = 26) => { if (!hasCta) return; ctx.save(); ctx.shadowColor = "rgba(0,0,0,.28)"; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6; tag(ctx, f.sans, a.text.cta || "", cx, y, size, fill, { center: true, radius: size * 1.1 }); ctx.restore(); };
+
+  /* ===== А. «Под ИИ-пин» на реальном фото ===== */
+
+  if (m.kind === "cover") {
+    // Обложка журнала: шапка сверху, крупный заголовок и строка-анонс внизу по цвету фото, фото с мягким свечением.
+    const { pc, topFree } = bleed("bottom"); sprBloom(ctx, 0.24);
+    const deep = mix(pc, "#0A0A10", 0.74), hi = lightAcc, mast = (label || year).toLocaleUpperCase();
+    if (mast) {
+      shade("top", 340, 0.55, deep);
+      let z = topFree >= 190 ? 108 : 64; setFont(ctx, f.title, wgt, z);
+      let tw = trackedWidth(ctx, mast, z * 0.08);
+      if (tw > W - 136) { z *= (W - 136) / tw; setFont(ctx, f.title, wgt, z); tw = trackedWidth(ctx, mast, z * 0.08); }
+      ctx.save(); ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = 16; ctx.fillStyle = m.inv ? hi : "#FFFFFF"; drawTracked(ctx, mast, (W - tw) / 2 + z * 0.04, 58 + z * 0.74, z * 0.08); ctx.restore();
+      ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.fillRect(64, 58 + z * 0.74 + 24, W - 128, 3);
+    }
+    const st = sprStack(ctx, a, f, { maxW: W - 128, maxH: 440, ink: "#FFFFFF", accent: hi, just: true, kmin: 2, kmax: 3, num: true });
+    const subH = sub ? 62 : 0, zone = st.h + subH + (hasCta ? 96 : 0) + 76;
+    shade("bottom", zone + 300, 0.92, deep);
+    let y = H - zone + 8;
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 14; st.draw(64, W - 128, y, "left"); ctx.restore(); y += st.h;
+    if (sub) sprLine(ctx, sub.toLocaleUpperCase(), f.sans, 600, 30, 66, W - 132, y + 50, "rgba(255,255,255,.94)", "left", 3.5);
+    if (hasCta) smallCta(ctx, a, f, 64, W - 128, H - 58, "#FFFFFF", hi, "left", inkOn(hi));
+    return;
+  }
+
+  if (m.kind === "dream") {
+    // Размытый фон из того же фото, резкий кадр-карточка со свечением и заголовок по размытию.
+    const light = !!m.inv, top = m.pos !== "bottom";
+    ctx.save(); setFilter(ctx, "blur(30px) saturate(1.25)"); photo(ctx, a, 0, { x: -100, y: -150, w: W + 200, h: H + 300 }); ctx.restore(); setFilter(ctx, "none");
+    const pc = photoColor(a.photos[0], a.subjects?.[0]) ?? acc, deep = mix(pc, "#0A0A10", 0.7);
+    ctx.fillStyle = light ? "rgba(255,255,255,.66)" : rgba(deep, 0.52); ctx.fillRect(0, 0, W, H);
+    const ink = light ? p.fg : "#FFFFFF", hi = light ? fitContrast(acc, "#FFFFFF", 3) : lightAcc;
+    const st = sprStack(ctx, a, f, { maxW: W - 140, maxH: 340, ink, accent: hi, just: true, kmin: 1, kmax: 3, num: true });
+    const ctaH = hasCta ? 84 : 0, cx0 = 84, cw = W - 168, ch = H - (62 + st.h + 50) - 60 - ctaH, cy0 = top ? 62 + st.h + 50 : 60;
+    ctx.save(); ctx.shadowColor = light ? rgba(acc, 0.55) : "rgba(255,255,255,.6)"; ctx.shadowBlur = 70; ctx.fillStyle = "#FFFFFF"; roundRect(ctx, cx0, cy0, cw, ch, 44); ctx.fill(); ctx.restore();
+    photo(ctx, a, 0, { x: cx0 + 9, y: cy0 + 9, w: cw - 18, h: ch - 18 }, "rect", 36);
+    st.draw(70, W - 140, top ? 62 : cy0 + ch + 50, "center");
+    if (hasCta) smallCta(ctx, a, f, 70, W - 140, H - 56, ink, hi, "center", inkOn(hi));
+    return;
+  }
+
+  if (m.kind === "glow") {
+    // Фото на весь пин со свечением, тонкая светлая рамка, заголовок со цветным ореолом и блёстки.
+    const { pos, pc } = bleed(); sprBloom(ctx, 0.28);
+    const deep = mix(pc, "#0A0A10", 0.72);
+    const st = sprStack(ctx, a, f, { maxW: W - 190, maxH: 460, ink: "#FFFFFF", accent: mix(lightAcc, "#FFFFFF", 0.4), just: true, kmin: 2, kmax: 4, num: true });
+    const zone = st.h + (hasCta && pos === "bottom" ? 196 : 112);
+    shade(pos, zone + 330, 0.88, deep);
+    if (hasCta && pos === "top") shade("bottom", 240, 0.55, deep);
+    ctx.save(); ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = 3; roundRect(ctx, 32, 32, W - 64, H - 64, 40); ctx.stroke(); ctx.restore();
+    const ty = pos === "top" ? 96 : H - zone + 18;
+    ctx.save(); ctx.shadowColor = rgba(acc, 0.95); ctx.shadowBlur = 54; st.draw(95, W - 190, ty); ctx.shadowBlur = 20; st.draw(95, W - 190, ty); ctx.restore();
+    st.draw(95, W - 190, ty);
+    if (!s.plain) { sparkle(ctx, W - 104, ty - 6, 30, "#FFFFFF"); sparkle(ctx, W - 66, ty + 40, 14, lightAcc); sparkle(ctx, 92, ty + st.h + 30, 20, "#FFFFFF"); }
+    if (hasCta) smallCta(ctx, a, f, 95, W - 190, H - 86, "#FFFFFF", lightAcc, "center", inkOn(lightAcc));
+    return;
+  }
+
+  if (m.kind === "glasslines") {
+    // Каждая строка заголовка — на своей стеклянной капсуле.
+    const { pos } = bleed(); sprBloom(ctx, 0.18);
+    const dark = !m.inv, ink = dark ? "#FFFFFF" : p.fg, hi = dark ? lightAcc : fitContrast(acc, "#FFFFFF", 3.5), left = !!m.flip;
+    const st = sprStack(ctx, a, f, { maxW: W - 190, maxH: 480, ink, accent: hi, kmax: 3, cap: s.title.max * 1.7, num: true, lead: 0.95 });
+    const padY = st.size * 0.24, ty = pos === "top" ? 84 + padY : H - st.h - padY - (hasCta ? 176 : 92);
+    ctaOnPhoto(H - 58);
+    const snap = sprSnap(ctx);
+    st.draw(left ? 84 : 95, W - 190, ty, left ? "left" : "center", { before: (b) => { const px = b.size * 0.46, py = b.size * 0.24, h = b.h + py * 2; sprGlass(ctx, snap, { x: b.x - px, y: b.y - py, w: b.w + px * 2, h }, Math.min(h / 2, 48), dark, m.v === 2 ? acc : undefined); } });
+    return;
+  }
+
+  /* ===== Б. Топики: крупный заголовок-тема ===== */
+
+  if (m.kind === "topicbar") {
+    // Фото и плотный цветной блок с плакатным заголовком во всю ширину; на стыке — ярлык и листок календаря с числом.
+    const leaf = m.num === "leaf" && !!num, top = m.pos === "top";
+    const st = sprStack(ctx, a, f, { maxW: W - 110, maxH: 520, ink: p.fg, accent: hiBg, just: true, kmin: 2, kmax: 4, num: !leaf });
+    const bh = Math.round(st.h + 116 + (hasCta ? 74 : 0)), by = top ? 0 : H - bh, edge = top ? bh : by;
+    tile(0, top ? { x: 0, y: bh, w: W, h: H - bh } : { x: 0, y: 0, w: W, h: H - bh }, 0);
+    ctx.fillStyle = p.bg; ctx.fillRect(0, by, W, bh); ctx.fillStyle = acc; ctx.fillRect(0, top ? bh - 12 : by, W, 12);
+    st.draw(55, W - 110, by + (top ? 52 : 68), "center");
+    if (hasCta) smallCta(ctx, a, f, 55, W - 110, by + bh - (top ? 48 : 40), p.fg, hiBg, "center", inkOn(hiBg));
+    if (label) tag(ctx, f.sans, label, 55, edge - 27, 26, p.fg, { radius: 27 });
+    if (leaf) sprNum(ctx, f, wgt, "leaf", W - 150, edge + (top ? 84 : -84), 116, acc, num, year, 0.05);
+    return;
+  }
+
+  if (m.kind === "topictop") {
+    // Светлый пин: плакатный заголовок на белом и фото в скруглённом окне.
+    const top = m.pos !== "bottom", pill = m.num === "pill" && !!num;
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    const st = sprStack(ctx, a, f, { maxW: W - 130, maxH: 430, ink: p.fg, accent: hiBg, just: true, kmin: 2, kmax: 3, num: !pill });
+    const th = st.h + 60 + 46, pb: Box = { x: 40, y: top ? th : 40, w: W - 80, h: H - th - 40 };
+    tile(0, pb, 54);
+    st.draw(65, W - 130, top ? 60 : pb.y + pb.h + 46, "center");
+    if (pill) sprNum(ctx, f, wgt, "pill", pb.x + 170, top ? pb.y + 62 : pb.y + pb.h - 62, 62, acc, num, year, -0.05);
+    ctaTag(W / 2, top ? pb.y + pb.h - 96 : pb.y + 40, "#FFFFFF");
+    return;
+  }
+
+  if (m.kind === "scribble") {
+    // Фото и белое поле с жирным заголовком; ключевое слово обведено «от руки».
+    const flip = !!m.flip;
+    const st = sprStack(ctx, a, f, { maxW: W - 140, maxH: 470, ink: p.fg, accent: p.fg, kmax: 3, cap: s.title.max * 1.7, num: true, lead: 0.62 });
+    const ph0 = Math.round(st.h + 150 + (hasCta ? 76 : 0)), phH = H - ph0;
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    tile(0, flip ? { x: 0, y: ph0, w: W, h: phH } : { x: 0, y: 0, w: W, h: phH }, 0);
+    st.draw(70, W - 140, (flip ? 0 : phH) + 76, "center");
+    const hb = st.hotBox;
+    if (hb) {
+      const cx = hb.x + hb.w / 2, cy = hb.y + hb.h / 2, rx = hb.w / 2 + hb.h * 0.13, ry = hb.h / 2 + hb.h * 0.3, ph = -2.5 + R() * 0.5, se = (v: number) => Math.sign(v) * Math.pow(Math.abs(v), 0.55);
+      ctx.save(); ctx.strokeStyle = acc; ctx.lineWidth = Math.max(5, hb.h * 0.07); ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.beginPath();
+      for (let i = 0; i <= 90; i++) { const t = (i / 90) * (Math.PI * 2 + 0.95), g = i / 90, x = cx + se(Math.cos(t + ph)) * rx * (1 + 0.035 * g), y = cy + se(Math.sin(t + ph)) * ry * (1 + 0.1 * g); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
+      ctx.stroke(); ctx.restore();
+    }
+    if (hasCta) smallCta(ctx, a, f, 95, W - 190, (flip ? ph0 : H) - 48, p.fg, hiBg, "center", inkOn(hiBg));
+    return;
+  }
+
+  if (m.kind === "bars") {
+    // Строки заголовка — цветные полосы во всю ширину, строка с ключевым словом залита акцентом.
+    const { pos } = bleed();
+    const st = sprStack(ctx, a, f, { maxW: W - 130, maxH: 480, ink: p.fg, accent: p.onAccent, just: true, kmin: 2, kmax: 4, num: true, lead: 0.58 });
+    const pad = st.size * 0.2, ty = pos === "top" ? 70 + pad : H - st.h - pad - (hasCta ? 170 : 80), ins = m.flip ? 34 : 0;
+    ctaOnPhoto();
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.25)"; ctx.shadowBlur = 26; ctx.shadowOffsetY = 8; ctx.fillStyle = p.bg; ctx.fillRect(ins, ty - pad, W - ins * 2, st.h + pad * 2); ctx.restore();
+    st.draw(65, W - 130, ty, "center", {
+      before: (b) => { const y0 = b.l ? b.y - b.gapBefore / 2 : b.y - pad, y1 = b.l < b.k - 1 ? b.y + b.h + b.gapAfter / 2 : b.y + b.h + pad; ctx.fillStyle = b.hot ? acc : p.bg; ctx.fillRect(ins, y0, W - ins * 2, y1 - y0 + 0.6); },
+      inkOf: (b) => (b.hot ? p.onAccent : p.fg), accOf: () => p.onAccent,
+    });
+    return;
+  }
+
+  /* ===== В. Текстовые пины: текст по фото-фону ===== */
+
+  if (m.kind === "veil") {
+    // Фото под цветной плёнкой, плакатный заголовок на большую часть пина и окно с резким кадром.
+    ctx.save(); setFilter(ctx, "blur(7px)"); photo(ctx, a, 0, { x: -20, y: -30, w: W + 40, h: H + 60 }); ctx.restore(); setFilter(ctx, "none");
+    ctx.fillStyle = rgba(p.bg, 0.82); ctx.fillRect(0, 0, W, H);
+    const ink = p.fg, hi = hiBg; let y = 62;
+    if (label) { sprLine(ctx, label.toLocaleUpperCase(), f.sans, 800, 30, 65, W - 130, y + 30, hi, "center", 6); y += 66; }
+    const st = sprStack(ctx, a, f, { maxW: W - 130, maxH: 640, ink, accent: hi, just: true, kmin: 3, kmax: 5, num: true });
+    st.draw(65, W - 130, y); y += st.h + 46;
+    const bot = H - 60 - (hasCta ? 86 : 0), wh = bot - y;
+    if (wh >= 230) { ctx.save(); ctx.shadowColor = "rgba(0,0,0,.22)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = 10; ctx.fillStyle = "#FFFFFF"; roundRect(ctx, 57, y - 8, W - 114, wh + 16, 36); ctx.fill(); ctx.restore(); tile(0, { x: 65, y, w: W - 130, h: wh }, 30); }
+    else if (sub) sprLine(ctx, sub.toLocaleUpperCase(), f.sans, 700, 32, 65, W - 130, y + 40, ink, "center", 4);
+    if (hasCta) smallCta(ctx, a, f, 65, W - 130, H - 58, ink, hi, "center", inkOn(hi));
+    return;
+  }
+
+  if (m.kind === "brut") {
+    // Карточка с жёсткой тенью и толстой рамкой (необрутализм) поверх фото, плакатный заголовок.
+    const { pos } = bleed();
+    const st = sprStack(ctx, a, f, { maxW: 700, maxH: 440, ink: p.fg, accent: hiBg, just: true, kmin: 2, kmax: 4, num: true });
+    const cw = 840, chh = st.h + 122 + (sub ? 56 : 0), cx0 = (W - cw) / 2, cy0 = pos === "top" ? 84 : H - chh - (hasCta ? 186 : 84), hard = m.inv ? acc : p.fg;
+    ctx.save(); ctx.translate(W / 2, cy0 + chh / 2); ctx.rotate(m.flip ? 0.018 : -0.018); ctx.translate(-W / 2, -(cy0 + chh / 2));
+    ctx.fillStyle = hard; ctx.fillRect(cx0 + 18, cy0 + 18, cw, chh); ctx.fillStyle = p.bg; ctx.fillRect(cx0, cy0, cw, chh); ctx.strokeStyle = p.fg; ctx.lineWidth = 7; ctx.strokeRect(cx0, cy0, cw, chh);
+    st.draw(cx0 + 70, 700, cy0 + 62, "center");
+    if (sub) sprLine(ctx, sub.toLocaleUpperCase(), f.sans, 800, 28, cx0 + 70, 700, cy0 + 62 + st.h + 58, p.fg, "center", 3);
+    ctx.restore();
+    if (hasCta) {
+      const t = (a.text.cta || "").toLocaleUpperCase(); setFont(ctx, f.sans, 800, 30); const tw = trackedWidth(ctx, t, 3), bw = tw + 96, bh = 78, bx = (W - bw) / 2, by = pos === "top" ? H - 160 : cy0 + chh + 50;
+      ctx.fillStyle = p.fg; ctx.fillRect(bx + 10, by + 10, bw, bh); ctx.fillStyle = acc; ctx.fillRect(bx, by, bw, bh); ctx.strokeStyle = p.fg; ctx.lineWidth = 6; ctx.strokeRect(bx, by, bw, bh);
+      ctx.fillStyle = inkOn(acc, p.onAccent); setFont(ctx, f.sans, 800, 30); drawTracked(ctx, t, bx + 48, by + bh / 2 + 11, 3);
+    }
+    return;
+  }
+
+  if (m.kind === "knock") {
+    // Буквы-окна: заголовок прорезан в светлом поле, сквозь буквы видно фото; ниже — то же фото обычным кадром.
+    const top = m.pos !== "bottom", so = { maxW: W - 110, maxH: 600, ink: "#000000", accent: "#000000", just: true, kmin: 2, kmax: 4, num: true, lead: 0.3 };
+    const st = sprStack(ctx, a, f, so), th = Math.round(st.h + 128), ty = top ? 0 : H - th;
+    ctx.save(); ctx.beginPath(); ctx.rect(0, ty, W, th); ctx.clip(); setFilter(ctx, "saturate(1.7) contrast(1.15) brightness(0.62)"); photo(ctx, a, 0, { x: 0, y: ty, w: W, h: th }); ctx.restore(); setFilter(ctx, "none");
+    ctx.fillStyle = rgba(mix(acc, p.fg, 0.55), 0.42); ctx.fillRect(0, ty, W, th);
+    const host = getHost(), lc = host.createCanvas(W, th), lx = lc.getContext("2d");
+    lx.fillStyle = p.bg; lx.fillRect(0, 0, W, th);
+    (lx as unknown as { globalCompositeOperation: string }).globalCompositeOperation = "destination-out";
+    sprStack(lx, a, f, so).draw(55, W - 110, 64, "center");
+    ctx.drawImage((host.snapshot ? host.snapshot(lc) : lc) as unknown as CanvasImageSource, 0, ty);
+    tile(0, top ? { x: 0, y: th, w: W, h: H - th } : { x: 0, y: 0, w: W, h: H - th }, 0);
+    ctx.fillStyle = acc; ctx.fillRect(0, top ? th - 6 : ty - 6, W, 12);
+    if (label) tag(ctx, f.sans, label, W / 2, (top ? th : ty) - 27, 26, acc, { center: true, radius: 27 });
+    ctaTag(W / 2, top ? H - 110 : 44, "#FFFFFF");
+    return;
+  }
+
+  /* ===== Г. Одно фото и много текста ===== */
+
+  if (m.kind === "editorial") {
+    // Журнальная карточка: фото и светлая панель с ярлыком, заголовком, строкой-обещанием и рядом ярлыков.
+    const flip = !!m.flip, x0 = 66, cw = W - 132;
+    const st = sprStack(ctx, a, f, { maxW: cw, maxH: 380, ink: p.fg, accent: hiBg, kmax: 3, cap: s.title.max * 1.6, num: true });
+    setFont(ctx, f.sans, 500, 36); const subL = sub ? sprWrap(ctx, sub, cw, 2) : [];
+    const tags = cap.slice(0, 3), chH = tags.length ? sprChips(ctx, f.sans, tags, x0, 0, cw, 24, p.bg, p.fg, "left", undefined, true) : 0;
+    const ph = Math.round(52 + (label ? 52 + 32 : 0) + st.h + (subL.length ? 30 + subL.length * 48 : 0) + (chH ? 34 + chH : 0) + (hasCta ? 96 : 0) + 52), py = flip ? 0 : H - ph;
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    tile(0, flip ? { x: 0, y: ph, w: W, h: H - ph } : { x: 0, y: 0, w: W, h: H - ph }, 0);
+    ctx.fillStyle = acc; ctx.fillRect(0, flip ? ph - 10 : py, W, 10);
+    let y = py + 52;
+    if (label) { tag(ctx, f.sans, label, x0, y, 26, acc, { radius: 8 }); y += 52 + 32; }
+    st.draw(x0, cw, y, "left"); y += st.h;
+    if (subL.length) { y += 30; setFont(ctx, f.sans, 500, 36); ctx.fillStyle = mix(p.fg, p.bg, 0.22); subL.forEach((l, i) => drawTracked(ctx, l, x0, y + 36 + i * 48, 0)); y += subL.length * 48; }
+    if (chH) { y += 34; sprChips(ctx, f.sans, tags, x0, y, cw, 24, mix(acc, p.bg, 0.84), p.fg, "left", rgba(p.fg, 0.2)); y += chH; }
+    if (hasCta) smallCta(ctx, a, f, x0, cw, py + ph - 56, p.fg, hiBg, "left", inkOn(hiBg));
+    return;
+  }
+
+  if (m.kind === "story") {
+    // Фото на весь пин; внизу по глубокому цвету фото — ярлык, заголовок, строка-обещание, ярлыки и призыв.
+    const { pc } = bleed("bottom"); sprBloom(ctx, 0.16);
+    const deep = mix(pc, "#0A0A10", 0.78), x0 = 64, cw = W - 128, al = m.flip ? "center" as const : "left" as const;
+    const st = sprStack(ctx, a, f, { maxW: cw, maxH: 330, ink: "#FFFFFF", accent: lightAcc, kmax: 3, num: true });
+    setFont(ctx, f.sans, 500, 36); const subL = sub ? sprWrap(ctx, sub, cw, 2) : [];
+    const tags = cap.slice(0, 3), chH = tags.length ? sprChips(ctx, f.sans, tags, x0, 0, cw, 24, "#000", "#fff", "left", undefined, true) : 0;
+    const zone = (label ? 84 : 0) + st.h + (subL.length ? 28 + subL.length * 48 : 0) + (chH ? 32 + chH : 0) + (hasCta ? 100 : 0) + 64;
+    shade("bottom", zone + 320, 0.95, deep);
+    let y = H - zone;
+    if (label) { tag(ctx, f.sans, label, al === "center" ? W / 2 : x0, y, 26, lightAcc, { radius: 27, center: al === "center" }); y += 84; }
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 14; st.draw(x0, cw, y, al); ctx.restore(); y += st.h;
+    if (subL.length) { y += 28; setFont(ctx, f.sans, 500, 36); ctx.fillStyle = "rgba(255,255,255,.93)"; subL.forEach((l, i) => { const tw = ctx.measureText(l).width; drawTracked(ctx, l, al === "center" ? (W - tw) / 2 : x0, y + 36 + i * 48, 0); }); y += subL.length * 48; }
+    if (chH) { y += 32; sprChips(ctx, f.sans, tags, x0, y, cw, 24, "rgba(255,255,255,.16)", "#FFFFFF", al, "rgba(255,255,255,.75)"); y += chH; }
+    if (hasCta) smallCta(ctx, a, f, x0, cw, H - 58, "#FFFFFF", lightAcc, al, inkOn(lightAcc));
+    return;
+  }
+
+  if (m.kind === "facts") {
+    // Фото, заголовок и три цветные плитки с короткими подписями.
+    const flip = !!m.flip, tags = cap.slice(0, 3), tH = tags.length ? 196 : 0;
+    const st = sprStack(ctx, a, f, { maxW: W - 130, maxH: 400, ink: p.fg, accent: hiBg, just: true, kmin: 2, kmax: 3, num: true });
+    const ph = Math.round(60 + st.h + (tH ? 44 + tH : 0) + (hasCta ? 92 : 30) + 26), py = flip ? 0 : H - ph;
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    tile(0, flip ? { x: 0, y: ph, w: W, h: H - ph } : { x: 0, y: 0, w: W, h: H - ph }, 0);
+    let y = py + 60; st.draw(65, W - 130, y, "center"); y += st.h + 44;
+    if (tH) {
+      const tw = (W - 120 - 36) / 3, fills = [mix(acc, p.bg, 0.8), mix(acc2, p.bg, 0.35), mix(acc, p.bg, 0.62)];
+      tags.forEach((t, i) => {
+        const x = 60 + i * (tw + 18), fill = fills[i % 3], ink = inkOn(fill, p.fg), ws = t.toLocaleUpperCase().split(" ");
+        ctx.fillStyle = fill; roundRect(ctx, x, y, tw, tH, 22); ctx.fill(); ctx.fillStyle = acc; roundRect(ctx, x + tw / 2 - 30, y + 26, 60, 8, 4); ctx.fill();
+        const cut = ws.length > 1 ? Math.ceil(ws.length / 2) : 1, ls = ws.length > 1 ? [ws.slice(0, cut).join(" "), ws.slice(cut).join(" ")] : [ws[0]];
+        ls.forEach((l, k) => sprLine(ctx, l, f.sans, 800, 34, x + 16, tw - 32, y + (ls.length === 1 ? 126 : 100 + k * 46), ink, "center", 1.5));
+      });
+      y += tH;
+    }
+    if (hasCta) smallCta(ctx, a, f, 65, W - 130, py + ph - 50, p.fg, hiBg, "center", inkOn(hiBg));
+    return;
+  }
+
+  /* ===== Д. Коллажи на 4 фото ===== */
+
+  if (m.kind === "pinwheel") {
+    // «Вертушка»: четыре фото вокруг цветной плитки с числом идей, заголовок сверху или снизу.
+    const top = m.pos !== "bottom", mg = 24, g = s.gutter ?? 14, r = s.radius ?? 20;
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    const st = sprStack(ctx, a, f, { maxW: W - 120, maxH: 380, ink: p.fg, accent: hiBg, just: true, kmin: 2, kmax: 3, num: !num });
+    const th = Math.round(st.h + 88 + (hasCta ? 62 : 0)), ax = mg, ay = top ? th : mg, aw = W - mg * 2, ah = H - th - mg;
+    const A = Math.round((aw - g) * 0.61), Bw = aw - g - A, C = Math.round((ah - g) * 0.61), D = ah - g - C;
+    const fx = (x: number, w: number) => (m.flip ? ax + aw - (x - ax) - w : x);
+    tile(0, { x: fx(ax, A), y: ay, w: A, h: D }, r); tile(1, { x: fx(ax + A + g, Bw), y: ay, w: Bw, h: C }, r);
+    tile(2, { x: fx(ax + Bw + g, A), y: ay + C + g, w: A, h: D }, r); tile(3, { x: fx(ax, Bw), y: ay + D + g, w: Bw, h: C }, r);
+    const cb: Box = { x: fx(ax + Bw + g, A - Bw - g), y: ay + D + g, w: A - Bw - g, h: C - D - g };
+    ctx.fillStyle = acc; roundRect(ctx, cb.x, cb.y, cb.w, cb.h, r); ctx.fill();
+    const ink = inkOn(acc, p.onAccent);
+    if (num) { RS.numBadge = true; sprLine(ctx, num, f.title, wgt, cb.h * 0.52, cb.x + 16, cb.w - 32, cb.y + cb.h * 0.56, ink, "center"); sprLine(ctx, ideasWord(RS.lang, Number(num)).toLocaleUpperCase(), f.sans, 800, 30, cb.x + 16, cb.w - 32, cb.y + cb.h * 0.82, ink, "center", 3); }
+    else if (year) sprLine(ctx, year, f.title, wgt, cb.h * 0.4, cb.x + 14, cb.w - 28, cb.y + cb.h * 0.62, ink, "center");
+    st.draw(60, W - 120, (top ? 0 : H - th) + (top ? 50 : 40), "center");
+    if (hasCta) smallCta(ctx, a, f, 60, W - 120, (top ? th : H) - (top ? 38 : 34), p.fg, hiBg, "center", inkOn(hiBg));
+    return;
+  }
+
+  if (m.kind === "tiles2") {
+    // Сетка плиток: четыре фото и две цветные плитки — с заголовком и с числом идей.
+    const mg = 24, g = s.gutter ?? 14, r = s.radius ?? 24, cw = (W - mg * 2 - g) / 2, flip = !!m.flip;
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    const colX = (c: number) => mg + (flip ? 1 - c : c) * (cw + g), ink1 = inkOn(acc, p.onAccent), hi2 = ratio(acc2, acc) >= 2.6 ? acc2 : ink1;
+    const fill2 = ratio(acc2, p.bg) >= 1.25 ? acc2 : mix(acc, p.bg, 0.72), ink2 = inkOn(fill2, p.fg);
+    let t1: Box, t2: Box;
+    if (m.v === 2) {
+      const h1 = 620, rh = (H - mg * 2 - g * 2) / 3;
+      t1 = { x: colX(0), y: mg, w: cw, h: h1 }; tile(3, { x: colX(0), y: mg + h1 + g, w: cw, h: H - mg * 2 - g - h1 }, r);
+      tile(0, { x: colX(1), y: mg, w: cw, h: rh }, r); tile(1, { x: colX(1), y: mg + rh + g, w: cw, h: rh }, r); tile(2, { x: colX(1), y: mg + (rh + g) * 2, w: cw, h: rh }, r);
+      t2 = { x: 0, y: 0, w: 0, h: 0 };
+    } else {
+      const rh = (H - mg * 2 - g * 2) / 3, rowY = (k: number) => mg + k * (rh + g);
+      tile(0, { x: colX(0), y: rowY(0), w: cw, h: rh }, r); t1 = { x: colX(1), y: rowY(0), w: cw, h: rh };
+      tile(1, { x: colX(0), y: rowY(1), w: cw, h: rh }, r); tile(2, { x: colX(1), y: rowY(1), w: cw, h: rh }, r);
+      t2 = { x: colX(0), y: rowY(2), w: cw, h: rh }; tile(3, { x: colX(1), y: rowY(2), w: cw, h: rh }, r);
+    }
+    ctx.fillStyle = acc; roundRect(ctx, t1.x, t1.y, t1.w, t1.h, r); ctx.fill();
+    const one = m.v === 2, st = sprStack(ctx, a, f, { maxW: cw - 76, maxH: t1.h - (one ? 250 : 96) - (hasCta && one ? 70 : 0), ink: ink1, accent: hi2, just: true, kmin: 2, kmax: 5, num: false });
+    if (one) {
+      if (num) { RS.numBadge = true; const z = sprLine(ctx, num, f.title, wgt, 170, t1.x + 38, cw - 76, t1.y + 170, hi2, "left"); setFont(ctx, f.title, wgt, z); const nw = ctx.measureText(num).width; sprLine(ctx, ideasWord(RS.lang, Number(num)).toLocaleUpperCase(), f.sans, 800, 30, t1.x + 38 + nw + 18, cw - 96 - nw, t1.y + 166, ink1, "left", 3); }
+      st.draw(t1.x + 38, cw - 76, t1.y + (num ? 214 : 60), "left");
+      if (hasCta) smallCta(ctx, a, f, t1.x + 38, cw - 76, t1.y + t1.h - 46, ink1, hi2, "left", acc);
+    } else {
+      st.draw(t1.x + 38, cw - 76, t1.y + (t1.h - st.h) / 2, "center");
+      ctx.fillStyle = fill2; roundRect(ctx, t2.x, t2.y, t2.w, t2.h, r); ctx.fill();
+      const cxm = t2.x + 30, wm = t2.w - 60;
+      if (num) { RS.numBadge = true; sprLine(ctx, num, f.title, wgt, 230, cxm, wm, t2.y + t2.h * 0.5, ink2, "center"); sprLine(ctx, ideasWord(RS.lang, Number(num)).toLocaleUpperCase() + (year ? " · " + year : ""), f.sans, 800, 34, cxm, wm, t2.y + t2.h * 0.5 + 62, ink2, "center", 4); }
+      else if (year) sprLine(ctx, year, f.title, wgt, 180, cxm, wm, t2.y + t2.h * 0.56, ink2, "center");
+      if (hasCta) smallCta(ctx, a, f, cxm, wm, t2.y + t2.h - 52, ink2, fitContrast(acc, fill2, 3), "center", "#FFFFFF");
+    }
+    return;
+  }
+
+  if (m.kind === "cross4") {
+    // Четыре фото и «лента крест-накрест»: широкая полоса с заголовком и узкая вертикальная лента, на узле — число.
+    const rib = 56, hi2 = ratio(acc2, acc) >= 2.6 ? acc2 : inkOn(acc, p.onAccent), ink1 = inkOn(acc, p.onAccent);
+    const st = sprStack(ctx, a, f, { maxW: W - 130, maxH: 360, ink: ink1, accent: hi2, just: true, kmin: 2, kmax: 3, num: !num });
+    const th = Math.round(st.h + 84 + (num ? 46 : 0)), ty = Math.round((H - th) * (m.pos === "top" ? 0.36 : m.pos === "bottom" ? 0.64 : 0.5)), cwid = (W - rib) / 2;
+    tile(0, { x: 0, y: 0, w: cwid, h: ty }); tile(1, { x: cwid + rib, y: 0, w: cwid, h: ty });
+    tile(2, { x: 0, y: ty + th, w: cwid, h: H - ty - th }); tile(3, { x: cwid + rib, y: ty + th, w: cwid, h: H - ty - th });
+    ctx.fillStyle = mix(acc, "#000000", 0.14); ctx.fillRect(cwid, 0, rib, H);
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.25)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 6; ctx.fillStyle = acc; ctx.fillRect(0, ty, W, th); ctx.restore();
+    st.draw(65, W - 130, ty + 42, "center");
+    if (num) sprNum(ctx, f, wgt, "tile", W / 2, ty + th + 14, 74, p.bg, num, year, m.flip ? 0.06 : -0.06);
+    ctaTag(W / 2, H - 92, "#FFFFFF", 24);
+    return;
+  }
+
+  if (m.kind === "pastel") {
+    // Цветные клетки: каждое фото на своей пастельной плитке, заголовок полосой сверху, между рядами или снизу.
+    const n = m.n === 6 ? 6 : 4, colsN = n === 6 ? 3 : 2, pos = m.pos === "mid" || m.pos === "bottom" ? m.pos : "top";
+    const st = sprStack(ctx, a, f, { maxW: W - 130, maxH: 390, ink: p.fg, accent: hiBg, just: true, kmin: 2, kmax: 3, num: true });
+    const th = Math.round(st.h + 84 + (hasCta ? 60 : 0)), rh = (H - th) / 2, cwd = W / colsN, cols = [mix(acc, "#FFFFFF", 0.72), mix(acc2, "#FFFFFF", 0.3), mix(mix(acc, acc2, 0.5), "#FFFFFF", 0.55), mix(p.fg, "#FFFFFF", 0.86)];
+    const ty = pos === "top" ? 0 : pos === "bottom" ? H - th : Math.round(rh);
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    for (let i = 0; i < n; i++) {
+      const rI = Math.floor(i / colsN), c = i % colsN, y0 = pos === "top" ? th + rI * rh : pos === "bottom" ? rI * rh : rI * rh + (rI >= 1 ? th : 0), b: Box = { x: c * cwd, y: y0, w: cwd, h: rh };
+      ctx.fillStyle = cols[(rI * 2 + c + (colsN === 2 ? c + (rI % 2) : 0)) % 4]; ctx.fillRect(b.x, b.y, b.w + 0.6, b.h);
+      const ins = n === 6 ? 20 : 30, rot = ((i % 2 ? 1 : -1) * (rI % 2 ? -1 : 1)) * 0.018;
+      ctx.save(); ctx.translate(b.x + b.w / 2, b.y + b.h / 2); ctx.rotate(rot);
+      ctx.save(); ctx.shadowColor = "rgba(0,0,0,.2)"; ctx.shadowBlur = 20; ctx.shadowOffsetY = 8; ctx.fillStyle = "#FFFFFF"; roundRect(ctx, -b.w / 2 + ins, -b.h / 2 + ins, b.w - ins * 2, b.h - ins * 2, 22); ctx.fill(); ctx.restore();
+      photo(ctx, a, i, { x: -b.w / 2 + ins + 9, y: -b.h / 2 + ins + 9, w: b.w - ins * 2 - 18, h: b.h - ins * 2 - 18 }, "rect", 15);
+      ctx.restore();
+    }
+    ctx.save(); if (pos === "mid") { ctx.shadowColor = "rgba(0,0,0,.18)"; ctx.shadowBlur = 22; } ctx.fillStyle = p.bg; ctx.fillRect(0, ty, W, th); ctx.restore();
+    st.draw(65, W - 130, ty + 42, "center");
+    if (hasCta) smallCta(ctx, a, f, 65, W - 130, ty + th - 36, p.fg, hiBg, "center", inkOn(hiBg));
+    return;
+  }
+
+  if (m.kind === "stamps4") {
+    // Четыре фото-«марки» с зубчатым краем и подписью, заголовок сверху или между рядами.
+    const pos = m.pos === "mid" ? "mid" : "top";
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    const st = sprStack(ctx, a, f, { maxW: W - 130, maxH: pos === "mid" ? 320 : 380, ink: p.fg, accent: hiBg, just: true, kmin: 2, kmax: 3, num: true });
+    const th = Math.round(st.h + 78 + (hasCta ? 60 : 0)), rh = (H - th - 30) / 2, cwid = (W - 40) / 2;
+    const ty = pos === "top" ? 26 : Math.round(20 + rh);
+    for (let i = 0; i < 4; i++) {
+      const rI = Math.floor(i / 2), c = i % 2, y0 = pos === "top" ? 26 + th + rI * rh : 20 + rI * (rh + th), w = cwid - 26, h = rh - 26, t = cap.length ? cap[i % cap.length].toLocaleUpperCase() : "", capH = t ? 50 : 0;
+      ctx.save(); ctx.translate(20 + c * cwid + cwid / 2, y0 + rh / 2); ctx.rotate(((i + rI) % 2 ? 1 : -1) * 0.022);
+      ctx.save(); ctx.shadowColor = "rgba(0,0,0,.24)"; ctx.shadowBlur = 22; ctx.shadowOffsetY = 8; ctx.fillStyle = "#FFFDF8"; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.restore();
+      ctx.fillStyle = p.bg; const nx = Math.round(w / 30), ny = Math.round(h / 30);
+      for (let k = 0; k <= nx; k++) for (const yy of [-h / 2, h / 2]) { ctx.beginPath(); ctx.arc(-w / 2 + (w * k) / nx, yy, 8, 0, Math.PI * 2); ctx.fill(); }
+      for (let k = 1; k < ny; k++) for (const xx of [-w / 2, w / 2]) { ctx.beginPath(); ctx.arc(xx, -h / 2 + (h * k) / ny, 8, 0, Math.PI * 2); ctx.fill(); }
+      photo(ctx, a, i, { x: -w / 2 + 24, y: -h / 2 + 24, w: w - 48, h: h - 48 - capH });
+      if (t) sprLine(ctx, t, f.sans, 800, 24, -w / 2 + 30, w - 60, h / 2 - 34, mix(p.fg, "#FFFFFF", 0.1), "center", 2.5);
+      ctx.restore();
+    }
+    st.draw(65, W - 130, ty + 34, "center");
+    if (hasCta) smallCta(ctx, a, f, 65, W - 130, ty + th - 30, p.fg, hiBg, "center", inkOn(hiBg));
+    return;
+  }
+
+  if (m.kind === "thumbs") {
+    // Текстовый пин с мини-фото: плакатный заголовок на цветном поле и ряд (или сетка) скруглённых кадров.
+    const n = m.n === 6 ? 6 : 4, g = 14, r = s.radius ?? 20, ctaH = hasCta ? 84 : 0;
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    let y = 58;
+    if (label) { sprLine(ctx, label.toLocaleUpperCase(), f.sans, 800, 28, 60, W - 120, y + 28, hiBg, "center", 6); y += 62; }
+    const st = sprStack(ctx, a, f, { maxW: W - 120, maxH: n === 6 ? 540 : 620, ink: p.fg, accent: hiBg, just: true, kmin: 3, kmax: 5, num: true });
+    st.draw(60, W - 120, y); y += st.h + 48;
+    const rem = H - y - 56 - ctaH, iw = W - 120;
+    if (n === 6) { const tw = (iw - g * 2) / 3, th2 = (rem - g) / 2; for (let i = 0; i < 6; i++) tile(i, { x: 60 + (i % 3) * (tw + g), y: y + Math.floor(i / 3) * (th2 + g), w: tw, h: th2 }, r); }
+    else { const tw = (iw - g * 3) / 4; for (let i = 0; i < 4; i++) tile(i, { x: 60 + i * (tw + g), y, w: tw, h: rem }, r); }
+    if (hasCta) smallCta(ctx, a, f, 60, W - 120, H - 54, p.fg, hiBg, "center", inkOn(hiBg));
+    return;
+  }
+
+  /* ===== Е. Коллажи на 6 фото ===== */
+
+  if (m.kind === "ring6") {
+    // Шесть фото вокруг карточки с заголовком: по два сверху и снизу, по одному узкому по бокам.
+    const mg = 22, g = s.gutter ?? 12, r = s.radius ?? 18, rowH = 440, sideW = 168, my = mg + rowH + g, mh = H - 2 * (mg + rowH + g), hw = (W - mg * 2 - g) / 2;
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    tile(0, { x: mg, y: mg, w: hw, h: rowH }, r); tile(1, { x: mg + hw + g, y: mg, w: hw, h: rowH }, r);
+    tile(2, { x: mg, y: my, w: sideW, h: mh }, r); tile(3, { x: W - mg - sideW, y: my, w: sideW, h: mh }, r);
+    tile(4, { x: mg, y: my + mh + g, w: hw, h: rowH }, r); tile(5, { x: mg + hw + g, y: my + mh + g, w: hw, h: rowH }, r);
+    const cb: Box = { x: mg + sideW + g, y: my, w: W - 2 * (mg + sideW + g), h: mh }, inv = !!m.inv, fill = inv ? acc : p.soft, ink = inv ? inkOn(acc, p.onAccent) : p.fg, hi = inv ? (ratio(acc2, acc) >= 2.6 ? acc2 : ink) : fitContrast(acc, fill, 3);
+    ctx.fillStyle = fill; roundRect(ctx, cb.x, cb.y, cb.w, cb.h, r); ctx.fill();
+    if (!inv) { ctx.save(); ctx.strokeStyle = acc; ctx.lineWidth = 5; roundRect(ctx, cb.x + 12, cb.y + 12, cb.w - 24, cb.h - 24, Math.max(0, r - 6)); ctx.stroke(); ctx.restore(); }
+    const st = sprStack(ctx, a, f, { maxW: cb.w - 84, maxH: cb.h - 100 - (hasCta ? 70 : 0), ink, accent: hi, just: true, kmin: 2, kmax: 5, num: true });
+    const bh = st.h + (hasCta ? 76 : 0), y0 = cb.y + (cb.h - bh) / 2;
+    st.draw(cb.x + 42, cb.w - 84, y0, "center");
+    if (hasCta) smallCta(ctx, a, f, cb.x + 42, cb.w - 84, y0 + st.h + 62, ink, hi, "center", inkOn(hi));
+    return;
+  }
+
+  if (m.kind === "tiles6") {
+    // Сетка 3×3: шесть фото, широкая цветная плитка с заголовком и плитка с числом идей.
+    const mg = 20, g = s.gutter ?? 12, r = s.radius ?? 20, cw = (W - mg * 2 - g * 2) / 3, ch = (H - mg * 2 - g * 2) / 3, flip = !!m.flip, row = m.v === 2 ? 1 : flip ? 2 : 0;
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    const X = (c: number) => mg + c * (cw + g), Y = (k: number) => mg + k * (ch + g);
+    const tc0 = flip ? 1 : 0, t1: Box = { x: X(tc0), y: Y(row), w: cw * 2 + g, h: ch }, nr = m.v === 2 ? (flip ? 0 : 2) : flip ? 0 : 2, nc = flip ? 0 : 2, t2: Box = { x: X(nc), y: Y(nr), w: cw, h: ch };
+    let i = 0;
+    for (let k = 0; k < 3; k++) for (let c = 0; c < 3; c++) { if (k === row && (c === tc0 || c === tc0 + 1)) continue; if (k === nr && c === nc) continue; if (i < 6) tile(i++, { x: X(c), y: Y(k), w: cw, h: ch }, r); }
+    // При v=2 свободных клеток семь: последняя закрывается второй цветной плиткой с годом.
+    const ink1 = inkOn(acc, p.onAccent), hi2 = ratio(acc2, acc) >= 2.6 ? acc2 : ink1, fill2 = ratio(acc2, p.bg) >= 1.25 ? acc2 : mix(acc, p.bg, 0.72), ink2 = inkOn(fill2, p.fg);
+    ctx.fillStyle = acc; roundRect(ctx, t1.x, t1.y, t1.w, t1.h, r); ctx.fill();
+    const st = sprStack(ctx, a, f, { maxW: t1.w - 84, maxH: t1.h - 100 - (hasCta ? 64 : 0), ink: ink1, accent: hi2, just: true, kmin: 2, kmax: 4, num: false });
+    const bh = st.h + (hasCta ? 70 : 0), y0 = t1.y + (t1.h - bh) / 2;
+    st.draw(t1.x + 42, t1.w - 84, y0, "center");
+    if (hasCta) smallCta(ctx, a, f, t1.x + 42, t1.w - 84, y0 + st.h + 58, ink1, hi2, "center", acc);
+    ctx.fillStyle = fill2; roundRect(ctx, t2.x, t2.y, t2.w, t2.h, r); ctx.fill();
+    if (num) { RS.numBadge = true; sprLine(ctx, num, f.title, wgt, 190, t2.x + 24, t2.w - 48, t2.y + t2.h * 0.52, ink2, "center"); sprLine(ctx, ideasWord(RS.lang, Number(num)).toLocaleUpperCase(), f.sans, 800, 32, t2.x + 24, t2.w - 48, t2.y + t2.h * 0.52 + 58, ink2, "center", 4); if (year) sprLine(ctx, year, f.sans, 800, 30, t2.x + 24, t2.w - 48, t2.y + t2.h - 44, ink2, "center", 6); }
+    else if (year) sprLine(ctx, year, f.title, wgt, 130, t2.x + 24, t2.w - 48, t2.y + t2.h * 0.58, ink2, "center");
+    return;
+  }
+
+  /* ===== Ж. Новые форматы ===== */
+
+  if (m.kind === "searchbar") {
+    // Строка поиска с запросом и подсказками, фото и крупный заголовок.
+    const light = !!m.inv, x0 = 50, bw = W - 100, barH = 108, tags = cap.slice(0, 3);
+    const head = 60 + barH + (tags.length ? 28 + 50 : 0) + 34;
+    const q0 = ((a.text as { query?: string }).query || a.text.title.replace(/^\d+\s+/, "")).toLocaleLowerCase(), q = q0 + (year && !/20\d\d/.test(q0) ? " " + year : "");
+    const st = sprStack(ctx, a, f, { maxW: W - 130, maxH: 360, ink: light ? p.fg : "#FFFFFF", accent: light ? hiBg : lightAcc, just: true, kmin: 1, kmax: 3, num: true });
+    const bh = Math.round(st.h + 100 + (hasCta ? 72 : 0));
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    const pb: Box = { x: 0, y: head, w: W, h: H - head - (light ? bh : 0) }, info = bleed("bottom", pb);
+    if (!light) { const deep = mix(info.pc, "#0A0A10", 0.76); shade("bottom", bh + 300, 0.94, deep); }
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.16)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8; ctx.fillStyle = "#FFFFFF"; roundRect(ctx, x0, 60, bw, barH, barH / 2); ctx.fill(); ctx.restore();
+    ctx.save(); ctx.strokeStyle = rgba(p.fg, 0.16); ctx.lineWidth = 2.5; roundRect(ctx, x0, 60, bw, barH, barH / 2); ctx.stroke();
+    ctx.strokeStyle = "#6E6E73"; ctx.lineWidth = 6; ctx.lineCap = "round"; ctx.beginPath(); ctx.arc(x0 + 62, 60 + barH / 2 - 4, 19, 0, Math.PI * 2); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x0 + 76, 60 + barH / 2 + 11); ctx.lineTo(x0 + 90, 60 + barH / 2 + 25); ctx.stroke(); ctx.restore();
+    sprLine(ctx, q, f.sans, 600, 46, x0 + 112, bw - 112 - 120, 60 + barH / 2 + 16, "#1C1C1E", "left");
+    ctx.fillStyle = acc; ctx.beginPath(); ctx.arc(x0 + bw - 54, 60 + barH / 2, 36, 0, Math.PI * 2); ctx.fill();
+    ctx.save(); ctx.strokeStyle = inkOn(acc, p.onAccent); ctx.lineWidth = 6; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.beginPath(); const ax0 = x0 + bw - 54, ay0 = 60 + barH / 2; ctx.moveTo(ax0 - 13, ay0); ctx.lineTo(ax0 + 13, ay0); ctx.moveTo(ax0 + 3, ay0 - 11); ctx.lineTo(ax0 + 14, ay0); ctx.lineTo(ax0 + 3, ay0 + 11); ctx.stroke(); ctx.restore();
+    if (tags.length) sprChips(ctx, f.sans, tags, x0 + 6, 60 + barH + 28, bw - 12, 22, mix(acc, p.bg, 0.84), p.fg, "left", rgba(p.fg, 0.16));
+    const ty = H - bh + 50;
+    if (!light) { ctx.save(); ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 14; st.draw(65, W - 130, ty, "center"); ctx.restore(); } else st.draw(65, W - 130, ty, "center");
+    if (hasCta) smallCta(ctx, a, f, 65, W - 130, H - 50, light ? p.fg : "#FFFFFF", light ? hiBg : lightAcc, "center", inkOn(light ? hiBg : lightAcc));
+    return;
+  }
+
+  if (m.kind === "ask") {
+    // Диалог: белое «сообщение» с вопросом и цветное — с заголовком.
+    const { pos } = bleed();
+    const subQ = ((a.text as { sub?: string }).sub || "").trim();
+    const q = RS.lang ? "" : /\?\s*$/.test(subQ) ? subQ : ["Which one would you try first?", "Need fresh ideas this season?", "Looking for your next favorite?", "Not sure what to try next?"][seed % 4];
+    const ink1 = inkOn(acc, p.onAccent), hi2 = ratio(acc2, acc) >= 2.6 ? acc2 : ink1;
+    const st = sprStack(ctx, a, f, { maxW: 740, maxH: 440, ink: ink1, accent: hi2, kmax: 3, cap: s.title.max * 1.7, num: true });
+    setFont(ctx, f.sans, 700, 52); const ql = q ? sprWrap(ctx, q, 660, 2) : [], qw = ql.length ? Math.max(...ql.map((l) => ctx.measureText(l).width)) + 96 : 0, qh = ql.length ? ql.length * 66 + 62 : 0;
+    const b2w = st.width + 104, b2h = st.h + 96, total = qh + (qh ? 30 : 0) + b2h;
+    shade(pos, total + 330, 0.4);
+    let y = pos === "top" ? 74 : H - total - (hasCta ? 176 : 96);
+    const bubble = (b: Box, fill: string, right: boolean) => { ctx.save(); ctx.shadowColor = "rgba(0,0,0,.26)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8; ctx.fillStyle = fill; roundRect(ctx, b.x, b.y, b.w, b.h, 44); ctx.fill(); ctx.restore();
+      ctx.fillStyle = fill; ctx.beginPath(); const tx = right ? b.x + b.w - 22 : b.x + 22, d = right ? 1 : -1; ctx.moveTo(tx - d * 46, b.y + b.h - 34); ctx.quadraticCurveTo(tx + d * 4, b.y + b.h - 8, tx + d * 34, b.y + b.h + 14); ctx.quadraticCurveTo(tx - d * 4, b.y + b.h + 6, tx - d * 30, b.y + b.h - 4); ctx.closePath(); ctx.fill(); };
+    if (ql.length) { bubble({ x: 54, y, w: qw, h: qh }, "#FFFFFF", false); setFont(ctx, f.sans, 700, 52); ctx.fillStyle = "#1C1C1E"; ql.forEach((l, i) => drawTracked(ctx, l, 54 + 48, y + 82 + i * 66, 0)); y += qh + 30; }
+    const b2: Box = { x: W - 54 - b2w, y, w: b2w, h: b2h }; bubble(b2, acc, true);
+    st.draw(b2.x + 52, st.width, b2.y + 48, "left");
+    ctaOnPhoto();
+    return;
+  }
+
+  if (m.kind === "zoom") {
+    // Кадр и вставка: большое фото и второе фото в скруглённой белой рамке с ярлыком; заголовок на листе снизу.
+    const st = sprStack(ctx, a, f, { maxW: W - 130, maxH: 360, ink: p.fg, accent: hiBg, just: true, kmin: 1, kmax: 3, num: true });
+    const bh = Math.round(st.h + 112 + (hasCta ? 70 : 0)), by = H - bh, pb: Box = { x: 0, y: 0, w: W, h: by + 60 };
+    const { crop, img, subj } = bleed("bottom", pb);
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.25)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = -6; ctx.fillStyle = p.bg; roundRect(ctx, 0, by, W, bh + 80, 56); ctx.fill(); ctx.restore();
+    st.draw(65, W - 130, by + 64, "center");
+    if (hasCta) smallCta(ctx, a, f, 65, W - 130, H - 46, p.fg, hiBg, "center", inkOn(hiBg));
+    const L = 400, sfx = subj ? (subj.x0 + subj.x1) / 2 : 0.5, lxp = (m.flip ? sfx <= 0.5 : sfx > 0.62) ? 48 : W - L - 48, lyp = by - L - 64;
+    void crop; void img;
+    ctx.save(); ctx.translate(lxp + L / 2, lyp + L / 2); ctx.rotate(lxp < W / 2 ? -0.03 : 0.03); ctx.translate(-(lxp + L / 2), -(lyp + L / 2));
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.36)"; ctx.shadowBlur = 32; ctx.shadowOffsetY = 12; ctx.fillStyle = "#FFFFFF"; roundRect(ctx, lxp - 12, lyp - 12, L + 24, L + 24, 52); ctx.fill(); ctx.restore();
+    tile(1, { x: lxp, y: lyp, w: L, h: L }, 42);
+    ctx.restore();
+    const t = cap.length ? cap[seed % cap.length] : "";
+    if (t) tag(ctx, f.sans, t, lxp + L / 2, lyp + L - 30, 24, acc, { center: true, radius: 26 });
+    return;
+  }
+
+  if (m.kind === "boardui") {
+    // «Доска»: обложка из трёх фото в общей скруглённой рамке, название и строка «N идей» — как сохранённая подборка.
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    const bx = 50, bw = W - 100, g = 10, flip = !!m.flip;
+    const st = sprStack(ctx, a, f, { maxW: bw - 20, maxH: 300, ink: p.fg, accent: hiBg, kmax: 3, num: false });
+    const bhh = H - 56 - 46 - st.h - 34 - 60 - 64, lw = Math.round((bw - g) * 0.66), sw = bw - lw - g, by0 = 56;
+    ctx.save(); roundRect(ctx, bx, by0, bw, bhh, 46); ctx.clip();
+    tile(0, { x: flip ? bx + sw + g : bx, y: by0, w: lw, h: bhh }); tile(1, { x: flip ? bx : bx + lw + g, y: by0, w: sw, h: (bhh - g) / 2 }); tile(2, { x: flip ? bx : bx + lw + g, y: by0 + (bhh - g) / 2 + g, w: sw, h: (bhh - g) / 2 });
+    ctx.restore();
+    let y = by0 + bhh + 46; st.draw(bx + 10, bw - 20, y, "left"); y += st.h + 34;
+    const meta = [num ? `${num} ${ideasWord(RS.lang, Number(num)).toLocaleLowerCase()}` : "", label || year].filter(Boolean).join("  ·  ");
+    if (num) RS.numBadge = true;
+    const hasBtn = hasCta;
+    sprLine(ctx, meta, f.sans, 600, 38, bx + 10, bw - 20 - (hasBtn ? 400 : 0), y + 44, mix(p.fg, p.bg, 0.38), "left");
+    if (hasBtn) tag(ctx, f.sans, a.text.cta || "", W - 60, y - 4, 28, acc, { right: true, radius: 30 });
+    return;
+  }
+
+  /* ===== Круг 3 (аудит 26.12): прямые аналоги самых кликабельных форматов и приёмы из ресерча ===== */
+
+  if (m.kind === "glasscard") {
+    // Одна большая панель матового стекла с заголовком (аналог ИИ-шаблона frosted-glass-cover).
+    const { pos, pc } = bleed(); sprBloom(ctx, 0.2);
+    const dark = !m.inv, ink = dark ? "#FFFFFF" : p.fg, hi = dark ? lightAcc : fitContrast(acc, "#FFFFFF", 3.5), al = m.flip ? "left" as const : "center" as const;
+    const cw = W - 120, iw = cw - 116, ix = 60 + 58;
+    const st = sprStack(ctx, a, f, { maxW: iw, maxH: 430, ink, accent: hi, just: true, kmin: 2, kmax: 3, num: true });
+    const labH = label ? 64 : 0, subH = sub ? 62 : 0, ch = Math.round(52 + labH + st.h + subH + 56);
+    const cy0 = m.pos === "mid" ? Math.round((H - ch) * 0.58) : pos === "top" ? 70 : H - ch - (hasCta ? 170 : 70);
+    ctaOnPhoto(H - 58);
+    sprGlass(ctx, sprSnap(ctx), { x: 60, y: cy0, w: cw, h: ch }, 54, dark, m.v === 2 ? mix(pc, acc, 0.45) : undefined);
+    let y = cy0 + 52;
+    if (label) { sprLine(ctx, label.toLocaleUpperCase(), f.sans, 800, 28, ix, iw, y + 28, m.v === 2 ? "#FFFFFF" : hi, al, 6); y += labH; }
+    st.draw(ix, iw, y, al); y += st.h;
+    if (sub) sprLine(ctx, sub.toLocaleUpperCase(), f.sans, 700, 27, ix, iw, y + 48, ink, al, 3);
+    return;
+  }
+
+  if (m.kind === "bigmin") {
+    // Одно фото и очень крупный заголовок, больше ничего (аналог ИИ-шаблона big-type-minimal).
+    const light = !!m.inv, { pos, pc } = bleed(); if (!light) sprBloom(ctx, 0.16);
+    const deep = mix(pc, "#0A0A10", 0.78), ink = light ? p.fg : "#FFFFFF", hi = light ? fitContrast(acc, "#FFFFFF", 3.2) : lightAcc;
+    const st = sprStack(ctx, a, f, { maxW: W - 100, maxH: 600, ink, accent: hi, just: true, kmin: 2, kmax: 4, num: true, cap: s.title.max * 3 });
+    const zone = Math.round(st.h + (pos === "bottom" && hasCta ? 168 : 104));
+    if (light) {
+      const y0 = pos === "top" ? zone : H - zone, y1 = pos === "top" ? zone + 240 : H - zone - 240, gr = ctx.createLinearGradient(0, y0, 0, y1);
+      gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.5, "rgba(255,255,255,.6)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = "#FFFFFF"; ctx.fillRect(0, 0, W, H); tile(0, pos === "top" ? { x: 0, y: zone - 30, w: W, h: H - zone + 30 } : { x: 0, y: 0, w: W, h: H - zone + 30 }, 0);
+      ctx.fillStyle = gr; ctx.fillRect(0, Math.min(y0, y1), W, 240); ctx.fillStyle = "#FFFFFF"; ctx.fillRect(0, pos === "top" ? 0 : H - zone, W, zone);
+    } else { shade(pos, zone + 340, 0.93, deep); if (hasCta && pos === "top") shade("bottom", 230, 0.55, deep); }
+    const ty = pos === "top" ? 58 : H - zone + 44;
+    if (!light) { ctx.save(); ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = 16; st.draw(50, W - 100, ty, "center"); ctx.restore(); } else st.draw(50, W - 100, ty, "center");
+    if (hasCta && !(light && pos === "top")) smallCta(ctx, a, f, 50, W - 100, H - 56, pos === "top" ? "#FFFFFF" : ink, pos === "top" ? lightAcc : hi, "center", inkOn(pos === "top" ? lightAcc : hi));
+    return;
+  }
+
+  if (m.kind === "echo") {
+    // Плакат с «эхом»: под заголовком — его контурные повторы со сдвигом (весенняя версия нашего самого кликабельного Canvas echo-outline).
+    const top = m.pos !== "bottom", so = { maxW: W - 150, maxH: 460, ink: p.fg, accent: hiBg, just: true, kmin: 2, kmax: 3, num: true, lead: 0.56 };
+    const st = sprStack(ctx, a, f, so), dy = Math.round(st.size * 0.085), nE = 3;
+    const th = Math.round(56 + st.h + dy * nE + 54 + (hasCta ? 62 : 0)), ty = top ? 0 : H - th, edge = top ? th : ty;
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    tile(0, top ? { x: 0, y: th, w: W, h: H - th } : { x: 0, y: 0, w: W, h: H - th }, 0);
+    ctx.fillStyle = acc; ctx.fillRect(0, top ? th - 10 : ty, W, 10);
+    const host = getHost(), lc = host.createCanvas(W, th), lx = lc.getContext("2d");
+    const st2 = sprStack(lx, a, f, { ...so, ink: hiBg, accent: hiBg }), R0 = Math.max(3, st.size * 0.018);
+    for (let k = 0; k < 14; k++) { const an = (k / 14) * Math.PI * 2; st2.draw(75 + Math.cos(an) * R0, W - 150, 56 + Math.sin(an) * R0, "center"); }
+    (lx as unknown as { globalCompositeOperation: string }).globalCompositeOperation = "destination-out";
+    st2.draw(75, W - 150, 56, "center");
+    const oi = (host.snapshot ? host.snapshot(lc) : lc) as unknown as CanvasImageSource;
+    for (let k = nE; k >= 1; k--) { ctx.save(); (ctx as unknown as { globalAlpha: number }).globalAlpha = k === 1 ? 0.95 : k === 2 ? 0.6 : 0.32; ctx.drawImage(oi, 0, ty + (top ? 0 : 10) + k * dy); ctx.restore(); }
+    st.draw(75, W - 150, ty + (top ? 0 : 10) + 56, "center");
+    if (hasCta) smallCta(ctx, a, f, 75, W - 150, ty + th - (top ? 44 : 34), p.fg, hiBg, "center", inkOn(hiBg));
+    if (label) tag(ctx, f.sans, label, 55, edge - 27, 26, p.fg, { radius: 27 });
+    return;
+  }
+
+  if (m.kind === "sticker") {
+    // Число-наклейка: фото, крупная «звезда» с числом идей и плакатный заголовок (весенняя версия Canvas number-sticker).
+    const light = !!m.inv, ink = light ? p.fg : "#FFFFFF", hi = light ? hiBg : lightAcc;
+    const st = sprStack(ctx, a, f, { maxW: W - 120, maxH: 440, ink, accent: hi, just: true, kmin: 2, kmax: 3, num: false });
+    const bh = Math.round(st.h + 104 + (hasCta ? 70 : 0));
+    let info: ReturnType<typeof bleed>;
+    if (light) { ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H); info = bleed("bottom", { x: 0, y: 0, w: W, h: H - bh }); ctx.fillStyle = acc; ctx.fillRect(0, H - bh, W, 10); }
+    else { info = bleed("bottom"); sprBloom(ctx, 0.18); shade("bottom", bh + 330, 0.93, mix(info.pc, "#0A0A10", 0.78)); }
+    if (!light) { ctx.save(); ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = 16; st.draw(60, W - 120, H - bh + 56, "center"); ctx.restore(); } else st.draw(60, W - 120, H - bh + 60, "center");
+    if (hasCta) smallCta(ctx, a, f, 60, W - 120, H - 48, ink, hi, "center", inkOn(hi));
+    const sj = info.subj, sfx = sj ? (sj.x0 + sj.x1) / 2 : 0.5, right = m.flip ? sfx > 0.5 : sfx <= 0.5, R1 = 158, cx = right ? W - 196 : 196, cy = light ? H - bh - 126 : H - bh - 150;
+    const burst = (r: number) => { ctx.beginPath(); const nP = 18; for (let i = 0; i < nP * 2; i++) { const rr = i % 2 ? r * 0.87 : r, an = (i / (nP * 2)) * Math.PI * 2; if (i) ctx.lineTo(Math.cos(an) * rr, Math.sin(an) * rr); else ctx.moveTo(rr, 0); } ctx.closePath(); };
+    RS.numBadge = true;
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(right ? 0.12 : -0.12);
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.32)"; ctx.shadowBlur = 26; ctx.shadowOffsetY = 10; ctx.fillStyle = "#FFFFFF"; burst(R1 + 13); ctx.fill(); ctx.restore();
+    ctx.fillStyle = acc; burst(R1); ctx.fill();
+    const sInk = inkOn(acc, p.onAccent), big = num || year;
+    if (num) {
+      sprLine(ctx, big, f.title, wgt, 176, -R1 * 0.74, R1 * 1.48, 34, sInk, "center");
+      sprLine(ctx, ideasWord(RS.lang, Number(num)).toLocaleUpperCase(), f.sans, 800, 34, -R1 * 0.6, R1 * 1.2, 84, sInk, "center", 4);
+    } else if (big) sprLine(ctx, big, f.title, wgt, 120, -R1 * 0.74, R1 * 1.48, 42, sInk, "center");
+    ctx.restore();
+    return;
+  }
+
+  if (m.kind === "smallbig") {
+    // Мелко и крупно: главное слово во всю ширину, остальной заголовок — маленькими строками (весенняя версия Canvas small-big).
+    const top = m.pos !== "bottom", upper = s.title.case === "upper";
+    const ws = titleText(a.text.title, upper ? "upper" : "title").split(" ").filter(Boolean).filter((w) => !/^20\d\d$/.test(w));
+    const nrm = (x: string) => x.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), fw = (a.text.focus || "").split(/\s+/).map(nrm).filter(Boolean);
+    const NOUN = /^(outfits?|nails?|hair|hairstyles?|haircuts?|shoes|dress(es)?|sundress(es)?|looks?|styles?|trends?|designs?|makeup|wardrobe|accessories|workwear|overalls|balayage|highlights|bangs|manicure|braids|bobs?|curls|jeans|skirts?|tops|jackets?|sandals|bags?|colors?|ideas)$/i;
+    let hI = ws.findIndex((w) => NOUN.test(nrm(w))); if (hI < 0) hI = ws.findIndex((w) => fw.includes(nrm(w))); if (hI < 0) hI = ws.reduce((b, w, i) => (w.length > ws[b].length ? i : b), 0);
+    const bigW = ws[hI] ?? "", pre = [num, ...ws.slice(0, hI)].filter(Boolean).join(" ").toLocaleUpperCase(), post = [...ws.slice(hI + 1), year].filter(Boolean).join(" ").toLocaleUpperCase();
+    if (num) RS.numBadge = true;
+    const x0 = 60, iw = W - 120, cap = s.title.max * 3.1;
+    let bz = cap; setFont(ctx, f.title, wgt, bz); let bwid = ctx.measureText(bigW).width; if (bwid > iw) { bz *= iw / bwid; setFont(ctx, f.title, wgt, bz); bwid = ctx.measureText(bigW).width; }
+    const mm = ctx.measureText(bigW), bA = mm.actualBoundingBoxAscent || bz * 0.72, bD = Math.max(0, mm.actualBoundingBoxDescent || 0);
+    const sz = 62, lineH = 84, th = Math.round(56 + (pre ? lineH : 0) + bA + bD + (post ? lineH + 6 : 0) + 50 + (hasCta ? 62 : 0)), ty = top ? 0 : H - th, edge = top ? th : ty;
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    tile(0, top ? { x: 0, y: th, w: W, h: H - th } : { x: 0, y: 0, w: W, h: H - th }, 0);
+    ctx.fillStyle = acc; ctx.fillRect(0, top ? th - 10 : ty, W, 10);
+    let y = ty + (top ? 0 : 10) + 56;
+    const small = (t: string, yy: number) => {
+      setFont(ctx, f.sans, 800, sz); const tw = Math.min(iw - 150, trackedWidth(ctx, t, sz * 0.12)), z = sprLine(ctx, t, f.sans, 800, sz, x0 + 75, iw - 150, yy, p.fg, "center", sz * 0.12), lw = (iw - tw) / 2 - 26;
+      void z; if (lw > 30) { ctx.fillStyle = acc; ctx.fillRect(x0, yy - sz * 0.36 - 3, lw, 6); ctx.fillRect(x0 + iw - lw, yy - sz * 0.36 - 3, lw, 6); }
+    };
+    if (pre) { small(pre, y + sz * 0.74); y += lineH; }
+    setFont(ctx, f.title, wgt, bz); ctx.fillStyle = hiBg; ctx.fillText(bigW, x0 + (iw - bwid) / 2, y + bA); y += bA + bD;
+    if (post) small(post, y + 6 + sz * 0.9);
+    if (hasCta) smallCta(ctx, a, f, x0, iw, ty + th - (top ? 44 : 34), p.fg, hiBg, "center", inkOn(hiBg));
+    if (label) tag(ctx, f.sans, label, 55, edge - 27, 26, p.fg, { radius: 27 });
+    return;
+  }
+
+  if (m.kind === "badge") {
+    // Сетка фото и карточка с заголовком в центре (аналог ИИ-шаблона center-badge-quad): 4 фото 2×2 или 6 фото 3×2.
+    const n = m.n === 6 ? 6 : 4, colsN = n === 6 ? 3 : 2, g = s.gutter ?? 10, cwid = (W - g * (colsN - 1)) / colsN, rh = (H - g) / 2;
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    for (let i = 0; i < n; i++) tile(i, { x: (i % colsN) * (cwid + g), y: Math.floor(i / colsN) * (rh + g), w: cwid, h: rh }, 0);
+    const glass = m.v === 2, inv = !!m.inv, cw = 720, fill = inv ? acc : p.bg;
+    const ink = glass ? "#FFFFFF" : inv ? inkOn(acc, p.onAccent) : p.fg, hi = glass ? lightAcc : inv ? (ratio(acc2, acc) >= 2.6 ? acc2 : ink) : hiBg;
+    const st = sprStack(ctx, a, f, { maxW: cw - 104, maxH: 370, ink, accent: hi, just: true, kmin: 2, kmax: 3, num: true });
+    const ch = Math.round(st.h + 104 + (hasCta ? 62 : 0)), cx0 = (W - cw) / 2, cy0 = Math.round((H - ch) / 2), rad = 40;
+    if (glass) sprGlass(ctx, sprSnap(ctx), { x: cx0, y: cy0, w: cw, h: ch }, rad, true, acc);
+    else {
+      ctx.save(); ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 34; ctx.shadowOffsetY = 12; ctx.fillStyle = fill; roundRect(ctx, cx0, cy0, cw, ch, rad); ctx.fill(); ctx.restore();
+      ctx.save(); ctx.strokeStyle = inv ? rgba(ink, 0.55) : acc; ctx.lineWidth = 5; roundRect(ctx, cx0 + 13, cy0 + 13, cw - 26, ch - 26, rad - 10); ctx.stroke(); ctx.restore();
+    }
+    st.draw(cx0 + 52, cw - 104, cy0 + 54, "center");
+    if (hasCta) smallCta(ctx, a, f, cx0 + 52, cw - 104, cy0 + ch - 42, ink, hi, "center", inkOn(hi));
+    return;
+  }
+
+  if (m.kind === "scrap") {
+    // Скрапбук (тренд «сделано руками»): два снимка на скотче на бумаге в точку и заголовок от руки.
+    const top = m.pos === "top";
+    ctx.fillStyle = p.bg; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = rgba(p.fg, 0.13); for (let yy = 34; yy < H; yy += 46) for (let xx = 34; xx < W; xx += 46) { ctx.beginPath(); ctx.arc(xx, yy, 2.6, 0, Math.PI * 2); ctx.fill(); }
+    const st = sprStack(ctx, a, f, { maxW: W - 110, maxH: 420, ink: p.fg, accent: hiBg, kmax: 3, cap: s.title.max * 2.2, num: true, lead: 0.5 });
+    const th = Math.round(st.h + 128 + (hasCta ? 60 : 0)), py = top ? th : 44, ph = H - th - 44;
+    const print = (i: number, cx: number, cy: number, w: number, h: number, rot: number, tapeCol: string) => {
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot);
+      ctx.save(); ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = 12; ctx.fillStyle = "#FFFFFF"; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.restore();
+      photo(ctx, a, i, { x: -w / 2 + 18, y: -h / 2 + 18, w: w - 36, h: h - 36 });
+      ctx.save(); ctx.translate(0, -h / 2 + 2); ctx.rotate(-rot * 1.6); ctx.fillStyle = rgba(tapeCol, 0.82); ctx.fillRect(-88, -25, 176, 50); ctx.fillStyle = "rgba(255,255,255,.22)"; ctx.fillRect(-88, -25, 176, 12); ctx.restore();
+      ctx.restore();
+    };
+    const w1 = 620, h1 = Math.min(ph - 30, 900), w2 = 530, h2 = Math.min(ph - 150, 740), sw = !!m.flip;
+    print(0, (sw ? W - 44 - w1 / 2 : 44 + w1 / 2), py + h1 / 2 + 14, w1, h1, sw ? 0.03 : -0.03, acc2);
+    print(1, (sw ? 40 + w2 / 2 : W - 40 - w2 / 2), py + ph - h2 / 2 - 4, w2, h2, sw ? -0.045 : 0.045, mix(acc, "#FFFFFF", 0.35));
+    const ty = top ? 60 : H - th + 76;
+    st.draw(55, W - 110, ty, "center");
+    const hb = st.hotBox;
+    if (hb) { ctx.save(); ctx.strokeStyle = acc; ctx.lineWidth = Math.max(6, hb.h * 0.09); ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(hb.x - 6, hb.y + hb.h + hb.h * 0.2); ctx.quadraticCurveTo(hb.x + hb.w / 2, hb.y + hb.h + hb.h * 0.1, hb.x + hb.w + 8, hb.y + hb.h + hb.h * 0.22); ctx.stroke(); ctx.restore(); }
+    if (hasCta) smallCta(ctx, a, f, 70, W - 140, (top ? th : H) - 34, p.fg, hiBg, "center", inkOn(hiBg));
+    return;
+  }
+
+  if (m.kind === "plaid") {
+    // Клетка (тренд Plaidstruck): пастельная клетка-фон, фото в скруглённом окне, заголовок на белой карточке.
+    const top = m.pos === "top", cell = 78;
+    ctx.fillStyle = "#FFFFFF"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = rgba(acc, 0.24); for (let x = 0; x < W; x += cell * 2) ctx.fillRect(x, 0, cell, H); for (let y = 0; y < H; y += cell * 2) ctx.fillRect(0, y, W, cell);
+    ctx.fillStyle = rgba(acc2, 0.7); for (let x = cell * 1.5 - 3; x < W; x += cell * 2) ctx.fillRect(x, 0, 6, H); for (let y = cell * 1.5 - 3; y < H; y += cell * 2) ctx.fillRect(0, y, W, 6);
+    const hiP = fitContrast(acc2, "#FFFFFF", 3.2), cw = W - 150, st = sprStack(ctx, a, f, { maxW: cw - 96, maxH: 380, ink: p.fg, accent: hiP, just: true, kmin: 2, kmax: 3, num: true });
+    const ch = Math.round(st.h + 100 + (hasCta ? 60 : 0)), cy0 = top ? 48 : H - 48 - ch, pb: Box = { x: 52, y: top ? cy0 + ch - 70 : 52, w: W - 104, h: H - 104 - ch + 70 };
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.22)"; ctx.shadowBlur = 28; ctx.shadowOffsetY = 10; ctx.fillStyle = "#FFFFFF"; roundRect(ctx, pb.x - 12, pb.y - 12, pb.w + 24, pb.h + 24, 58); ctx.fill(); ctx.restore();
+    tile(0, pb, 48);
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.26)"; ctx.shadowBlur = 28; ctx.shadowOffsetY = 10; ctx.fillStyle = "#FFFFFF"; roundRect(ctx, 75, cy0, cw, ch, 38); ctx.fill(); ctx.restore();
+    ctx.save(); ctx.strokeStyle = acc; ctx.lineWidth = 5; roundRect(ctx, 75 + 12, cy0 + 12, cw - 24, ch - 24, 28); ctx.stroke(); ctx.restore();
+    st.draw(75 + 48, cw - 96, cy0 + 52, "center");
+    if (hasCta) smallCta(ctx, a, f, 75 + 48, cw - 96, cy0 + ch - 40, p.fg, hiP, "center", inkOn(hiP));
+    return;
+  }
+
+  // note: бумажная записка со скотчем поверх фото, заголовок «от руки».
+  const { pos } = bleed();
+  const st = sprStack(ctx, a, f, { maxW: 690, maxH: 430, ink: p.fg, accent: hiBg, kmax: 3, cap: s.title.max * 2.1, num: true, lead: 0.5 });
+  const nw = 800, nh = Math.max(360, st.h + 140), ncx = W / 2 + (m.flip ? 50 : -50), ncy = pos === "top" ? 96 + nh / 2 : H - nh / 2 - (hasCta ? 200 : 110), rot = m.flip ? 0.04 : -0.04;
+  ctaOnPhoto();
+  ctx.save(); ctx.translate(ncx, ncy); ctx.rotate(rot);
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,.34)"; ctx.shadowBlur = 34; ctx.shadowOffsetY = 14; ctx.fillStyle = p.bg; ctx.beginPath(); ctx.moveTo(-nw / 2, -nh / 2); ctx.lineTo(nw / 2, -nh / 2); ctx.lineTo(nw / 2, nh / 2 - 70); ctx.lineTo(nw / 2 - 70, nh / 2); ctx.lineTo(-nw / 2, nh / 2); ctx.closePath(); ctx.fill(); ctx.restore();
+  ctx.fillStyle = mix(p.bg, "#000000", 0.16); ctx.beginPath(); ctx.moveTo(nw / 2, nh / 2 - 70); ctx.lineTo(nw / 2 - 70, nh / 2 - 70); ctx.lineTo(nw / 2 - 70, nh / 2); ctx.closePath(); ctx.fill();
+  ctx.save(); ctx.translate(0, -nh / 2 + 2); ctx.rotate(0.03); ctx.fillStyle = rgba(acc2, 0.78); ctx.fillRect(-84, -24, 168, 48); ctx.fillStyle = "rgba(255,255,255,.2)"; ctx.fillRect(-84, -24, 168, 11); ctx.restore();
+  st.draw(-345, 690, -st.h / 2 + 8, "center");
+  const hb = st.hotBox;
+  if (hb) { ctx.save(); ctx.strokeStyle = acc; ctx.lineWidth = Math.max(6, hb.h * 0.09); ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(hb.x - 6, hb.y + hb.h + hb.h * 0.2); ctx.quadraticCurveTo(hb.x + hb.w / 2, hb.y + hb.h + hb.h * 0.12, hb.x + hb.w + 8, hb.y + hb.h + hb.h * 0.22); ctx.stroke(); ctx.restore(); }
+  ctx.restore();
+};
+LAYOUTS.spr = drawSpr;
+
 LAYOUTS.deco = drawDeco; LAYOUTS["deco-multi"] = drawDeco;
 LAYOUTS.bigtype = drawBigtype; LAYOUTS.glass = drawGlass; LAYOUTS["badge-quad"] = drawBadgeQuad; LAYOUTS.collage = drawCollage;
 
@@ -3225,6 +4121,7 @@ export function studioPhotoCount(layout: StudioLayout, spec?: StudioSpec): numbe
   if (layout === "collage" && spec?.collage) return COLLAGE_N[spec.collage.grid] ?? 4;
   if (layout === "quad4") return 4;
   if (layout === "mod") { const k = spec?.mod?.kind; return k === "bento" || k === "board" ? spec?.mod?.n ?? 4 : k === "gallery" ? (spec?.mod?.n === 3 ? 3 : 4) : k === "duo" || k === "numfill" ? 2 : k === "cutboard" || k === "mood" || k === "film" ? 3 : 1; }
+  if (layout === "spr") { const k = spec?.spr?.kind; return k === "pinwheel" || k === "tiles2" || k === "cross4" || k === "stamps4" ? 4 : k === "pastel" || k === "thumbs" || k === "badge" ? spec?.spr?.n ?? 4 : k === "ring6" || k === "tiles6" ? 6 : k === "boardui" ? 3 : k === "zoom" || k === "scrap" ? 2 : 1; }
   if (layout === "white") return spec?.white?.kind?.startsWith("w") ? 4 : 1;
   if (layout === "top1") return spec?.top?.kind === "sidecol" ? 2 : 1;
   if (layout === "poster") { const k = spec?.poster?.kind; return k === "diamond" ? 6 : k === "diagonal" || k === "numbered" || k === "herocaps" || k === "stickers" ? 4 : 1; }
