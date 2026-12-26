@@ -33,6 +33,7 @@ import { pickPhotos } from "./photos";
 import { collectSuggestions } from "./suggest";
 import { keyOf } from "./keys";
 import { readTopicConfig, type TopicConfig } from "./topic";
+import { TEXT_V2, stepKinds } from "./engine/v2";
 import { articleBody } from "./html";
 import { ANGLES_ON, angleStats, faqPhrases, planAngles, stepFaq, type AnglePlan } from "./engine/angles";
 import { KB_ON, dropPriceIns, kbAudit, kbNiche, planKb } from "./engine/kb";
@@ -397,6 +398,22 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
         art.cost += fr.cost; art.sec += fr.sec; const st = angleStats(data.angles, secs.map((s) => String(s.p ?? "")));
         const ka = data.angles.kb ? kbAudit(data.angles, art) : null;
         art.steps.push({ step: `${fr.note}${ka ? `; база знаний: блоков с фактом ${ka.withFact}, факт в тексте ${ka.factUsed}, чужих чисел ${ka.foreign}, цен вне абзацев ${ka.moneyOutside.length}` : ""}; углы: абзацев без действия ${st.noUse}, повторов зачина ${st.sameStart}, «я» вне назначенных блоков ${st.firstOut}, вопросов вне назначенных ${st.questionsOut}, слов в абзацах ${st.words}`, model: LP, cost: fr.cost, sec: fr.sec });
+        return { data: { art }, note: `${blocksNote}; ${art.steps[art.steps.length - 2].step}; ${lastNote(art)}`, model: LP };
+      }
+      if (TEXT_V2) {
+        // Текст v2: блок «види» после вступления и «Питання й відповіді» в конце. Фразы — подсказки Google темы (и частоты, если загружены);
+        // текст обоих блоков — только из знаний темы и самой статьи. Не получилось — статья выходит без блока.
+        const secs: Array<{ h2?: string; p?: string }> = art.w1?.sections ?? []; const main = String(data.keys?.main || c.topic.key);
+        const know = (await knowOf(c)).map((k) => k.text); const heads = secs.map((s) => String(s.h2 ?? ""));
+        const phrases = [...new Set([...(data.keys?.clean ?? []), ...(data.keys?.general ?? [])].map((x) => String(x).trim()).filter(Boolean))];
+        const [kr, fr] = await Promise.all([
+          stepKinds({ cfg, call: c.call }, LP, { main, phrases, know, heads }).catch(() => ({ kinds: null, cost: 0, sec: 0, note: "блок «види»: сбой вызова" })),
+          stepFaq({ cfg, call: c.call }, LP, { main, phrases: faqPhrases(freqOf(main), data.keys?.clean ?? [], main), know, intro: String(art.w1?.intro ?? ""), heads, paras: secs.map((s) => String(s.p ?? "")) }).catch(() => ({ faq: [], cost: 0, sec: 0, note: "вопросы и ответы: сбой вызова" })),
+        ]);
+        if (kr.kinds) art.w2.kinds = kr.kinds;
+        if (fr.faq.length) art.w2.faq = fr.faq;
+        art.cost += kr.cost + fr.cost; art.sec += kr.sec + fr.sec;
+        art.steps.push({ step: `${kr.note}; ${fr.note}`, model: LP, cost: kr.cost + fr.cost, sec: kr.sec + fr.sec });
         return { data: { art }, note: `${blocksNote}; ${art.steps[art.steps.length - 2].step}; ${lastNote(art)}`, model: LP };
       }
       return { data: { art }, note: `${blocksNote}; ${lastNote(art)}`, model: LP };

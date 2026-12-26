@@ -50,6 +50,7 @@ export function articleBody(p: { niche: string; art: Art; photos: Ph20[]; plan: 
   }
   out.push(`<h1>${e(h1)}</h1>`);
   out.push(`<p class="lead">${e(w1.intro)}</p>`);
+  if (w2.kinds?.items?.length) out.push(`<section><h2>${e(w2.kinds.h2)}</h2><ul>${(w2.kinds.items as Array<{ name: string; text: string }>).map((x) => `<li><strong>${e(x.name)}</strong> – ${e(x.text)}</li>`).join("")}</ul></section>`);
   out.push(`<details class="toc"><summary>Зміст: ${secs.length} ${tocWord(p.niche, secs.length)}</summary><ol>${secs.map((s, i) => `<li><a href="#s${i + 1}">${e(s.h2)}</a></li>`).join("")}</ol></details>`);
   secs.forEach((s, i) => {
     const photo = ph.get(Number(s.k));
@@ -76,7 +77,7 @@ export function articleBody(p: { niche: string; art: Art; photos: Ph20[]; plan: 
     out.push("</section>");
   });
   if (w2.tips_p || w2.tips_list?.length) {
-    out.push(`<section><h2>${e(p.plan.tips_h2 || "Що варто запам’ятати")}</h2>`);
+    out.push(`<section><h2>${e(w2.tips_h2 || p.plan.tips_h2 || "Що варто запам’ятати")}</h2>`);
     if (w2.tips_p) out.push(`<p>${e(w2.tips_p)}</p>`);
     if (w2.tips_list?.length) out.push(`<ul class="sum">${(w2.tips_list as string[]).map((t) => `<li>${e(t)}</li>`).join("")}</ul>`);
     out.push("</section>");
@@ -129,6 +130,11 @@ export function articleWpBody(p: { niche: string; art: Art; photos: Ph20[]; plan
   const secs = (w1.sections ?? []) as Sec[];
   const out: string[] = [];
   out.push(`<p class="zx-lead" style="font-size:1.1em;line-height:1.6">${e(w1.intro)}</p>`);
+  // Блок «види» (текст v2): короткая справка о разновидностях темы сразу после вступления; при оглавлении темы — H3, чтобы тема не нумеровала его как идею.
+  if (w2.kinds?.items?.length) {
+    out.push(p.themeToc ? `<h3 class="zx-kinds-h">${e(w2.kinds.h2)}</h3>` : `<h2>${e(w2.kinds.h2)}</h2>`);
+    out.push(`<ul class="zx-kinds">${(w2.kinds.items as Array<{ name: string; text: string }>).map((x) => `<li><strong>${e(x.name)}</strong> – ${e(x.text)}</li>`).join("")}</ul>`);
+  }
   // Тема сайта сама строит оглавление и нумерует заголовки (themeToc): своё оглавление, номера и якоря не ставим — иначе они задвоятся.
   if (!p.themeToc) out.push(`<details class="zx-toc" style="border:1px solid #e7e1d8;border-radius:12px;padding:12px 18px;margin:22px 0"><summary style="font-weight:600;cursor:pointer">Зміст: ${secs.length} ${tocWord(p.niche, secs.length)}</summary><ol style="margin:12px 0 4px">${secs.map((s, i) => `<li><a href="#s${i + 1}">${e(s.h2)}</a></li>`).join("")}</ol></details>`);
   secs.forEach((s, i) => {
@@ -160,7 +166,7 @@ export function articleWpBody(p: { niche: string; art: Art; photos: Ph20[]; plan
   });
   if (w2.tips_p || w2.tips_list?.length) {
     // При оглавлении темы итоговый блок — не H2: тема пронумеровала бы его как ещё одну идею.
-    out.push(p.themeToc ? `<h3 class="zx-sum-h">${e(p.plan.tips_h2 || "Що варто запам’ятати")}</h3>` : `<h2>${e(p.plan.tips_h2 || "Що варто запам’ятати")}</h2>`);
+    out.push(p.themeToc ? `<h3 class="zx-sum-h">${e(w2.tips_h2 || p.plan.tips_h2 || "Що варто запам’ятати")}</h3>` : `<h2>${e(w2.tips_h2 || p.plan.tips_h2 || "Що варто запам’ятати")}</h2>`);
     if (w2.tips_p) out.push(`<p>${e(w2.tips_p)}</p>`);
     if (w2.tips_list?.length) out.push(`<ul>${(w2.tips_list as string[]).map((t) => `<li>${e(t)}</li>`).join("")}</ul>`);
   }

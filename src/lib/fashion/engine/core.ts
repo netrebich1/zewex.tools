@@ -16,6 +16,7 @@ import { countForm, isThingKey, type NCfg, type NTopic } from "./cfg";
 import { has, tok } from "../seo";
 import { ANGLES_VS, ANGLE_SYS, angleFlags, angleTask, dropTwins, isQuestionKey, isReversed, secondForm, vsOpeners, type AnglePlan, type Freq } from "./angles";
 import { KB_SYS, kbFlags } from "./kb";
+import { TEXT_V2, authorV2, introV2, tipsV2 } from "./v2";
 
 export const LP = "openai/gpt-6-luna-pro";
 export const L6 = "openai/gpt-6-luna";
@@ -103,7 +104,7 @@ const planSys = (cfg: NCfg, t: NTopic, N: number, seo?: { rules: string; format:
 3) intro_scene – одна побутова мить (одне речення), з якої видно проблему. Без пори року.
 4) photos – для КОЖНОГО фото: k (номер); h2 – жива назва на 4-9 слів (${cfg.h2_rule}; усі побудовані по-різному${seo ? "; заголовки з пошуковими фразами – за правилами блоку SEO нижче" : ""}); question – одне справжнє запитання читачки, на яке це фото відповідає («чи можна…», «що робити, якщо…», «як не…»), усі запитання різні; insight – номер спостереження з довідки, яке найкраще лягає САМЕ на це фото (кожен номер не більше одного разу; якщо доречного немає – 0).
 5) order – усі номери фото в РЕДАКТОРСЬКОМУ порядку (${cfg.order_rule}).
-6) tips_h2 – назва практичного блоку наприкінці (живе речення); tips_points – 4 короткі пункти: ${cfg.points_hint}.
+${TEXT_V2 ? "Якщо кілька фото майже однакові, їхні заголовки h2 мусять різнитися ознакою, якої немає в сусідів (довжина, фактура, база, де починається деталь): два заголовки з тими самими трьома словами поспіль не допускаються.\n" : ""}6) tips_h2 – назва практичного блоку наприкінці (живе речення); tips_points – 4 короткі пункти: ${cfg.points_hint}.
 ${seo ? seo.rules : ""}Тільки JSON: ${seo ? seo.format : `{"angle":"","h1_angle":"","h1_plain":"","intro_scene":"","photos":[{"k":1,"h2":"","question":"","insight":0}],"order":[1],"tips_h2":"","tips_points":[""]}`}`;
 /**
  * Заголовок статьи одежды, когда ключ темы — вещь: вещь первой, дальше спрос «з чим носити» и число образов. Собирает код (две
@@ -356,15 +357,18 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
   const liveBy: Record<number, any[]> = {}; const liveM = V.includes("M") ? E.live() : []; const sysAdd = (live.length ? N_LIVE_SYS : "") + (liveM.length ? N_MOVE_SYS : "") + (V.includes("D") ? N_DICT_SYS : "") + (keys ? N_SEO_SYS(keys.main) + (cfg.seo_add ?? "") : "") + (ang ? ANGLE_SYS : "") + (ang?.kb ? KB_SYS : "");
   const order = p.order; const nParts = 2, per = Math.ceil(order.length / nParts);
   // «12-14 конкретних порад» в правилах автора рассчитаны на 20 секций: при другом числе секций — те же 60–70 %.
-  const authorSys = order.length === 20 ? cfg.author_sys(t) : cfg.author_sys(t).replace("12-14 конкретних порад", `${Math.round(order.length * 0.6)}-${Math.round(order.length * 0.7)} конкретних порад`);
+  // Текст v2 (FASHION_TEXT=v2, см. v2.ts): короткие правила автора, меньше заданий на абзац. Под слоем углов не действует.
+  const v2 = TEXT_V2 && !ang; const tipsKind = v2 ? tipsV2(an) : null;
+  const authorSys = v2 ? authorV2(cfg.author_sys(t)) : order.length === 20 ? cfg.author_sys(t) : cfg.author_sys(t).replace("12-14 конкретних порад", `${Math.round(order.length * 0.6)}-${Math.round(order.length * 0.7)} конкретних порад`);
   const paras: any[] = []; let intro = "", last: any = {}, cost = 0, sec = 0, prev = ""; const liveSits = new Set<string>(); let checkN = 0; const vsTaken = new Set<string>(); let vsCost = 0;
   for (let part = 0; part < nParts; part++) {
     const chunk = order.slice(part * per, (part + 1) * per); if (!chunk.length) continue;
     const tasks: string[] = [], fields: string[] = [];
-    if (part === 0) { tasks.push(`intro – один абзац на 65-85 слів: ${cfg.intro_task(t)}; містить «${keys?.main ?? t.key}» і «${cfg.year}»${keys?.general?.length ? `; якщо лягає природно, вжий у вступі ще одну назву: ${keys.general.slice(0, 2).map((x) => `«${x}»`).join(" або ")}` : ""}`); fields.push(`"intro":""`); }
-    tasks.push(`по абзацу на кожен ${cfg.unit_low} нижче, ${ang ? "обсяг і кут кожного вказано біля секції" : `${cfg.para_len} кожен`}, у цьому порядку; до кожного caption (підпис: одне речення на 12-22 слова, лише видиме: ${cfg.caption_what}) та alt (8-14 слів)`); fields.push(ang ? `"sections":[{"caption":"","alt":"","p":"","steps":[]}]` : `"sections":[{"caption":"","alt":"","p":""}]`);
+    if (part === 0) { tasks.push(`intro – один абзац на 65-85 слів: ${v2 ? introV2(cfg, t, an) : cfg.intro_task(t)}; містить «${keys?.main ?? t.key}» і «${cfg.year}»${keys?.general?.length ? `; якщо лягає природно, вжий у вступі ще одну назву: ${keys.general.slice(0, 2).map((x) => `«${x}»`).join(" або ")}` : ""}`); fields.push(`"intro":""`); }
+    tasks.push(`по абзацу на кожен ${cfg.unit_low} нижче, ${ang ? "обсяг і кут кожного вказано біля секції" : v2 ? "70-100 слів кожен" : `${cfg.para_len} кожен`}, у цьому порядку; до кожного caption (підпис: одне речення на 12-22 слова, лише видиме: ${cfg.caption_what}) та alt (8-14 слів)`); fields.push(ang ? `"sections":[{"caption":"","alt":"","p":"","steps":[]}]` : `"sections":[{"caption":"","alt":"","p":""}]`);
     if (part === nParts - 1) {
-      tasks.push(`tips_p – абзац на 40-60 слів до блоку «${p.tips_h2}»; tips_list – 4 пункти по 12-22 слова: ${(p.tips_points ?? []).join(" | ")}`); fields.push(`"tips_p":"","tips_list":["","","",""]`);
+      if (tipsKind) { tasks.push(`підсумковий блок на тему «${tipsKind}»: tips_h2 – його назва (живе речення на 4-9 слів, без двокрапки й року); tips_p – абзац на 40-60 слів; tips_list – 4 пункти по 12-22 слова, кожен – одна конкретна думка, яка випливає з написаного вище, без нових фактів`); fields.push(`"tips_h2":"","tips_p":"","tips_list":["","","",""]`); }
+      else { tasks.push(`tips_p – абзац на 40-60 слів до блоку «${p.tips_h2}»; tips_list – 4 пункти по 12-22 слова: ${(p.tips_points ?? []).join(" | ")}`); fields.push(`"tips_p":"","tips_list":["","","",""]`); }
       tasks.push(`outro – 2-3 речення, 35-55 слів, містить «${cfg.year}» один раз${keys ? `, і «${keys.main}» один раз` : ""}`); fields.push(`"outro":""`);
     }
     const nK = 4;
@@ -413,13 +417,15 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
         return `${cfg.unit} ${i + 1} (заголовок секції: «${h2of(k)}»)\n${card20(ps, k)}\n${angleTask(slot, E.niche, checkLine, ii > 0 ? h2of(order[ii - 1]) : "", vsFirst[i + 1])}${shapeA}${plain && ii % 3 === 1 && !ang?.kb ? sceneLine : ""}`;
       }
       const shape = V.includes("M") ? `\nхід абзацу (вказівка тобі, у текст її слова не йдуть): ${moveText(mv)}\nзразки ходу (про інше; не переписуй):\n${lv.map((b) => `- ${b.text}`).join("\n")}` : V.includes("R") ? "" : `\nзачин абзацу: ${cfg.opens[(ii * 3 + an) % cfg.opens.length]}\nфінал абзацу: ${cfg.ends[((ii + 1) * 3 + an) % cfg.ends.length]}`;
+      // v2: ход с образцами — в каждом втором абзаце, проверка — в трёх абзацах на 20 секций, без «роли» и сцены на выбор.
+      if (v2) return `${cfg.unit} ${i + 1} (заголовок секції: «${h2of(k)}»)\n${card20(ps, k)}${ii % 2 === 0 && lv.length ? shape : ""}${ii % 7 === 3 ? `\n${checkLine}` : ""}`;
       return `${cfg.unit} ${i + 1} (заголовок секції: «${h2of(k)}»)\n${card20(ps, k)}${shape}${vline}${ii % 3 === 0 ? `\n${checkLine}` : ""}${sceneLine}` + (lv.length && !V.includes("M") ? `\nживі фрази-зразки (не переписуй):\n${lv.map((b) => `- ${b.text}`).join("\n")}` : "");
     }).join("\n\n");
     // Учёт использованного: что из бытовых ситуаций уже было в написанной части (считает код по словарю ниши).
     const usedSits: Record<string, number> = {}; for (const s of paras) for (const n of sitsIn(cfg, s.p)) usedSits[n] = (usedSits[n] ?? 0) + 1;
     const twice = Object.entries(usedSits).filter(([, n]) => n >= 2).map(([n]) => n);
-    const usedTxt = !SITS_ON || ang?.kb ? "" : `\nПобутові ситуації з життя читачки (що вона робить руками, з одягом, удома, на роботі, надворі) доречні там, де картка справді дає для них підставу, – приблизно в кожному другому абзаці: на них видно, як поводиться варіант. Вони різні: одна й та сама ситуація чи перевірка – щонайбільше у двох абзацах усієї статті.${part > 0 && twice.length ? ` У написаній частині вже двічі були (тут їх не згадуй зовсім): ${twice.join("; ")}.` : ""}\n`;
-    const startsTxt = ang && part > 0 ? `\nПерші слова вже написаних абзаців (так нові абзаци не починай): ${paras.map((x) => String(x.p ?? "").split(/\s+/).slice(0, 3).join(" ")).join(" | ")}\n` : "";
+    const usedTxt = !SITS_ON || ang?.kb || v2 ? "" : `\nПобутові ситуації з життя читачки (що вона робить руками, з одягом, удома, на роботі, надворі) доречні там, де картка справді дає для них підставу, – приблизно в кожному другому абзаці: на них видно, як поводиться варіант. Вони різні: одна й та сама ситуація чи перевірка – щонайбільше у двох абзацах усієї статті.${part > 0 && twice.length ? ` У написаній частині вже двічі були (тут їх не згадуй зовсім): ${twice.join("; ")}.` : ""}\n`;
+    const startsTxt = (ang || v2) && part > 0 ? `\nПерші слова вже написаних абзаців (так нові абзаци не починай): ${paras.map((x) => String(x.p ?? "").split(/\s+/).slice(0, 3).join(" ")).join(" | ")}\n` : "";
     const user = `Заголовок статті: ${p.h1_plain}\n` + (part > 0 ? `\nПопередню частину вже написано – продовжуй тим самим голосом, не повторюй її зворотів, зачинів і думок:\n${prev}\n` : "") + startsTxt + usedTxt + `\nНапиши:\n${tasks.map((x, i) => `${i + 1}) ${x};`).join("\n")}\n\n${knowTxt}${body}\n\nТільки JSON: {${fields.join(",")}} – ${chunk.length} секцій.`;
     // Ответ автора проверяем по содержанию, а не только по числу секций: модель изредка отдаёт подпись и абзац отдельными
     // элементами (замер 25.12.2026: в 1 статье из 16 у десяти секций абзац или подпись были пустыми). Такие куски склеиваем,
@@ -451,7 +457,7 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
   }
   const w4 = (x: string) => { const w = x.toLowerCase().replace(/[^a-zа-яіїєґ'ʼ’ -]/gi, " ").split(/\s+/).filter(Boolean); const o = new Set<string>(); for (let q = 0; q + 4 <= w.length; q++) o.add(w.slice(q, q + 4).join(" ")); return o; };
   let copied = 0; for (const s of paras) { const mine = w4(String(s.p ?? "")); for (const b of liveBy[s.k] ?? []) if ([...w4(b.text)].some((g) => mine.has(g))) { copied++; break; } }
-  return { w1: { intro, sections: paras }, w2: { sections: [], tips_p: last.tips_p, tips_list: last.tips_list, outro: last.outro, h1: p.h1_plain, hyp: VARIANT }, cost, sec, steps: [{ step: `автор${V ? ` вариант ${V}` : ""}${live.length || liveM.length ? `, абзацев с куском образца: ${copied}` : ""}${ang ? `; ${ang.note}${vsCost ? `; первые предложения отдельным вызовом $${vsCost.toFixed(4)}` : ""}` : ""}`, model: LP, cost, sec }] };
+  return { w1: { intro, sections: paras }, w2: { sections: [], tips_p: last.tips_p, tips_list: last.tips_list, outro: last.outro, h1: p.h1_plain, hyp: VARIANT, ...(tipsKind && /^.{10,90}$/.test(String(last.tips_h2 ?? "").trim()) && !/[:!]|20\d\d/.test(String(last.tips_h2)) ? { tips_h2: String(last.tips_h2).trim().replace(/\.$/, "") } : {}) }, cost, sec, steps: [{ step: `автор${V ? ` вариант ${V}` : ""}${live.length || liveM.length ? `, абзацев с куском образца: ${copied}` : ""}${ang ? `; ${ang.note}${vsCost ? `; первые предложения отдельным вызовом $${vsCost.toFixed(4)}` : ""}` : ""}`, model: LP, cost, sec }] };
 }
 
 // --- подбор по признакам: общий для порад, вставок и фактов ---
