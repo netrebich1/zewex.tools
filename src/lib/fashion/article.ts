@@ -35,6 +35,7 @@ import { collectSuggestions } from "./suggest";
 import { keyOf } from "./keys";
 import { readTopicConfig, type TopicConfig } from "./topic";
 import { TEXT_V2, stepKinds } from "./engine/v2";
+const KINDS_ON = process.env.FASHION_KINDS === "on";
 import { articleBody } from "./html";
 import { ANGLES_ON, angleStats, faqPhrases, planAngles, stepFaq, type AnglePlan } from "./engine/angles";
 import { KB_ON, dropPriceIns, kbAudit, kbNiche, planKb } from "./engine/kb";
@@ -411,7 +412,8 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
         const know = (await knowOf(c)).map((k) => k.text); const heads = secs.map((s) => String(s.h2 ?? ""));
         const phrases = [...new Set([...(data.keys?.clean ?? []), ...(data.keys?.general ?? [])].map((x) => String(x).trim()).filter(Boolean))];
         const [kr, fr] = await Promise.all([
-          stepKinds({ cfg, call: c.call }, LP, { main, phrases, know, heads }).catch(() => ({ kinds: null, cost: 0, sec: 0, note: "блок «види»: сбой вызова" })),
+          // Блок «види» выключен 26.12.2026 (слово владельца: вредит SEO — повтор ключа и общий текст перед фото). Включается FASHION_KINDS=on.
+          KINDS_ON ? stepKinds({ cfg, call: c.call }, LP, { main, phrases, know, heads }).catch(() => ({ kinds: null, cost: 0, sec: 0, note: "блок «види»: сбой вызова" })) : Promise.resolve({ kinds: null, cost: 0, sec: 0, note: "блок «види» выключен" }),
           // вопросы — из всего запаса подсказок темы (вопросительные фразы по числу повторов), а не только из хвостов, вставших в заголовки
           stepFaq({ cfg, call: c.call }, LP, { main, phrases: faqPhrases([...freqOf(main), ...(await suggestionsOf(c).then((r) => r.tails, () => []))], data.keys?.clean ?? [], main), know, intro: String(art.w1?.intro ?? ""), heads, paras: secs.map((s) => String(s.p ?? "")) }).catch(() => ({ faq: [], cost: 0, sec: 0, note: "вопросы и ответы: сбой вызова" })),
         ]);
