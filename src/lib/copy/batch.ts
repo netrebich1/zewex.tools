@@ -216,6 +216,14 @@ export async function copyBatchTick(): Promise<{ built: number; failed: number }
     for (const q of queues) if (q.b.priority > 0) for (const it of q.items) order.push({ b: q.b, it });
     for (let k = 0; k < per; k++) for (const q of queues) if (q.b.priority <= 0 && q.items[k]) order.push({ b: q.b, it: q.items[k] });
     const stopped = new Set<string>();
+    // Одна тема на разных сайтах собирается строго по очереди (26.12: 19 партий Spring шли в порядке одной раскладки, тема попадала
+    // на несколько сайтов в одну секунду, проверка «не больше maxOverlapPct общих кадров» не видела соседей — наборы фото совпадали до 100 %).
+    const topicTail = new Map<string, Promise<unknown>>();
+    const withTopic = <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+      const next = (topicTail.get(key) ?? Promise.resolve()).then(fn, fn);
+      topicTail.set(key, next.catch(() => {}));
+      return next;
+    };
     // Проверка зрением не работает (ключ, провайдер): темы не срываем, проход заканчиваем, пункты ждут следующего.
     let aiDown = false;
     const one = async ({ b, it }: (typeof order)[number]) => {
@@ -228,7 +236,7 @@ export async function copyBatchTick(): Promise<{ built: number; failed: number }
         let result: Awaited<ReturnType<typeof buildCopyArticle>>;
         if (!site) result = { ok: false, core: it.core, reason: "сайт удалён или выключен" };
         else if (!row) result = { ok: false, core: it.core, reason: it.topicId ? "темы больше нет в банке тем" : "ядра больше нет в карте" };
-        else result = await buildCopyArticle(site, st, row, { ...(topic ? { topic: { focus: topic.focus, titles: (topic.titles as string[] | null) ?? [], season: seasonOfSet(topic.setKey) } } : {}), review: b.review, pubOnly: b.pubOnly, photos: b.photosMax ? b.photos + Math.floor(Math.random() * (b.photosMax - b.photos + 1)) : b.photos, batchId: b.id, runName: `Article Copy · ${b.name}`, year: b.year ?? undefined, writerModel: b.writerModel ?? undefined, planModel: b.planModel ?? undefined, priority: b.priority || undefined }).catch((e) => ({ ok: false as const, core: it.core, reason: e instanceof Error ? e.message : String(e) }));
+        else result = await withTopic(`${row.niche}:${row.core.toLowerCase()}`, () => buildCopyArticle(site, st, row, { ...(topic ? { topic: { focus: topic.focus, titles: (topic.titles as string[] | null) ?? [], season: seasonOfSet(topic.setKey) } } : {}), review: b.review, pubOnly: b.pubOnly, photos: b.photosMax ? b.photos + Math.floor(Math.random() * (b.photosMax - b.photos + 1)) : b.photos, batchId: b.id, runName: `Article Copy · ${b.name}`, year: b.year ?? undefined, writerModel: b.writerModel ?? undefined, planModel: b.planModel ?? undefined, priority: b.priority || undefined }).catch((e) => ({ ok: false as const, core: it.core, reason: e instanceof Error ? e.message : String(e) })));
         if (!result.ok && result.reason.startsWith(AI_DOWN)) { aiDown = true; return; }
         // Статья этого пункта уже собрана прошлым проходом, а отметка не записалась (сбой записи): пункт закрываем, а не заменяем.
         if (!result.ok && site && result.reason === "тема уже есть на сайте") {
