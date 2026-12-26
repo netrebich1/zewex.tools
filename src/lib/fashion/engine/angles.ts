@@ -335,15 +335,19 @@ export async function stepFaq(E: { cfg: { mag: string }; call: CallLike }, model
 - Відповідь: 35-60 слів. Перше речення відповідає прямо й по суті, далі – одна-дві конкретні поради чи ознаки, які можна перевірити. Спирайся тільки на «Знання теми» й на текст статті: чого там немає, того не стверджуй.
 - Без цін, брендів, імен, пір року; нічого медичного; жодних оцінок зовнішності; без першої особи; звертання на «ви» з малої літери; без окличних знаків; коротке тире «–».
 - Відповіді різні за будовою, не повторюють одна одну й не переписують речень статті.
+- Відповідь – довідка, а не порада: перше речення саме відповідає на запитання (так чи ні, хто, скільки, як), далі пояснення. Указівка читачці («попросіть», «перевірте», «покажіть», «порівняйте») – щонайбільше в одній відповіді з усіх. Слів «добірка», «стаття» у відповіді немає.
+- Два запитання про одне й те саме (різняться одним словом-синонімом: «колір» і «відтінок», «зробити» і «отримати») – залиш одне.
 - Якщо на запитання не можна відповісти по суті зі «Знань теми» й тексту статті (наприклад, фраза питає про назви чи факти, яких там немає) – пропусти цю фразу: запису для неї не роби. Потрібно 3-4 записи.
 Тільки JSON: {"faq":[{"q":"","a":""}]} – у порядку фраз.`;
   const user = `Головний запит: ${p.main}\nПошукові фрази:\n${p.phrases.map((x, i) => `${i + 1}. ${x}`).join("\n")}\n\nЗнання теми (англійською, перекажи по-своєму):\n${p.know.slice(0, 30).map((x) => `- ${x}`).join("\n") || "(немає)"}\n\nСтаття. Вступ: ${p.intro}\nСекції:\n${p.heads.map((h, i) => `${i + 1}. ${h} – ${String(p.paras[i] ?? "").split(/\s+/).slice(0, 26).join(" ")}…`).join("\n")}`;
   const r = await E.call(model, sys, user, 1400, 0.6);
   const clean = (v: unknown) => String(v ?? "").replace(/—/g, "–").replace(/\s+/g, " ").trim();
   const faq: Faq = (Array.isArray(r.json?.faq) ? r.json.faq : []).map((x: any) => ({ q: clean(x?.q), a: clean(x?.a) }))
-    .filter((x: { q: string; a: string }) => /\?$/.test(x.q) && x.q.length >= 12 && x.q.length <= 110 && x.a.split(/\s+/).length >= 22 && x.a.split(/\s+/).length <= 90 && !hasFirst(x.a) && !/!/.test(x.a) && !/у цій добірці|в цій добірці|у статті/i.test(x.a))
+    .filter((x: { q: string; a: string }) => /\?$/.test(x.q) && x.q.length >= 12 && x.q.length <= 110 && x.a.split(/\s+/).length >= 22 && x.a.split(/\s+/).length <= 90 && !hasFirst(x.a) && !/!/.test(x.a) && !/добірц|у статті/i.test(x.a))
     // одно начало вопроса («З чим носити…») — не больше двух раз: четыре одинаковых вопроса подряд читались как список ключей (замер 25.12.2026)
-    .filter((x: { q: string }, i: number, all: { q: string }[]) => { const head = (q: string) => words(q).slice(0, 3).join(" "); return all.slice(0, i).filter((y) => head(y.q) === head(x.q)).length < 2; }).slice(0, 4);
+    .filter((x: { q: string }, i: number, all: { q: string }[]) => { const head = (q: string) => words(q).slice(0, 3).join(" "); return all.slice(0, i).filter((y) => head(y.q) === head(x.q)).length < 2; })
+    // вопросы-близнецы («Як зробити карамельний відтінок волосся?» и «…колір волосся?»): общих слов 60 % и больше — остаётся первый
+    .filter((x: { q: string }, i: number, all: { q: string }[]) => { const ws = (q: string) => new Set(words(q).filter((w) => w.length > 2).map((w) => w.slice(0, 5))); const a = ws(x.q); return !all.slice(0, i).some((y) => { const b = ws(y.q); const both = [...a].filter((w) => b.has(w)).length; return both / Math.max(1, a.size + b.size - both) >= 0.6; }); }).slice(0, 4);
   return { faq, cost: r.cost, sec: r.sec, note: `вопросы и ответы: ${faq.length} из ${p.phrases.length}` };
 }
 

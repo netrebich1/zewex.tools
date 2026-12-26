@@ -37,6 +37,22 @@ function factsOf(v: unknown): Record<string, unknown> | null {
 }
 const text = (v: unknown) => (typeof v === "string" ? v : Array.isArray(v) ? v.map(String).join(", ") : v == null ? "" : String(v));
 
+/**
+ * Группы признаков, по которым фото одной статьи должны различаться (длина, фактура, укладка, стрижка; форма, длина, дизайн; низ, верх,
+ * обувь). Разбор трёх пробных статей 26.12.2026: 15 почти одинаковых фото («тёмная основа и карамельные пряди») дали 15 похожих абзацев.
+ */
+const VARIETY: Record<Niche, string[][]> = {
+  hair: [["short", "medium", "long"], ["curly", "wavy", "straight"], ["bun", "ponytail", "braid", "updo", "halfup"], ["bob", "pixie", "shag", "layers", "mullet"]],
+  nails: [["almond", "square", "oval", "stiletto", "coffin"], ["short", "long"], ["french", "ombre", "flowers", "hearts", "marble", "stones", "dots", "animal", "lines", "stars", "butterfly", "glitter", "chrome", "matte", "cateye", "pearl"]],
+  outfits: [["jeans", "widejeans", "skirt", "dress", "trousers", "shorts", "leggings", "jumpsuit"], ["blazer", "trench", "coat", "leatherjacket", "denimjacket", "jacket", "cardigan", "vest", "sweater", "hoodie", "shirt", "tshirt"], ["sneakers", "boots", "cowboyboots", "heels", "loafers", "sandals", "ballet"]],
+};
+/** «Вид» фото для разнообразия подборки: по одному признаку из каждой группы, без признаков самой темы. Пусто — разбор ничего не дал. */
+export function varietyKey(vertical: string, facts: Record<string, unknown>, core: string): string {
+  const niche = nicheOf(vertical); const own = featuresOf(core); const has = photoFeatures(niche, facts);
+  const key = VARIETY[niche].map((g) => g.find((id) => has.includes(id) && !own.includes(id)) ?? "").join("|");
+  return key.split("|").some(Boolean) ? key : "";
+}
+
 /** Признаки фото по его разбору. Поле с несколькими значениями проверяется по частям («no bangs» не должно стать чёлкой). */
 export function photoFeatures(niche: Niche, facts: Record<string, unknown>): string[] {
   const out: string[] = [];

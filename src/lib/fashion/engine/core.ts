@@ -227,7 +227,8 @@ export async function stepHeads(E: Pick<Engine, "cfg" | "t" | "ps" | "plan" | "c
   const cand0 = (k: number) => arr(keys.by?.[String(k)]).map((q) => q.trim()).filter((q) => q && q.length <= 48 && !HEAD_BAD.test(q));
   const cand = (k: number) => (freq ? cand0(k).filter((q) => !isQuestionKey(q) && !isReversed(q, String(keys.main || E.t.key))).map((q, j) => ({ q, j })).sort((a, b) => fq(b.q) - fq(a.q) || a.j - b.j).map((x) => x.q) : cand0(k));
   // хвосты: около половины секций, каждый хвост один раз; хвостов с полным главным ключом — с потолком (иначе 20 заголовков «… мідний колір волосся»)
-  const mainWords = contentWords(main).length; const withMainCap = mainWords >= 3 ? 6 : mainWords === 2 ? 9 : N; const target = Math.round(N * 0.55);
+  // Текст v2 (26.12.2026): полный главный ключ — не больше чем в 4 заголовках (было до 9: «карамельний колір волосся» стоял в 12 из 15).
+  const mainWords = contentWords(main).length; const withMainCap = TEXT_V2 ? Math.min(4, Math.round(N * 0.25)) : mainWords >= 3 ? 6 : mainWords === 2 ? 9 : N; const target = Math.round(N * 0.55);
   const used = new Set<string>(); const tail: Record<number, string> = {}; let withMain = 0;
   for (const k of [...order].sort((a, b) => cand(a).length - cand(b).length || order.indexOf(a) - order.indexOf(b))) {
     if (Object.keys(tail).length >= target) break;
@@ -242,7 +243,7 @@ export async function stepHeads(E: Pick<Engine, "cfg" | "t" | "ps" | "plan" | "c
     for (let j = 0; withMain < 2 && freeK().length > 2 && j < 2; j++) { const fk = freeK(); const k = fk[Math.floor(((j * 2 + 1) * fk.length) / 4) % fk.length]; tail[k] = main; withMain++; }
     if (sf && !Object.values(tail).some((q) => headHas(sf, q)) && freeK().length > 2) { const fk = freeK(); tail[fk[(an * 3 + 1) % fk.length]] = sf; }
   }
-  const rest = order.filter((k) => !tail[k]); const needWord = Math.max(0, Math.round(N * 0.7) - Object.keys(tail).length); const word = new Set<number>();
+  const rest = order.filter((k) => !tail[k]); const needWord = Math.max(0, Math.round(N * (TEXT_V2 ? 0.45 : 0.7)) - Object.keys(tail).length); const word = new Set<number>();
   for (let j = 0; j < rest.length && word.size < needWord; j++) word.add(rest[Math.floor((j * rest.length) / Math.max(needWord, 1)) % rest.length]);
   const shapes = E.cfg.head_shapes?.length ? E.cfg.head_shapes : HEAD_SHAPES;
   const shortCard = (k: number) => Object.entries(ps[k - 1].card ?? {}).filter(([key, v]) => !HEAD_SKIP.has(key) && v && !Array.isArray(v)).slice(0, 4).map(([key, v]) => `${key}: ${String(v).slice(0, 170)}`).join("; ");
@@ -253,7 +254,7 @@ export async function stepHeads(E: Pick<Engine, "cfg" | "t" | "ps" | "plan" | "c
 Tasks:
 - «фраза: …» – the heading must naturally contain this Google search phrase in READABLE Ukrainian form: natural word order, correct case and agreement («рваний боб стрижка» → «Рваний боб…», «френч квадрат» → «Френч на квадратних нігтях», «стрижка боб каре потилиця» → «Боб-каре з короткою потилицею»). Every content word of the phrase stays (its form may change; an adjective goes before its noun: «кольоровий френч», not «френч кольоровий»), and the heading adds the one detail that distinguishes this card from the others. If the phrase contradicts the card (the phrase says oval and the card says almond, the phrase says short and the card says long), drop the phrase and treat the card as «слово теми».
 - «слово теми» – no search phrase: the heading contains one word of the topic name «${main}» or its close derivative in a natural form (not the whole query) plus the distinguishing detail.
-- «вільно» – no search phrase and no topic word needed: name the variant by what is visible.
+- «вільно» – no search phrase and no topic word needed: name the variant by what is visible.${TEXT_V2 ? ` Such a heading must NOT contain the words of the topic name «${main}»: the reader already knows the topic, so name only what makes this card different from the others (length, shape, texture, detail, item).` : ""}
 Construction («будова»): build the heading the way the card's line says, so that neighbouring headings are built differently. No more than three headings of the article may share one pattern (for example «X із Y та Z»).
 Rules for all headings: only what the card shows – do not add shapes, colours, lengths, hair types, techniques or occasions that are not in the card; 25-60 characters; no colon, no year, no «фото», «ідеї», «варіанти»; no evaluative words («стильний», «трендовий», «розкішний», «ідеальний»); no verbs about decoration («прикрашає», «доповнює», «сяє», «виблискує», «поєднує») – a heading is a noun phrase without a dash; inside a search phrase you may change the case so that it fits the heading («френч на гострих нігтях», not «у френчі на гострі нігті»); a capital letter only at the start; all headings differ; they read like a magazine, not like a keyword list. The full main query «${main}» appears in at most 2 headings unless it is part of the given phrase.${E.cfg.head_add ?? ""}
 JSON only: {"h2":{"1":""}} – keys are card numbers.`;
@@ -265,7 +266,10 @@ JSON only: {"h2":{"1":""}} – keys are card numbers.`;
   const nicheBad = E.cfg.head_bad ? new RegExp(E.cfg.head_bad, "i") : null;
   const okHead = (h: string, k: number) => h.length >= 12 && h.length <= 64 && !HEAD_BAD.test(h) && !nicheBad?.test(h) && !/[–-]\s/.test(h) && (!dupWord(h) || (!!tail[k] && dupWord(tail[k])));
   const h2: Record<string, string> = {}; let cost = 0, sec = 0; const seen = new Set<string>();
-  const put = (k: number, h: string) => { if (h2[String(k)]) seen.delete(h2[String(k)].toLowerCase()); h2[String(k)] = h; seen.add(h.toLowerCase()); };
+  // v2: заголовки-близнецы («…з тонкими пасмами» дважды): то, что остаётся от заголовка без слов темы, не повторяется.
+  const mainW = contentWords(main); const restOf = (h: string) => (TEXT_V2 ? contentWords(h).filter((w) => !mainW.some((m) => wEq(m, w))).map((w) => w.slice(0, 5)).sort().join(" ") : "");
+  const put = (k: number, h: string) => { const old = h2[String(k)]; if (old) { seen.delete(old.toLowerCase()); const ro = restOf(old); if (ro) seen.delete(`~${ro}`); } h2[String(k)] = h; seen.add(h.toLowerCase()); const rn = restOf(h); if (rn) seen.add(`~${rn}`); };
+  const twin = (h: string) => { const r0 = restOf(h); return !!r0 && seen.has(`~${r0}`); };
   const r = await E.call(model, sys, `CARDS:\n${order.map((k, i) => line(k, i, i + 1)).join("\n")}`, Math.max(2200, 110 * N), 0.4);
   cost += r.cost; sec += r.sec;
   const got = numKeys(r.json?.h2);
@@ -276,7 +280,7 @@ JSON only: {"h2":{"1":""}} – keys are card numbers.`;
     for (const [uk, en] of E.cfg.card_words ?? []) if (!new RegExp(en, "i").test(cardAll(k))) q = q.replace(new RegExp(`(^|\\s)(?:${uk})[а-яіїєґ'’ʼ]*(?=\\s)`, "gi"), "$1").replace(/\s+/g, " ").trim();
     return q === h ? h : q.charAt(0).toUpperCase() + q.slice(1);
   };
-  order.forEach((k, i) => { const h = dropUnseen(clean(got[String(i + 1)]), k); if (okHead(h, k) && !seen.has(h.toLowerCase())) put(k, h); });
+  order.forEach((k, i) => { const h = dropUnseen(clean(got[String(i + 1)]), k); if (okHead(h, k) && !seen.has(h.toLowerCase()) && !twin(h)) put(k, h); });
   // один повтор только для карточек, где хвост не встал или заголовок не прошёл проверку
   const miss = order.filter((k) => !h2[String(k)] || (tail[k] && !headHas(tail[k], h2[String(k)])));
   if (miss.length >= 2) {
@@ -284,7 +288,7 @@ JSON only: {"h2":{"1":""}} – keys are card numbers.`;
     const r2 = await E.call(model, sys, `These headings are already written (do not repeat their pattern or wording):\n${others}\n\nWrite headings only for these cards; where a phrase is given, every content word of it must be in the heading:\nCARDS:\n${miss.map((k, n) => line(k, order.indexOf(k), n + 1)).join("\n")}`, 1200, 0.4);
     cost += r2.cost; sec += r2.sec;
     const j2 = numKeys(r2.json?.h2);
-    miss.forEach((k, n) => { const h = dropUnseen(clean(j2[String(n + 1)]), k); if (okHead(h, k) && !seen.has(h.toLowerCase()) && (!tail[k] || headHas(tail[k], h) || !h2[String(k)])) put(k, h); });
+    miss.forEach((k, n) => { const h = dropUnseen(clean(j2[String(n + 1)]), k); if (okHead(h, k) && !seen.has(h.toLowerCase()) && (!twin(h) || !h2[String(k)]) && (!tail[k] || headHas(tail[k], h) || !h2[String(k)])) put(k, h); });
   }
   let kept = 0; for (const k of order) if (!h2[String(k)]) { h2[String(k)] = clean(p.photos[k - 1].h2).replace(/\s*:\s*/g, " – "); kept++; }
   const list = order.map((k) => h2[String(k)]); const hs = headStats(list, keys, t.key);
@@ -350,6 +354,15 @@ const N_SEO_SYS = (main: string) => `
 - Головна назва теми «${main}» – дослівно один раз у першому або другому реченні вступу і ще раз у висновку. Крім того, в одному-двох абзацах кожної частини статті (не більше) назви тему цими самими словами у відмінку, якого вимагає речення. У решті абзаців називай варіант своїми словами; граматика завжди важливіша за точність фрази. Слів «фото», «ідеї», «варіанти» як частини назви в речення не вставляй.
 - alt: приблизно в кожному другому alt назви тему її головним словом у природній словоформі; усі alt різні, без року.`;
 
+/** Приёмы-проверки и обстоятельства, которые автор любит повторять из абзаца в абзац: что из них уже есть в тексте. */
+const DEVICES: Array<[string, RegExp]> = [
+  ["«перед виходом із салону / з дому»", /перед виходом/i], ["оцінка біля вікна чи за денного світла", /біля вікна|денн\S+ світл/i], ["дзеркало (зокрема друге)", /дзеркал/i],
+  ["порівняння з бровою", /бров/i], ["зібрати волосся у хвіст для перевірки", /зберіть[^.]{0,30}хвіст/i], ["тестове пасмо чи покриття на одному нігті", /тестов|на одному нігті|окремому пасмі/i],
+  ["набрати текст чи надрукувати для перевірки довжини", /набр\S+ [^.]{0,20}(рядк|текст|повідомл)|друку/i], ["присісти, нахилитися чи підняти руки в примірювальній", /присядьте|нахиліться|підніміть руки/i],
+  ["палітра чи зразок, прикладені до волосся або шкіри", /палітр|прикла\S+ зраз/i], ["фото майстрові", /покажіть[^.]{0,20}фото/i],
+];
+export const usedDevices = (text: string): string[] => DEVICES.filter(([, re]) => re.test(text)).map(([name]) => name);
+
 export async function nDraft(E: Engine, an = 1): Promise<Art> {
   const cfg = E.cfg, t = E.t; const p = E.plan, ps = E.ps; const kn = E.know;
   const V = NVAR; const live = V.includes("L") ? E.live() : []; const liveUsed = new Set<string>(); const tagsAll = E.tags; const keys = V.includes("S") ? E.keys : null;
@@ -364,7 +377,7 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
   for (let part = 0; part < nParts; part++) {
     const chunk = order.slice(part * per, (part + 1) * per); if (!chunk.length) continue;
     const tasks: string[] = [], fields: string[] = [];
-    if (part === 0) { tasks.push(`intro – один абзац на 65-85 слів: ${v2 ? introV2(cfg, t, an) : cfg.intro_task(t)}; містить «${keys?.main ?? t.key}» і «${cfg.year}»${keys?.general?.length ? `; якщо лягає природно, вжий у вступі ще одну назву: ${keys.general.slice(0, 2).map((x) => `«${x}»`).join(" або ")}` : ""}`); fields.push(`"intro":""`); }
+    if (part === 0) { tasks.push(`intro – один абзац на ${v2 ? "80-110" : "65-85"} слів: ${v2 ? introV2(cfg, t, an) : cfg.intro_task(t)}; містить «${keys?.main ?? t.key}» і «${cfg.year}»${keys?.general?.length ? `; якщо лягає природно, вжий у вступі ще одну назву: ${keys.general.slice(0, 2).map((x) => `«${x}»`).join(" або ")}` : ""}`); fields.push(`"intro":""`); }
     tasks.push(`по абзацу на кожен ${cfg.unit_low} нижче, ${ang ? "обсяг і кут кожного вказано біля секції" : v2 ? "70-100 слів кожен" : `${cfg.para_len} кожен`}, у цьому порядку; до кожного caption (підпис: одне речення на 12-22 слова, лише видиме: ${cfg.caption_what}) та alt (8-14 слів)`); fields.push(ang ? `"sections":[{"caption":"","alt":"","p":"","steps":[]}]` : `"sections":[{"caption":"","alt":"","p":""}]`);
     if (part === nParts - 1) {
       if (tipsKind) { tasks.push(`підсумковий блок на тему «${tipsKind}»: tips_h2 – його назва (живе речення на 4-9 слів, без двокрапки й року); tips_p – абзац на 40-60 слів; tips_list – 4 пункти по 12-22 слова, кожен – одна конкретна думка, яка випливає з написаного вище, без нових фактів`); fields.push(`"tips_h2":"","tips_p":"","tips_list":["","","",""]`); }
@@ -384,7 +397,7 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
     const body = chunk.map((k, i) => {
       const ii = part * per + i; const slot = ang?.slots[ii] ?? null;
       const moveText = (m: string) => cfg.moves?.[m] ?? (m === "voice" && cfg.voice_as ? N_MOVES[m].replace("майстриня каже клієнтці в кріслі", cfg.voice_as) : N_MOVES[m]);
-      const mvs = Object.keys(N_MOVES).filter((m) => !(V.includes("D") && m === "sense") && !(ang && m === "voice")); const mv = mvs[(ii * 3 + an * 5) % mvs.length];
+      const mvs = Object.keys(N_MOVES).filter((m) => !(V.includes("D") && m === "sense") && !((ang || v2) && m === "voice")); const mv = mvs[(ii * 3 + an * 5) % mvs.length];
       const LEN = [55, 85, 65, 95, 50, 75], ROLE = ["спостереження і одна порада", "одна порада з поясненням, чому вона працює", "застереження і що зробити натомість", "порівняння з попереднім варіантом і одна порада", "дві короткі поради"];
       const vline = V.includes("V") ? `\nобсяг: близько ${LEN[(ii + an) % LEN.length]} слів; роль абзацу: ${ROLE[(ii * 2 + an) % ROLE.length]}` : "";
       // Образцы хода: без первого лица (в банке «voice» майстриня говорит про себе — автор переносил «я» в текст) и с разными
@@ -425,8 +438,11 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
     const usedSits: Record<string, number> = {}; for (const s of paras) for (const n of sitsIn(cfg, s.p)) usedSits[n] = (usedSits[n] ?? 0) + 1;
     const twice = Object.entries(usedSits).filter(([, n]) => n >= 2).map(([n]) => n);
     const usedTxt = !SITS_ON || ang?.kb || v2 ? "" : `\nПобутові ситуації з життя читачки (що вона робить руками, з одягом, удома, на роботі, надворі) доречні там, де картка справді дає для них підставу, – приблизно в кожному другому абзаці: на них видно, як поводиться варіант. Вони різні: одна й та сама ситуація чи перевірка – щонайбільше у двох абзацах усієї статті.${part > 0 && twice.length ? ` У написаній частині вже двічі були (тут їх не згадуй зовсім): ${twice.join("; ")}.` : ""}\n`;
+    // v2: приёмы-проверки, которые уже были в написанной части, во второй части не повторяются («перед виходом із салону» ×4, «біля вікна» ×4).
+    const devUsed = v2 && part > 0 ? usedDevices(paras.map((x) => String(x.p ?? "")).join(" ")) : [];
+    const devTxt = devUsed.length ? `\nЦі прийоми вже були в написаній частині – у нових абзацах їх не вживай зовсім: ${devUsed.join("; ")}.\n` : "";
     const startsTxt = (ang || v2) && part > 0 ? `\nПерші слова вже написаних абзаців (так нові абзаци не починай): ${paras.map((x) => String(x.p ?? "").split(/\s+/).slice(0, 3).join(" ")).join(" | ")}\n` : "";
-    const user = `Заголовок статті: ${p.h1_plain}\n` + (part > 0 ? `\nПопередню частину вже написано – продовжуй тим самим голосом, не повторюй її зворотів, зачинів і думок:\n${prev}\n` : "") + startsTxt + usedTxt + `\nНапиши:\n${tasks.map((x, i) => `${i + 1}) ${x};`).join("\n")}\n\n${knowTxt}${body}\n\nТільки JSON: {${fields.join(",")}} – ${chunk.length} секцій.`;
+    const user = `Заголовок статті: ${p.h1_plain}\n` + (part > 0 ? `\nПопередню частину вже написано – продовжуй тим самим голосом, не повторюй її зворотів, зачинів і думок:\n${prev}\n` : "") + startsTxt + devTxt + usedTxt + `\nНапиши:\n${tasks.map((x, i) => `${i + 1}) ${x};`).join("\n")}\n\n${knowTxt}${body}\n\nТільки JSON: {${fields.join(",")}} – ${chunk.length} секцій.`;
     // Ответ автора проверяем по содержанию, а не только по числу секций: модель изредка отдаёт подпись и абзац отдельными
     // элементами (замер 25.12.2026: в 1 статье из 16 у десяти секций абзац или подпись были пустыми). Такие куски склеиваем,
     // не вышло — один повтор вызова, потом ошибка шага (очередь повторит).

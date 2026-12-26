@@ -18,7 +18,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { splitKeyword } from "@/lib/copy/keys";
 import { BIG_WIDTH, PHOTOS_PER_ARTICLE } from "./bank";
-import { featurePhotos, isFeatureCore } from "./features";
+import { featurePhotos, isFeatureCore, varietyKey } from "./features";
 import { SCENARIO_NUMBERS, verticalOf, type Vertical } from "./vertical";
 import type { NCfg, NTopic } from "./engine/cfg";
 import { L6, type CallJson, type Ph20 } from "./engine/core";
@@ -180,12 +180,18 @@ export async function topicCandidates(p: { teamId: string; vertical: Vertical; c
   pool.sort((a, b) => Number(b.aiScore >= 9) - Number(a.aiScore >= 9) || hash(`${a.sha}|${p.seq}`) - hash(`${b.sha}|${p.seq}`));
   const out: Candidate[] = [];
   const taken = new Set<string>(), seenArt = new Set<string>(), seenSig = new Set<string>(), seenDom = new Set<string>();
-  for (const pass of [{ art: true, sig: true, dom: true }, { art: true, sig: true, dom: false }, { art: true, sig: false, dom: false }, { art: false, sig: false, dom: false }]) {
+  // Разные «виды» фото (длина, фактура, форма, вещь — features.ts): одного вида в начале очереди не больше двух, потом не больше четырёх.
+  const vary = new Map<string, string>(); for (const c of pool) vary.set(c.sha, varietyKey(p.vertical, c.facts, p.core));
+  const varyN = new Map<string, number>();
+  for (const pass of [{ art: true, sig: true, dom: true, cap: 2 }, { art: true, sig: true, dom: false, cap: 2 }, { art: true, sig: false, dom: false, cap: 4 }, { art: false, sig: false, dom: false, cap: Infinity }]) {
     for (const c of pool) {
       if (taken.has(c.sha)) continue;
+      const vk = vary.get(c.sha) ?? "";
+      if (vk && (varyN.get(vk) ?? 0) >= pass.cap) continue;
       if (pass.art && seenArt.has(c.articleId)) continue;
       if (pass.sig && c.sig && seenSig.has(c.sig)) continue;
       if (pass.dom && c.sourceDomain && seenDom.has(c.sourceDomain)) continue;
+      if (vk) varyN.set(vk, (varyN.get(vk) ?? 0) + 1);
       taken.add(c.sha); seenArt.add(c.articleId); if (c.sig) seenSig.add(c.sig); if (c.sourceDomain) seenDom.add(c.sourceDomain);
       out.push(c);
     }
