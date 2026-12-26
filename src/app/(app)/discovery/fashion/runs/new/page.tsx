@@ -1,3 +1,4 @@
+import { keysOf } from "@/lib/fashion/keys";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -34,6 +35,8 @@ export default async function NewFashionRunPage({ searchParams }: { searchParams
       topicUsage(teamId, vertical, site.id),
       prisma.fashionTopicConfig.findMany({ where: { teamId, vertical }, select: { core: true, ukKey: true, know: true } }),
     ]);
+    // Ключ темы на языке прогона из таблицы частот (SEMrush): подставляется, пока у темы нет своей настройки.
+    const known = await keysOf(lang, vertical);
     const cfg = new Map(cfgs.map((c) => [c.core, c]));
     topics = bank.map((b) => {
       const use = usage.get(b.core);
@@ -43,7 +46,7 @@ export default async function NewFashionRunPage({ searchParams }: { searchParams
         examples: (Array.isArray(b.examples) ? b.examples : []).filter((e): e is string => typeof e === "string").slice(0, 2),
         left: topicLeft(b.photosBig, use),
         site: (use?.site ?? 0) + (use?.siteBusy ?? 0),
-        ukKey: c?.ukKey ?? "",
+        ukKey: c?.ukKey ?? (known.get(b.core)?.volume ? known.get(b.core)!.key : ""),
         hasKnow: ((c?.know as { items?: unknown[] } | null)?.items?.length ?? 0) >= 10,
       };
     }).filter((t) => t.left > 0);

@@ -10,6 +10,7 @@ import { ALL_TEAMS, BIG_WIDTH, PHOTOS_PER_ARTICLE } from "@/lib/fashion/bank";
 import { BANK_PATH, MAX_ROWS, MIN_OPTIONS, SORTS, articlesPath, loadBank, newRunPath, parseFilter, teamOptions } from "@/lib/fashion/query";
 import { teamSites, topicLeft, topicUsage } from "@/lib/fashion/runs";
 import { hasEngine } from "@/lib/fashion/topic";
+import { KEY_LANGS, VOLUME_STEPS, keysOf, volumeSummary } from "@/lib/fashion/keys";
 import { VERTICAL_LABEL } from "@/lib/fashion/vertical";
 import { fmtDate } from "@/lib/utils";
 
@@ -32,6 +33,8 @@ export default async function FashionBankPage({ searchParams }: { searchParams: 
     const p = new URLSearchParams({ team: filter.teamId, v: filter.vertical, sort: filter.sort, min: String(filter.min), ...(filter.q ? { q: filter.q } : {}), ...(site && !patch.team ? { site: site.id } : {}), ...patch });
     return `${BANK_PATH}?${p.toString()}`;
   };
+  const [volumes, keysUk, keysCs] = await Promise.all([volumeSummary(filter.teamId), keysOf("uk", filter.vertical, rows.map((r) => r.core)), keysOf("cs", filter.vertical, rows.map((r) => r.core))]);
+  const keyCell = (k: { key: string; volume: number; volumeAlt: number } | undefined) => (k ? <><span className="[overflow-wrap:anywhere]">{k.key}</span><div className="help tabular-nums">{num(k.volume)}{k.volumeAlt > k.volume ? ` (${num(k.volumeAlt)})` : ""}</div></> : <span className="text-muted">—</span>);
   const pending = !!state?.requestedAt && (!state.builtAt || state.requestedAt > state.builtAt);
   const engine = hasEngine(filter.vertical);
   const all = summary.reduce((a, s) => ({ topics: a.topics + (s.row?.topics ?? 0), cap: a.cap + (s.row?.capacityTopics ?? 0) }), { topics: 0, cap: 0 });
@@ -86,6 +89,54 @@ export default async function FashionBankPage({ searchParams }: { searchParams: 
         «Строгие» — фото, которые стояли хотя бы в одной обычной статье, то есть прошли модерацию; фото, пришедшие только из резерва мешапа, в них не входят.
       </p>
 
+      {volumes.length > 0 && (
+        <div className="mt-4">
+          <Card title="Сколько статей можно написать по странам" description="Темы банка этой команды, у которых главный ключ на языке страны ищут в Google не реже порога (запросов в месяц, SEMrush, декабрь 2026). «Статей» — сколько раз эти темы пишутся на непересекающихся фото. Фото общие для всех языков команды: одна и та же статья-подборка на двух языках займёт фото дважды только если разрешить повтор фото между языками.">
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Страна</th>
+                    <th>Тематика</th>
+                    <th>Тем с ключом</th>
+                    {VOLUME_STEPS.map((s) => <th key={s}>Частота от {s.toLocaleString("ru-RU")}: тем / статей</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {KEY_LANGS.flatMap((l) => {
+                    const list = volumes.filter((r) => r.lang === l.code);
+                    if (!list.length) return [];
+                    const sum = (pick: (r: (typeof list)[number]) => { topics: number; articles: number }) => list.reduce((a, r) => ({ topics: a.topics + pick(r).topics, articles: a.articles + pick(r).articles }), { topics: 0, articles: 0 });
+                    return [
+                      ...list.map((r) => (
+                        <tr key={`${l.code}-${r.vertical}`}>
+                          <td>{l.label}</td>
+                          <td>{VERTICAL_LABEL[r.vertical] ?? r.vertical}</td>
+                          <td className="tabular-nums">{num(r.known)}</td>
+                          {r.steps.map((c, i) => <td key={i} className="tabular-nums">{num(c.topics)} / <b>{num(c.articles)}</b></td>)}
+                        </tr>
+                      )),
+                      <tr key={`${l.code}-sum`} className="font-semibold">
+                        <td>{l.label}</td>
+                        <td>Всего</td>
+                        <td className="tabular-nums">{num(list.reduce((a, r) => a + r.known, 0))}</td>
+                        {VOLUME_STEPS.map((_s, i) => { const c = sum((r) => r.steps[i]); return <td key={i} className="tabular-nums">{num(c.topics)} / {num(c.articles)}</td>; })}
+                      </tr>,
+                      <tr key={`${l.code}-alt`} className="text-muted">
+                        <td>{l.label}</td>
+                        <td>Всего {l.alt}</td>
+                        <td />
+                        {VOLUME_STEPS.map((_s, i) => { const c = sum((r) => r.stepsAlt[i]); return <td key={i} className="tabular-nums">{num(c.topics)} / {num(c.articles)}</td>; })}
+                      </tr>,
+                    ];
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
+      )}
+
       <div className="mt-4">
         <Card>
           <form method="get" className="flex flex-wrap items-end gap-3">
@@ -139,6 +190,8 @@ export default async function FashionBankPage({ searchParams }: { searchParams: 
                 <thead>
                   <tr>
                     <th>Тема</th>
+                    <th>Ключ и частота, Украина</th>
+                    <th>Ключ и частота, Чехия</th>
                     <th className="col-sm">Статей-доноров</th>
                     <th className="col-sm">Уникальных фото</th>
                     <th>Строгих фото</th>
@@ -152,7 +205,7 @@ export default async function FashionBankPage({ searchParams }: { searchParams: 
                 </thead>
                 <tbody>
                   <ShowMoreRows
-                    colSpan={10}
+                    colSpan={12}
                     initial={100}
                     step={200}
                     noun="тем"
@@ -167,6 +220,8 @@ export default async function FashionBankPage({ searchParams }: { searchParams: 
                             {r.skipped && <span className="ml-2"><Badge tone="warn">в мешапе не пишем</Badge></span>}
                             <div className="help line-clamp-1">{examples.join(" · ")}</div>
                           </td>
+                          <td>{keyCell(keysUk.get(r.core))}</td>
+                          <td>{keyCell(keysCs.get(r.core))}</td>
                           <td className="col-sm tabular-nums">{num(r.articles)}</td>
                           <td className="col-sm tabular-nums">{num(r.photosAll)}</td>
                           <td className="tabular-nums">{num(r.photosStrict)}</td>

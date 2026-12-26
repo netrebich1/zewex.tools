@@ -1,4 +1,4 @@
-import { claimArticle, processArticle, requeueStaleArticles } from "@/lib/fashion/article";
+import { claimArticle, processArticle, releaseStalePhotos, requeueStaleArticles } from "@/lib/fashion/article";
 import { claimPublish, processPublish, requeueStalePublish } from "@/lib/fashion/publish";
 import { log } from "./log";
 
@@ -66,6 +66,13 @@ export async function fashionRequeueStale(hostPrefix?: string): Promise<void> {
   if (n) log.info(`fashion: requeued ${n} stale article(s)`);
   const p = await requeueStalePublish(hostPrefix);
   if (p) log.info(`fashion: requeued ${p} stale upload(s)`);
+  // Раз в час (проверка зовётся каждые три минуты): недописанные статьи старше суток отдают фото обратно в банк.
+  if (Date.now() - lastRelease > 3_600_000) {
+    lastRelease = Date.now();
+    const r = await releaseStalePhotos();
+    if (r.photos) log.info(`fashion: released ${r.photos} photo(s) of ${r.articles} unfinished article(s)`);
+  }
 }
+let lastRelease = Date.now() - 3_300_000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

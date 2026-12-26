@@ -261,7 +261,8 @@ JSON only: {"h2":{"1":""}} – keys are card numbers.`;
   // без тире (заголовок из двух половин «X – Y» читается как список ключей) и без одного слова дважды («Тупий зріз і боб із тупим
   // зрізом»); повтор слова допустим, только если он есть в самой поисковой фразе («короткий боб із короткою потилицею»)
   const dupWord = (q: string) => { const w = contentWords(q).filter((x) => x.length >= 4); return w.some((a, i) => w.some((b, jj) => jj > i && wEq(a, b))); };
-  const okHead = (h: string, k: number) => h.length >= 12 && h.length <= 64 && !HEAD_BAD.test(h) && !/[–-]\s/.test(h) && (!dupWord(h) || (!!tail[k] && dupWord(tail[k])));
+  const nicheBad = E.cfg.head_bad ? new RegExp(E.cfg.head_bad, "i") : null;
+  const okHead = (h: string, k: number) => h.length >= 12 && h.length <= 64 && !HEAD_BAD.test(h) && !nicheBad?.test(h) && !/[–-]\s/.test(h) && (!dupWord(h) || (!!tail[k] && dupWord(tail[k])));
   const h2: Record<string, string> = {}; let cost = 0, sec = 0; const seen = new Set<string>();
   const put = (k: number, h: string) => { if (h2[String(k)]) seen.delete(h2[String(k)].toLowerCase()); h2[String(k)] = h; seen.add(h.toLowerCase()); };
   const r = await E.call(model, sys, `CARDS:\n${order.map((k, i) => line(k, i, i + 1)).join("\n")}`, Math.max(2200, 110 * N), 0.4);

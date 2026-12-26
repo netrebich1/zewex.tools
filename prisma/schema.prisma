@@ -5507,3 +5507,27 @@ model FashionPhotoSkip {
 
   @@unique([teamId, vertical, core, sha256])
 }
+
+/// Fashion генератор: ключ темы на языке страны и его частота (SEMrush, базы ua и cz; загрузка scripts/fashion/import-keys.ts).
+/// Одна строка на (язык, тематика, ядро темы банка). volume — лучшая частота среди форм на языке страны (в месяц),
+/// volumeAlt — с учётом форм на втором языке спроса (русский для Украины, английский для Чехии). Команде не принадлежит.
+model FashionKey {
+  id        String   @id @default(uuid()) @db.Char(36)
+  /// uk | cs | …
+  lang      String   @db.VarChar(8)
+  vertical  String   @db.VarChar(16)
+  core      String   @db.VarChar(191)
+  /// Главный ключ темы на языке страны (самая частотная форма)
+  key       String   @db.VarChar(191)
+  volume    Int      @default(0)
+  volumeAlt Int      @default(0)
+  /// Другие формы ключа: [[фраза, частота, язык]]
+  alts      Json?
+  /// Хвосты темы с частотами, до 40: [[фраза, частота]]
+  tails     Json?
+  source    String   @default("") @db.VarChar(40)
+  updatedAt DateTime @updatedAt
+
+  @@unique([lang, vertical, core])
+  @@index([lang, vertical, volume])
+}

@@ -8,7 +8,7 @@ import { AutoRefresh } from "@/components/blog/AutoRefresh";
 import { CopyButton } from "@/components/news/CopyButton";
 import { FashionNav } from "@/components/fashion/FashionNav";
 import { PubBadge, StatusBadge } from "@/components/fashion/ArticlesTable";
-import { retryFashionArticle } from "@/actions/fashion";
+import { releaseFashionPhotos, retryFashionArticle } from "@/actions/fashion";
 import { COST_CAP_USD, PREP_LABEL, STEPS, STEP_LABEL, prepModeOf, readData, readSteps, type StepKey } from "@/lib/fashion/article";
 import { articlePage } from "@/lib/fashion/html";
 import { COST_GROUPS, groupCosts, usd4 } from "@/lib/fashion/costs";
@@ -87,11 +87,19 @@ export default async function FashionArticlePage({ params }: { params: Promise<{
           {a.runId ? " Знания темы — разовый расход темы, он записан на прогон, а не на статью." : ""}
         </p>
         {a.error && <div className="mt-3"><Alert tone={a.status === "error" || a.status === "stopped" ? "danger" : "warn"}>{a.error}</Alert></div>}
-        {a.status === "error" && (
-          <ActionForm action={retryFashionArticle} hidden={{ id: a.id }} className="mt-3">
-            <SubmitButton className="btn-primary btn-sm" pendingText="Ставлю в очередь…">Повторить с этого шага</SubmitButton>
-          </ActionForm>
+        {(a.status === "error" || a.status === "stopped") && (
+          <div className="mt-3 flex flex-wrap items-start gap-3">
+            <ActionForm action={retryFashionArticle} hidden={{ id: a.id }}>
+              <SubmitButton className="btn-primary btn-sm" pendingText="Ставлю в очередь…">Повторить с этого шага</SubmitButton>
+            </ActionForm>
+            {!a.wpPostId && (data.photos?.length ?? 0) > 0 && (
+              <ActionForm action={releaseFashionPhotos} hidden={{ id: a.id }}>
+                <SubmitButton className="btn-ghost btn-sm" pendingText="Освобождаю…">Освободить фото ({data.photos?.length})</SubmitButton>
+              </ActionForm>
+            )}
+          </div>
         )}
+        {(a.status === "error" || a.status === "stopped") && <p className="help mt-2">Фото недописанной статьи заняты, пока она не дописана. Через сутки они освобождаются сами.</p>}
         {busy && <p className="help mt-3">Статья пишется 4–6 минут. Страница обновляется сама.</p>}
       </Card>
 

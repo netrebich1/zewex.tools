@@ -18,15 +18,12 @@ import { DEFAULT_PREP_MODE, ESTIMATE_KNOW_USD, ESTIMATE_META_USD, ESTIMATE_PREP_
 import { ensureSite } from "./site";
 import { ensureTopicConfig, hasEngine } from "./topic";
 import type { Vertical } from "./vertical";
+import { LANGS, langMissing, langReady } from "./lang";
 
 export { RUN_STOP_NOTE, addRunKnowCost, pauseRun, refreshRun, resumeRun, runGate, stopRun, type Gate } from "./runState";
 
-export const RUN_LANGS = [
-  { code: "uk", label: "Украинский", ready: true },
-  { code: "cs", label: "Чешский — конвейер ещё не готов", ready: false },
-  { code: "es", label: "Испанский — конвейер ещё не готов", ready: false },
-  { code: "pl", label: "Польский — конвейер ещё не готов", ready: false },
-] as const;
+/** Языки прогона — из общего списка языков (lang.ts): язык доступен, когда готов весь его пакет (ключи, промпты, банки, проверка). */
+export const RUN_LANGS = LANGS.map((l) => ({ code: l.code, label: langReady(l) ? l.label : `${l.label} — ${langMissing(l)}`, ready: langReady(l) }));
 export const MAX_RUN_ARTICLES = 300;
 export const MAX_RUN_TOPICS = 60;
 /** Потолок расхода по умолчанию = оценка × 1,3. */

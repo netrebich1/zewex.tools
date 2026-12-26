@@ -6,7 +6,7 @@ import { fashionState, ALL_TEAMS } from "@/lib/fashion/bank";
 import { BANK_PATH, BASE_PATH, articlePath, runPath, sitePath } from "@/lib/fashion/query";
 import { isVertical, type Vertical } from "@/lib/fashion/vertical";
 import { ensureTopicConfig, hasEngine } from "@/lib/fashion/topic";
-import { isPrepMode, retryArticle, type PrepMode } from "@/lib/fashion/article";
+import { COST_CAP_USD, isPrepMode, releaseArticlePhotos, retryArticle, type PrepMode } from "@/lib/fashion/article";
 import { MAX_RUN_TOPICS, canTeam, createRun, resumeRun, runFor, stopRun, teamSite, type RunTopic } from "@/lib/fashion/runs";
 import { queuePublish, relinkSite, siteCategories } from "@/lib/fashion/publish";
 import { ART_TYPES, refreshSite, saveCatMap, readCats, type CatMap } from "@/lib/fashion/site";
@@ -119,13 +119,29 @@ export async function resumeFashionRun(_p: FormState, f: FormData): Promise<Form
 export async function retryFashionArticle(_p: FormState, f: FormData): Promise<FormState> {
   const me = await requireUser();
   const id = String(f.get("id") ?? "");
-  const a = await prisma.fashionArticle.findUnique({ where: { id }, select: { teamId: true, status: true, runId: true } });
+  const a = await prisma.fashionArticle.findUnique({ where: { id }, select: { teamId: true, status: true, runId: true, costUsd: true } });
   if (!a || !canTeam(me, a.teamId)) return { error: "Статья не найдена." };
-  if (a.status !== "error") return { error: "Повторить можно только статью с ошибкой." };
+  if (a.status !== "error" && a.status !== "stopped") return { error: "Повторить можно только статью с ошибкой или остановленную." };
+  if (a.costUsd >= COST_CAP_USD) return { error: `Статья уже потратила $${a.costUsd.toFixed(4)} — это потолок на одну статью ($${COST_CAP_USD.toFixed(2)}). Повтор сразу остановится снова: освободите её фото и запустите тему новым прогоном.` };
   await retryArticle(id);
+  const run = a.runId ? await prisma.fashionRun.findUnique({ where: { id: a.runId }, select: { status: true } }) : null;
   revalidatePath(articlePath(id));
   if (a.runId) revalidatePath(runPath(a.runId));
-  return { ok: "Статья снова в очереди: продолжит с шага, на котором встала." };
+  return { ok: run && run.status !== "running" ? "Статья снова в очереди, но её прогон не идёт: нажмите «Продолжить» на странице прогона." : "Статья снова в очереди: продолжит с шага, на котором встала." };
+}
+
+/** «Освободить фото» у статьи с ошибкой или остановленной: её фото возвращаются в банк, статья при повторе подберёт новые. */
+export async function releaseFashionPhotos(_p: FormState, f: FormData): Promise<FormState> {
+  const me = await requireUser();
+  const id = String(f.get("id") ?? "");
+  const a = await prisma.fashionArticle.findUnique({ where: { id }, select: { teamId: true, status: true, runId: true, wpPostId: true } });
+  if (!a || !canTeam(me, a.teamId)) return { error: "Статья не найдена." };
+  if (a.status !== "error" && a.status !== "stopped") return { error: "Освободить фото можно только у статьи с ошибкой или остановленной." };
+  if (a.wpPostId) return { error: "У статьи уже есть запись на сайте: её фото остаются за ней." };
+  const n = await releaseArticlePhotos(id);
+  revalidatePath(articlePath(id));
+  if (a.runId) revalidatePath(runPath(a.runId));
+  return { ok: n ? `Освобождено фото: ${n}. Они снова доступны другим статьям.` : "У статьи не было занятых фото." };
 }
 
 /** Рубрики сайта для выбора в прогоне (только чтение). `live` — спросить сайт заново, а не кэш. */

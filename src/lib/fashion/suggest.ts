@@ -4,13 +4,13 @@
  * Наружу уходит только текст запроса (ключ темы): ни названий сайтов, ни данных владельца в запросе нет.
  */
 import type { KeysRaw } from "./engine/core";
+import { langOf } from "./lang";
 
-const ABC = [..."абвгдежзіклмнопрстуфхцчшя"];
 const PAUSE_MS = 250;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function suggest(q: string): Promise<string[]> {
-  const u = `https://suggestqueries.google.com/complete/search?client=firefox&hl=uk&gl=ua&ie=utf-8&oe=utf-8&q=${encodeURIComponent(q)}`;
+async function suggest(q: string, hl: string, gl: string): Promise<string[]> {
+  const u = `https://suggestqueries.google.com/complete/search?client=firefox&hl=${hl}&gl=${gl}&ie=utf-8&oe=utf-8&q=${encodeURIComponent(q)}`;
   for (let t = 0; t < 3; t++) {
     try {
       const res = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(15_000) });
@@ -24,12 +24,14 @@ async function suggest(q: string): Promise<string[]> {
   return [];
 }
 
-export async function collectSuggestions(seeds: string[]): Promise<KeysRaw> {
+/** lang — язык статьи (по умолчанию украинский): язык и страна подсказок и алфавит перебора берутся из списка языков (lang.ts). */
+export async function collectSuggestions(seeds: string[], lang = "uk"): Promise<KeysRaw> {
+  const sg = langOf(lang).suggest; const ABC = [...sg.abc];
   const list = seeds.map((s) => s.trim().toLowerCase()).filter(Boolean).slice(0, 4);
   const cnt = new Map<string, number>();
   for (const s of list) {
     for (const q of [s, `${s} `, ...ABC.map((c) => `${s} ${c}`)]) {
-      for (const x0 of await suggest(q)) {
+      for (const x0 of await suggest(q, sg.hl, sg.gl)) {
         const x = x0.trim().toLowerCase().replace(/\s+/g, " ");
         if (x) cnt.set(x, (cnt.get(x) ?? 0) + 1);
       }

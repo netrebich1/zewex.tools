@@ -31,10 +31,12 @@ import { addRunKnowCost, pauseRun, refreshRun, runGate } from "./runState";
 import { bankOf, bankProblem, factsOf, freqOf, gloss, liveOf } from "./bankFiles";
 import { pickPhotos } from "./photos";
 import { collectSuggestions } from "./suggest";
+import { keyOf } from "./keys";
 import { readTopicConfig, type TopicConfig } from "./topic";
 import { articleBody } from "./html";
 import { ANGLES_ON, angleStats, faqPhrases, planAngles, stepFaq, type AnglePlan } from "./engine/angles";
 import { KB_ON, dropPriceIns, kbAudit, kbNiche, planKb } from "./engine/kb";
+import { EDITOR_MODEL, EDITOR_ON, nEdit } from "./engine/edit";
 import { seoReport } from "./seo";
 import { stepMeta, type ArtMeta } from "./meta";
 import { readUrls } from "./site";
@@ -81,7 +83,9 @@ export const DEFAULT_PREP_MODE: PrepMode = isPrepMode(process.env.FASHION_PREP_M
  * в 8 случаях из 10 в трёх нишах из четырёх). Без flex (FASHION_FLEX=off) статья стоит около $0,049 — оценка ниже это учитывает.
  */
 const FX = FLEX_ON ? 1 : 2;
-export const ESTIMATE_TEXT_USD = 0.0175 * FX;
+/** Редактор языка (FASHION_EDITOR=on): замер теста 25.12.2026 — $0,030–0,031 на статью без flex, с flex вдвое меньше. */
+export const ESTIMATE_EDIT_USD = EDITOR_ON ? 0.0155 * FX : 0;
+export const ESTIMATE_TEXT_USD = 0.0175 * FX + ESTIMATE_EDIT_USD;
 export const ESTIMATE_PREP_BY_MODE: Record<PrepMode, number> = { v1: 0.0195 * FX, "vis-lp2": 0.0075 * FX, "vis-cheap": 0.0085 * FX, db: 0.01 * FX, "db-cheap": 0.0035 * FX, "db-lp2": 0.003 * FX };
 export const ESTIMATE_PREP_USD = ESTIMATE_PREP_BY_MODE[DEFAULT_PREP_MODE];
 /** Шаг «метатеги и адрес» и перелинковка при выгрузке — два коротких вызова модели автора, $. */
@@ -102,7 +106,7 @@ const HEADS_ON = process.env.FASHION_HEADS !== "off";
 const LEASE_SECONDS = 15 * 60;
 const MAX_ATTEMPTS = 3;
 
-export const STEPS = ["photos", "tags", "know", "plan", "keys", "draft", "check", "tips", "ins", "blocks", "meta", "render"] as const;
+export const STEPS = ["photos", "tags", "know", "plan", "keys", "draft", "check", "tips", "ins", "blocks", "edit", "meta", "render"] as const;
 export type StepKey = (typeof STEPS)[number];
 export const STEP_LABEL: Record<StepKey, string> = {
   photos: "Фото и карточки",
@@ -115,6 +119,7 @@ export const STEP_LABEL: Record<StepKey, string> = {
   tips: "Порады",
   ins: "Вставки",
   blocks: "Проверка блоков и главного ключа",
+  edit: "Редактор языка",
   meta: "Метатеги и адрес",
   render: "Вёрстка",
 };
@@ -223,6 +228,24 @@ function suggestionsOf(c: Ctx): Promise<KeysRaw> {
     // одежде). Добираем подсказки по хвосту ключа из двух-трёх последних слов.
     const words = c.topic.key.split(/\s+/).filter(Boolean);
     if (got.tails.length < 5 && words.length >= 3) got = await collectSuggestions([...new Set([...seeds, words.slice(-2).join(" "), words.slice(-3).join(" ")])]);
+    // Ключи темы с частотами (таблица FashionKey, язык статьи — пока украинский). Аудит 26.12.2026: у 8 тем из 35 Google дал меньше
+    // 20 подсказок, и хвост встал в 0–3 заголовках из 20. Тогда подсказки добираются по другим формам ключа с частотой, а хвосты
+    // темы с частотой подмешиваются к запасу. Какой хвост какому фото подходит, по-прежнему решает шаг плана: только то, что
+    // буквально видно на карточке фото.
+    const known = await keyOf("uk", c.a.vertical, c.a.core).catch(() => null);
+    if (known && got.tails.length < 20) {
+      const extra = known.alts.filter((x) => x[2] === "uk" && Number(x[1]) > 0).map((x) => String(x[0]).toLowerCase()).filter((q) => !seeds.includes(q)).slice(0, 2);
+      if (extra.length) {
+        const more = await collectSuggestions(extra);
+        const have = new Set(got.tails.map((x) => x.q));
+        got = { ...got, seeds: [...got.seeds, ...more.seeds], tails: [...got.tails, ...more.tails.filter((x) => !have.has(x.q))] };
+      }
+    }
+    if (known?.tails.length) {
+      const have = new Set(got.tails.map((x) => x.q));
+      const add = known.tails.map(([q]) => String(q).trim().toLowerCase()).filter((q) => q && !have.has(q)).slice(0, 40).map((q) => ({ q, n: 1 }));
+      got = { ...got, tails: [...got.tails, ...add] };
+    }
     if (got.tails.length < 5) throw new Error(`подсказки Google: получено ${got.tails.length} — мало, повторю позже`);
     await prisma.fashionTopicConfig.update({ where: { id: c.cfgRowId }, data: { keysRaw: json(got) } });
     return got;
@@ -378,6 +401,11 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
       }
       return { data: { art }, note: `${blocksNote}; ${lastNote(art)}`, model: LP };
     }
+    case "edit": {
+      if (!EDITOR_ON) return { note: "редактор языка выключен", model: "" };
+      const art = await nEdit({ cfg, t: c.topic, keys: data.keys ?? null, call: c.call }, data.art as Art);
+      return { data: { art }, note: lastNote(art), model: EDITOR_MODEL };
+    }
     case "meta": {
       const art = data.art as Art;
       // Занятые адреса: записи сайта (список читается с сайта) и статьи генератора для этого сайта.
@@ -519,6 +547,35 @@ export async function processArticle(first: FashionArticle, shouldStop: () => bo
       return;
     }
   }
+}
+
+/**
+ * Освобождение фото статьи, которая не дописана (ошибка или остановлена): фото снова свободны для других статей команды, а сама
+ * статья возвращается к шагу «фото» (при повторе подберёт фото заново; карточки зрения оплатятся ещё раз, около полцента).
+ * До 26.12.2026 фото такой статьи оставались занятыми навсегда (аудит: 2 статьи держали 36 фото). Расход и журнал шагов сохраняются.
+ */
+export async function releaseArticlePhotos(id: string): Promise<number> {
+  const a = await prisma.fashionArticle.findUnique({ where: { id }, select: { status: true, data: true, error: true, wpPostId: true } });
+  if (!a || !["error", "stopped"].includes(a.status) || a.wpPostId) return 0;
+  const d = readData(a.data);
+  const keep: ArticleData = { n: d.n, slugYear: d.slugYear, prepMode: d.prepMode };
+  const note = "Фото освобождены: при повторе статья подберёт фото заново.";
+  const [gone] = await prisma.$transaction([
+    prisma.fashionPhotoUse.deleteMany({ where: { articleId: id } }),
+    prisma.fashionArticle.updateMany({ where: { id, status: { in: ["error", "stopped"] } }, data: { step: "photos", data: json(keep), usedBank: Prisma.DbNull, error: `${String(a.error ?? "").replace(` ${note}`, "")} ${note}`.trim().slice(0, 2000) } }),
+  ]);
+  return gone.count;
+}
+
+/** Раз в час: статьи, которые стоят с ошибкой или остановлены дольше суток и всё ещё держат фото, фото отдают. */
+export async function releaseStalePhotos(hours = 24): Promise<{ articles: number; photos: number }> {
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT a.id FROM FashionArticle a
+    WHERE a.status IN ('error', 'stopped') AND a.wpPostId IS NULL AND a.finishedAt IS NOT NULL AND a.finishedAt < DATE_SUB(NOW(3), INTERVAL ${hours} HOUR)
+      AND EXISTS (SELECT 1 FROM FashionPhotoUse u WHERE u.articleId = a.id) LIMIT 200`;
+  let photos = 0;
+  for (const r of rows) photos += await releaseArticlePhotos(r.id);
+  return { articles: rows.length, photos };
 }
 
 /** Повтор статьи с ошибкой или остановленной: с того шага, где она встала. Потолок расхода остаётся прежним. */
