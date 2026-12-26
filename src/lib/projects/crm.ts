@@ -115,7 +115,7 @@ async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; 
     const s = get(dom(r.site));
     add(s.r, r.day, r.revenue);
     add(s.rs.get(r.source) ?? s.rs.set(r.source, new Map()).get(r.source)!, r.day, r.revenue);
-    if (r.source === "ezoic" || r.source === "mediavine") { if (r.visits != null) add(s.ez, r.day, r.visits); } else if (r.pageviews != null) add(s.ad, r.day, r.pageviews);
+    if (r.source === "ezoic" || r.source === "mediavine") { if (r.visits != null) add(s.ez, r.day, r.visits); } else if (r.source !== "idealmedia" && r.pageviews != null) add(s.ad, r.day, r.pageviews);
     if (r.day > s.rDay) s.rDay = r.day;
     if (r.day > (lastBySource.get(r.source) ?? "")) lastBySource.set(r.source, r.day);
   }

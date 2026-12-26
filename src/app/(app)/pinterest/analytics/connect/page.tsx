@@ -47,7 +47,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
         <div className="help mt-2">Второй аккаунт AdSense — нажмите кнопку ещё раз и выберите другой Google-аккаунт. Тот же аккаунт повторно — просто обновит доступ. Доход сайта всё равно попадает той команде, чей это сайт в портале; команда здесь важна только для сайтов, которых в портале нет.</div>
       </Card>
 
-      <Card title="Подключённые аккаунты" className="mt-4" description="Ezoic и Mediavine добавляются ключом в «Заливка → Настройки → Доходы» (у них нет входа через Google).">
+      <Card title="Подключённые аккаунты" className="mt-4" description="Ezoic и Mediavine добавляются ключом в «Заливка → Настройки → Доходы» (у них нет входа через Google). IdealMedia передаёт закладка: «Заливка → IdealMedia» (/pinterest/uploader/idealmedia).">
         {!accounts.length ? <div className="help">Пока ничего не подключено.</div> : (
           <div className="divide-y divide-line">
             {accounts.map((a) => {

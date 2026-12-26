@@ -16,7 +16,7 @@ import { suggestProfiles } from "@/lib/uploader/match";
 import { setFor } from "@/lib/uploader/sets";
 import { agentTeamId, agentTeamOptions, profileAllowed, profileScope, teamTokenRows } from "@/lib/uploader/teams";
 import { metrikaCounters } from "@/lib/projects/stats";
-import { ezoicDomains, mediavineKeyInfo, mediavineSites } from "@/lib/projects/revenue";
+import { ezoicDomains, mediavineKeyInfo, mediavineSites, siteTeams } from "@/lib/projects/revenue";
 import { PL_PERIODS, proxyTeamIds } from "@/lib/uploader/proxyline";
 
 export type FormState = { error?: string; ok?: string };
@@ -424,6 +424,59 @@ export async function addMediavineAccountAction(_p: FormState, f: FormData): Pro
 /** Закладка «Ключ Mediavine → портал»: ключ пришёл со страницы кабинета; команда нужна только для нового аккаунта. */
 export async function saveMediavineKeyAction(key: string, teamId = ""): Promise<MvKeyResult> {
   return saveMediavineKey(await requireUploader(), String(key ?? "").slice(0, 2000), String(teamId ?? ""), "");
+}
+
+export type ImResult = { ok?: string; error?: string; needTeam?: boolean };
+
+/**
+ * Закладка «IdealMedia → портал»: в кабинете IdealMedia закладка читает заработок и просмотры по сайтам за каждый день
+ * (последние ~95 дней) и передаёт сюда. Аккаунт IdealMedia один на клиента кабинета; новый — спрашиваем команду (как у Mediavine).
+ * Присланные дни перезаписываются целиком. payload: { c: id клиента или "", d: { "YYYY-MM-DD": [[домен, заработок, просмотры], …] } }.
+ */
+export async function saveIdealmediaAction(payload: string, teamId = ""): Promise<ImResult> {
+  const me = await requireUploader();
+  if (!me.superAdmin) return { error: "Доходы сетей передаёт только главный администратор" };
+  let p: { c?: unknown; d?: unknown };
+  try { p = JSON.parse(String(payload ?? "")); } catch { return { error: "Данные от закладки повреждены. Нажмите закладку в кабинете IdealMedia ещё раз." }; }
+  const client = /^\d{1,12}$/.test(String(p.c ?? "")) ? String(p.c) : "";
+  const rows: Array<{ day: string; site: string; revenue: number; pageviews: number }> = [];
+  const days: string[] = [];
+  for (const [day, list] of Object.entries((p.d ?? {}) as Record<string, unknown>)) {
+    if (!/^20\d\d-\d\d-\d\d$/.test(day) || !Array.isArray(list)) continue;
+    days.push(day);
+    for (const x of list) {
+      if (!Array.isArray(x)) continue;
+      const site = String(x[0] ?? "").trim().toLowerCase().replace(/^www\./, "");
+      const revenue = Number(x[1]), pageviews = Math.round(Number(x[2]));
+      if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(site) || !Number.isFinite(revenue) || !Number.isFinite(pageviews)) continue;
+      if (revenue > 0 || pageviews > 0) rows.push({ day, site, revenue: Math.round(revenue * 10_000) / 10_000, pageviews });
+    }
+  }
+  if (!days.length) return { error: "Закладка не прислала ни одного дня. Войдите в кабинет IdealMedia и нажмите закладку ещё раз." };
+  const hint = client ? `клиент ${client}` : "idealmedia";
+  const same = await prisma.prjRevAccount.findFirst({ where: { source: "idealmedia", ...(client ? { hint } : {}) }, select: { id: true, teamId: true } });
+  if (!same) {
+    if (!teamId) return { needTeam: true };
+    if (!(await prisma.team.findUnique({ where: { id: teamId }, select: { id: true } }))) return { error: "Команда не найдена" };
+  }
+  try {
+    const acc = same ?? await prisma.prjRevAccount.create({ data: { teamId, source: "idealmedia", label: `IdealMedia ${client || ""}`.trim(), hint, secretEnc: encryptSecret("bookmark"), updatedById: me.id }, select: { id: true, teamId: true } });
+    const teams = await siteTeams();
+    const teamOf = (site: string) => teams.get(site) ?? acc.teamId;
+    const data = [...new Map(rows.map((r) => [`${r.site}|${r.day}`, r])).values()].map((r) => ({ ...r, accountId: acc.id, source: "idealmedia", teamId: teamOf(r.site) }));
+    await prisma.$transaction(async (tx) => {
+      await tx.prjRevStat.deleteMany({ where: { accountId: acc.id, day: { in: days } } });
+      for (let i = 0; i < data.length; i += 2000) await tx.prjRevStat.createMany({ data: data.slice(i, i + 2000) });
+    }, { timeout: 60_000 });
+    const names = new Map((await prisma.team.findMany({ select: { id: true, name: true } })).map((t) => [t.id, t.name]));
+    const perSite = new Map<string, number>(); for (const r of data) perSite.set(r.site, (perSite.get(r.site) ?? 0) + 1);
+    const sites = [...perSite].map(([site, n]) => ({ site, days: n, team: names.get(teamOf(site)) ?? "", ...(teams.has(site) ? {} : { unknown: true }) })).slice(0, 500);
+    await prisma.prjRevAccount.update({ where: { id: acc.id }, data: { lastSyncAt: new Date(), lastTryAt: new Date(), lastError: null, sites, updatedById: me.id } });
+    refresh(`${BASE}/idealmedia`, "/pinterest/analytics/connect");
+    const total = data.reduce((s, r) => s + r.revenue, 0);
+    const sorted = [...days].sort();
+    return { ok: `Принято: ${days.length} дн. (${sorted[0]} — ${sorted[sorted.length - 1]}), сайтов с данными ${perSite.size}, заработок за эти дни $${total.toFixed(2)}.` };
+  } catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
 }
 
 /** Отключить аккаунт рекламной сети: удаляется запись и все собранные по нему дни. */

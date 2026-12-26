@@ -8,7 +8,7 @@ type Line = { name: string; color: string; data: Num[] };
 type Row = { key: string; title: string; hint: string; fmt: (n: number) => string; lines: Line[]; /** как считать итог за период: сумма рядов или доля (числитель / знаменатель) */ total: (from: number, to: number) => Num };
 
 const addD = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-const NET: Record<string, [string, string]> = { ezoic: ["Ezoic", "#0e6245"], adsense: ["AdSense", "#2563eb"], mediavine: ["Mediavine", "#b45309"] };
+const NET: Record<string, [string, string]> = { ezoic: ["Ezoic", "#0e6245"], adsense: ["AdSense", "#2563eb"], mediavine: ["Mediavine", "#b45309"], idealmedia: ["IdealMedia", "#7c3aed"] };
 const pc = (n: number) => `${n.toFixed(n < 1 ? 2 : 1).replace(".", ",")}%`;
 const C = { blue: "#2563eb", sky: "#0891b2", red: "#c8232c", rose: "#db2777", violet: "#7c3aed", amber: "#b45309", green: "#0e6245", ink: "var(--color-ink)" };
 

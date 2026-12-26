@@ -10,7 +10,7 @@ type Period = "d" | "w" | "m";
 const VIEWS: [View, string][] = [["traffic", "Трафик"], ["revenue", "Доход"], ["upload", "Заливка"], ["pins", "Пины"]];
 const PERIODS: [Period, string][] = [["d", "День"], ["w", "7 дней"], ["m", "30 дней"]];
 const PREV: Record<Period, "dp" | "wp" | "mp"> = { d: "dp", w: "wp", m: "mp" };
-const NET: Record<string, [string, string]> = { ezoic: ["Ezoic", "#0e6245"], adsense: ["AdSense", "#2563eb"], mediavine: ["Mediavine", "#b45309"] };
+const NET: Record<string, [string, string]> = { ezoic: ["Ezoic", "#0e6245"], adsense: ["AdSense", "#2563eb"], mediavine: ["Mediavine", "#b45309"], idealmedia: ["IdealMedia", "#7c3aed"] };
 const UP_TONE: Record<UpDay["state"], string> = { ok: "bg-ok-soft text-ok", fail: "bg-danger-soft text-danger", wait: "bg-warn-soft text-warn", skip: "bg-warn-soft text-warn", none: "bg-ink/5 text-muted" };
 
 const cur = (c: Cmp, p: Period) => c[p];

@@ -23,7 +23,9 @@ export const REVENUE_TAB = "Доходы";
 const TZ = process.env.SHEETS_TZ || "Europe/Kyiv";
 const KEEP_DAYS = 75;
 const SYNC_EVERY_MS = 6 * 60 * 60_000;
-export const SOURCE_LABEL: Record<string, string> = { ezoic: "Ezoic", adsense: "AdSense", mediavine: "Mediavine" };
+export const SOURCE_LABEL: Record<string, string> = { ezoic: "Ezoic", adsense: "AdSense", mediavine: "Mediavine", idealmedia: "IdealMedia" };
+/** Сети, которые портал сам не опрашивает: данные приносит закладка из браузера владельца (IdealMedia — кабинет без API-ключа). */
+export const BOOKMARK_SOURCES = new Set(["idealmedia"]);
 
 const dom = (s: string | null | undefined) => (s || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "").trim();
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -326,7 +328,7 @@ async function fetchAdsense(refreshToken: string): Promise<Fetched> {
 // ───────────────────────────── Сбор ─────────────────────────────
 
 /** Домен → команда сайта в портале (все команды): доступы к сайтам, затем сайты пинов, статей и блога. */
-async function siteTeams(): Promise<Map<string, string>> {
+export async function siteTeams(): Promise<Map<string, string>> {
   const [access, pin, art, blog] = await Promise.all([
     prisma.siteAccess.findMany({ select: { baseUrl: true, name: true, teamId: true } }),
     prisma.pinSite.findMany({ select: { name: true, teamId: true } }),
@@ -346,6 +348,7 @@ export type RevSync = { sites: number; withData: number; days: number; failed: s
 export async function syncAccount(id: string): Promise<RevSync> {
   const acc = await prisma.prjRevAccount.findUnique({ where: { id } });
   if (!acc) throw new Error("аккаунт не найден");
+  if (BOOKMARK_SOURCES.has(acc.source)) throw new Error("эту сеть приносит закладка из браузера, портал её сам не опрашивает");
   await prisma.prjRevAccount.update({ where: { id }, data: { lastTryAt: new Date() } });
   try {
     const secret = decryptSecret(acc.secretEnc);
@@ -379,7 +382,7 @@ export async function revenueTick(now = new Date()): Promise<{ synced: string[];
   busy = true;
   const synced: string[] = [], errors: string[] = [];
   try {
-    for (const a of await prisma.prjRevAccount.findMany({ select: { id: true, source: true, label: true, lastSyncAt: true, lastTryAt: true } })) {
+    for (const a of await prisma.prjRevAccount.findMany({ where: { source: { notIn: [...BOOKMARK_SOURCES] } }, select: { id: true, source: true, label: true, lastSyncAt: true, lastTryAt: true } })) {
       const due = !a.lastSyncAt || now.getTime() - a.lastSyncAt.getTime() >= SYNC_EVERY_MS;
       if (!due || (a.lastTryAt && now.getTime() - a.lastTryAt.getTime() < 60 * 60_000)) continue;
       try { const r = await syncAccount(a.id); synced.push(`${a.source} «${a.label}»: сайтов с данными ${r.withData}/${r.sites}, строк ${r.days}${r.failed.length ? `, не собраны ${r.failed.length}` : ""}`); }
@@ -424,6 +427,7 @@ function revSeries(rows: RevRow[]): { by: Map<string, S>; end: string } {
   for (const r of rows) {
     const s = by.get(r.site) ?? by.set(r.site, blank(r.site)).get(r.site)!;
     add(s.all, r.day, r.revenue);
+    if (r.source === "idealmedia") { if (r.day > lastAny) lastAny = r.day; continue; } // только в общий доход: своих визитов для RPM не даёт
     if (r.source === "ezoic" || r.source === "mediavine") { s.hasEz = true; add(s.ez, r.day, r.revenue); if (r.visits != null) add(s.vis, r.day, r.visits); if (r.day > s.lastEz) s.lastEz = r.day; }
     else { s.hasAd = true; add(s.ad, r.day, r.revenue); if (r.pageviews != null) add(s.pv, r.day, r.pageviews); }
     if (r.day > lastAny) lastAny = r.day;

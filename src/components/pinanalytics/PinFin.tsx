@@ -9,7 +9,7 @@ const nf = (n: number) => Math.round(n).toLocaleString("ru-RU");
 const MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
 const mName = (m: string) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
 const mShort = (m: string) => `${MONTHS[Number(m.slice(5)) - 1].slice(0, 3)} ${m.slice(2, 4)}`;
-const NETS: [string, string, string][] = [["ezoic", "Ezoic", "#0e6245"], ["adsense", "AdSense", "#2563eb"], ["mediavine", "Mediavine", "#b45309"]];
+const NETS: [string, string, string][] = [["ezoic", "Ezoic", "#0e6245"], ["adsense", "AdSense", "#2563eb"], ["mediavine", "Mediavine", "#b45309"], ["idealmedia", "IdealMedia", "#7c3aed"]];
 /** Группа расхода: новые статьи / мешап / блог / пины / прочее. */
 const group = (c: { tool: string; kind: string }) => (c.tool === "pins" ? "pins" : c.tool === "blog" ? "blog" : c.tool === "articles" ? (c.kind === "Мешап" ? "mash" : "art") : "other");
 const GROUPS: [string, string, string][] = [["art", "Новые статьи", "#7c3aed"], ["mash", "Мешап", "#db2777"], ["blog", "Блог", "#0891b2"], ["pins", "Пины", "#c8232c"], ["other", "Прочее", "#78716c"]];
