@@ -132,6 +132,14 @@ export function metaContent(html: string, name: string): string {
   return decodeEntities(b ?? "");
 }
 
+/** HTML страницы до второго <h1>: всё, что ниже, — другая статья. */
+export function ownArticle(clean: string): string {
+  const first = clean.search(/<h1\b/i);
+  if (first < 0) return clean;
+  const rest = clean.slice(first + 3).search(/<h1\b/i);
+  return rest < 0 ? clean : clean.slice(0, first + 3 + rest);
+}
+
 /** Разбор уже загруженного HTML страницы (чистая функция, удобно для тестов). */
 export function parsePageMeta(html: string): PageMeta {
   const clean = stripScripts(html);
@@ -140,7 +148,9 @@ export function parsePageMeta(html: string): PageMeta {
   const h1Match = clean.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
   const title = stripTags(titleMatch?.[1] || ogTitle || "").slice(0, 300);
   const h1 = stripTags(h1Match?.[1] || "").slice(0, 300);
-  const { imageCount, sectionImageCount } = countImages(clean);
+  // Тема может дорисовать под статьёй соседние записи целиком (автоподгрузка, у каждой свой <h1>): фото считаем только
+  // до второго <h1>, иначе число идей на пине — сумма по 3–4 статьям (owixiwo.com, 26.12: 110–140 вместо 30).
+  const { imageCount, sectionImageCount } = countImages(ownArticle(clean));
   const lang = clean.match(/<html\b[^>]*\blang\s*=\s*["']?([a-zA-Z-]{2,10})/i)?.[1]?.toLowerCase();
   const ogImage = metaContent(clean, "og:image") || metaContent(clean, "twitter:image");
   const meta: PageMeta = { title, h1, imageCount, sectionImageCount, structure: analyzeHtml(html) };
