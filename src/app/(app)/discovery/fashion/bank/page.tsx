@@ -10,7 +10,7 @@ import { ALL_TEAMS, BIG_WIDTH, PHOTOS_PER_ARTICLE } from "@/lib/fashion/bank";
 import { BANK_PATH, MAX_ROWS, MIN_OPTIONS, SORTS, articlesPath, loadBank, newRunPath, parseFilter, teamOptions } from "@/lib/fashion/query";
 import { teamSites, topicLeft, topicUsage } from "@/lib/fashion/runs";
 import { hasEngine } from "@/lib/fashion/topic";
-import { KEY_LANGS, VOLUME_STEPS, keysOf, volumeSummary } from "@/lib/fashion/keys";
+import { KEY_LANGS, VOLUME_STEPS, featureSummary, featureTopics, keysOf, volumeSummary } from "@/lib/fashion/keys";
 import { VERTICAL_LABEL } from "@/lib/fashion/vertical";
 import { fmtDate } from "@/lib/utils";
 
@@ -35,6 +35,7 @@ export default async function FashionBankPage({ searchParams }: { searchParams: 
   };
   const [volumes, keysUk, keysCs] = await Promise.all([volumeSummary(filter.teamId), keysOf("uk", filter.vertical, rows.map((r) => r.core)), keysOf("cs", filter.vertical, rows.map((r) => r.core))]);
   const keyCell = (k: { key: string; volume: number; volumeAlt: number } | undefined) => (k ? <><span className="[overflow-wrap:anywhere]">{k.key}</span><div className="help tabular-nums">{num(k.volume)}{k.volumeAlt > k.volume ? ` (${num(k.volumeAlt)})` : ""}</div></> : <span className="text-muted">—</span>);
+  const [fSum, fUk, fCs] = oneTeam ? await Promise.all([featureSummary(filter.teamId), featureTopics(filter.teamId, "uk", filter.vertical), featureTopics(filter.teamId, "cs", filter.vertical)]) : [[], [], []];
   const pending = !!state?.requestedAt && (!state.builtAt || state.requestedAt > state.builtAt);
   const engine = hasEngine(filter.vertical);
   const all = summary.reduce((a, s) => ({ topics: a.topics + (s.row?.topics ?? 0), cap: a.cap + (s.row?.capacityTopics ?? 0) }), { topics: 0, cap: 0 });
@@ -133,6 +134,60 @@ export default async function FashionBankPage({ searchParams }: { searchParams: 
                 </tbody>
               </table>
             </div>
+          </Card>
+        </div>
+      )}
+
+      {fSum.length > 0 && (
+        <div className="mt-4">
+          <Card title="Темы по разбору фото: объём по частоте" description="Запрос страны разобран на признаки (цвет, форма, вещь, длина…), и под этот набор признаков найдены свободные крупные фото команды по их разбору — независимо от того, под каким ключом фото когда-то публиковалось. Так появляются темы, которых в банке нет («карамельный блонд», «молочные ногти»). «Статей» — сколько отведено на тему: фото в пределах языка идёт в одну статью, более точной теме фото достаются раньше общей; на один запрос — от 1 статьи (частота до 50) до 10 (от 5 000). Фото делятся с темами банка выше, поэтому эти статьи с ними не складываются. Писать по этим темам генератор пока не умеет — это следующий пакет.">
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Частота запроса в месяц</th>
+                    {fSum.map((s) => <th key={s.lang}>{KEY_LANGS.find((l) => l.code === s.lang)?.label}: тем / статей</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {fSum[0].bands.map((b, i) => (
+                    <tr key={b.label}>
+                      <td>{b.label}</td>
+                      {fSum.map((s) => <td key={s.lang} className="tabular-nums">{num(s.bands[i].topics)} / <b>{num(s.bands[i].articles)}</b></td>)}
+                    </tr>
+                  ))}
+                  <tr className="font-semibold">
+                    <td>Всего</td>
+                    {fSum.map((s) => <td key={s.lang} className="tabular-nums">{num(s.topics)} / {num(s.articles)}</td>)}
+                  </tr>
+                  <tr className="text-muted">
+                    <td>По тематикам, статей</td>
+                    {fSum.map((s) => <td key={s.lang}>{s.byVertical.map((v) => `${VERTICAL_LABEL[v.vertical as keyof typeof VERTICAL_LABEL] ?? v.vertical} ${num(v.articles)}`).join(" · ")}</td>)}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            {[["Украина", fUk] as const, ["Чехия", fCs] as const].filter(([, list]) => list.length > 0).map(([label, list]) => (
+              <details key={label} className="mt-3">
+                <summary className="cursor-pointer text-[13.5px] font-medium">{label}, {VERTICAL_LABEL[filter.vertical]}: {list.length} самых частотных тем</summary>
+                <div className="table-wrap mt-2">
+                  <table className="table">
+                    <thead><tr><th>Запрос</th><th>Частота</th><th>Признаки фото</th><th>Свободных фото</th><th>Статей</th></tr></thead>
+                    <tbody>
+                      {list.map((t) => (
+                        <tr key={t.id}>
+                          <td className="[overflow-wrap:anywhere]">{t.key}{t.generic && <span className="ml-2"><Badge tone="warn">общее товарное слово</Badge></span>}</td>
+                          <td className="tabular-nums">{num(t.volume)}</td>
+                          <td className="text-muted">{t.features.replace(/\+/g, " + ")}</td>
+                          <td className="tabular-nums">{num(t.photos)}</td>
+                          <td className="tabular-nums font-semibold">{num(t.articles)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            ))}
           </Card>
         </div>
       )}

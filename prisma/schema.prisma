@@ -5536,3 +5536,30 @@ model FashionKey {
   @@unique([lang, vertical, core])
   @@index([lang, vertical, volume])
 }
+
+/// Fashion генератор: темы по разбору фото («ключ страны → признаки → фото»). Тема — набор признаков (цвет, форма, вещь…),
+/// под который в стране есть запрос с частотой, а у команды — свободные крупные фото с такими признаками в разборе (ArtPhoto.facts).
+/// Считается на ПК (keyword-data/features/match.py), загружается scripts/fashion/import-feature-topics.ts.
+model FashionFeatureTopic {
+  id        String   @id @default(uuid()) @db.Char(36)
+  teamId    String   @db.VarChar(32)
+  lang      String   @db.VarChar(8)
+  vertical  String   @db.VarChar(16)
+  /// Признаки через «+» в алфавитном порядке: «almond+red»
+  features  String   @db.VarChar(160)
+  /// Самый частотный запрос страны с этим набором признаков
+  key       String   @db.VarChar(191)
+  volume    Int      @default(0)
+  sumVolume Int      @default(0)
+  /// Свободных фото под тему на момент подсчёта и сколько статей на них отведено (фото в пределах языка идёт в одну статью)
+  photos    Int      @default(0)
+  articles  Int      @default(0)
+  /// Одно общее товарное слово («футболка») без уточнений
+  generic   Boolean  @default(false)
+  /// Другие запросы темы: [[фраза, частота]]
+  alts      Json?
+  updatedAt DateTime @updatedAt
+
+  @@unique([teamId, lang, vertical, features])
+  @@index([teamId, lang, volume])
+}

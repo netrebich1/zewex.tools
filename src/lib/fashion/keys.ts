@@ -53,3 +53,27 @@ export async function volumeSummary(teamId: string): Promise<VolumeRow[]> {
     }))
     .sort((a, b) => a.lang.localeCompare(b.lang) || VERTICALS.indexOf(a.vertical) - VERTICALS.indexOf(b.vertical));
 }
+
+/** Диапазоны частоты главного запроса темы для сводки «тем по разбору фото»: [от, до, подпись]. */
+export const VOLUME_BANDS: Array<[number, number, string]> = [[5000, 1e9, "от 5 000"], [1000, 4999, "1 000–4 999"], [300, 999, "300–999"], [100, 299, "100–299"], [50, 99, "50–99"], [1, 49, "1–49"]];
+export type FeatureBand = { label: string; topics: number; articles: number };
+export type FeatureSummary = { lang: string; topics: number; articles: number; bands: FeatureBand[]; byVertical: Array<{ vertical: string; topics: number; articles: number }> };
+
+/** Темы по разбору фото (FashionFeatureTopic): сколько тем и статей в каждом диапазоне частоты, по странам. */
+export async function featureSummary(teamId: string): Promise<FeatureSummary[]> {
+  const rows = await prisma.fashionFeatureTopic.findMany({ where: { teamId, articles: { gt: 0 } }, select: { lang: true, vertical: true, volume: true, articles: true } });
+  return KEY_LANGS.map((l) => {
+    const mine = rows.filter((r) => r.lang === l.code);
+    const verts = new Map<string, { topics: number; articles: number }>();
+    for (const r of mine) { const v = verts.get(r.vertical) ?? { topics: 0, articles: 0 }; v.topics++; v.articles += r.articles; verts.set(r.vertical, v); }
+    return {
+      lang: l.code, topics: mine.length, articles: mine.reduce((a, r) => a + r.articles, 0),
+      bands: VOLUME_BANDS.map(([lo, hi, label]) => { const b = mine.filter((r) => r.volume >= lo && r.volume <= hi); return { label, topics: b.length, articles: b.reduce((a, r) => a + r.articles, 0) }; }),
+      byVertical: [...verts].map(([vertical, v]) => ({ vertical, ...v })).sort((a, b) => b.articles - a.articles),
+    };
+  }).filter((s) => s.topics > 0);
+}
+/** Самые частотные темы по разбору фото для тематики и языка. */
+export async function featureTopics(teamId: string, lang: string, vertical: string, take = 60) {
+  return prisma.fashionFeatureTopic.findMany({ where: { teamId, lang, vertical, articles: { gt: 0 } }, orderBy: { volume: "desc" }, take, select: { id: true, key: true, features: true, volume: true, photos: true, articles: true, generic: true } });
+}
