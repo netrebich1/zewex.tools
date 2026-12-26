@@ -32,7 +32,7 @@ export default async function NewFashionRunPage({ searchParams }: { searchParams
   if (site && vertical) {
     const [bank, usage, cfgs] = await Promise.all([
       prisma.fashionTopic.findMany({ where: { teamId, vertical, photosBig: { gte: PHOTOS_PER_ARTICLE } }, orderBy: [{ photosBig: "desc" }, { core: "asc" }], take: MAX_TOPICS_SHOWN, select: { core: true, photosBig: true, examples: true } }),
-      topicUsage(teamId, vertical, site.id),
+      topicUsage(teamId, vertical, site.id, lang),
       prisma.fashionTopicConfig.findMany({ where: { teamId, vertical }, select: { core: true, ukKey: true, know: true } }),
     ]);
     // Ключ темы на языке прогона из таблицы частот (SEMrush): подставляется, пока у темы нет своей настройки.

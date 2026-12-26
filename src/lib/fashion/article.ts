@@ -283,11 +283,11 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
       if (data.photos?.length === nOf(data)) return { note: "фото уже подобраны", model: L6 };
       let saved: Ph20[] = [];
       const r = await pickPhotos({
-        teamId: a.teamId, vertical, core: a.core, cfg, t: c.topic, seq: a.seq, call: c.call, cards: prep.cards, count: nOf(data),
+        teamId: a.teamId, vertical, core: a.core, cfg, t: c.topic, seq: a.seq, lang: a.lang, call: c.call, cards: prep.cards, count: nOf(data),
         commit: async (photos) => {
           saved = photos;
           await prisma.$transaction([
-            prisma.fashionPhotoUse.createMany({ data: photos.map((p) => ({ teamId: a.teamId, siteId: a.siteId, sha256: String(p.sha), articleId: a.id, artPhotoId: p.id, position: p.k })) }),
+            prisma.fashionPhotoUse.createMany({ data: photos.map((p) => ({ teamId: a.teamId, lang: a.lang, siteId: a.siteId, sha256: String(p.sha), articleId: a.id, artPhotoId: p.id, position: p.k })) }),
             prisma.fashionArticle.update({ where: { id: a.id }, data: { data: json({ ...data, topic: c.topic, photos }) } }),
           ]);
         },
@@ -408,7 +408,8 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
         const phrases = [...new Set([...(data.keys?.clean ?? []), ...(data.keys?.general ?? [])].map((x) => String(x).trim()).filter(Boolean))];
         const [kr, fr] = await Promise.all([
           stepKinds({ cfg, call: c.call }, LP, { main, phrases, know, heads }).catch(() => ({ kinds: null, cost: 0, sec: 0, note: "блок «види»: сбой вызова" })),
-          stepFaq({ cfg, call: c.call }, LP, { main, phrases: faqPhrases(freqOf(main), data.keys?.clean ?? [], main), know, intro: String(art.w1?.intro ?? ""), heads, paras: secs.map((s) => String(s.p ?? "")) }).catch(() => ({ faq: [], cost: 0, sec: 0, note: "вопросы и ответы: сбой вызова" })),
+          // вопросы — из всего запаса подсказок темы (вопросительные фразы по числу повторов), а не только из хвостов, вставших в заголовки
+          stepFaq({ cfg, call: c.call }, LP, { main, phrases: faqPhrases([...freqOf(main), ...(await suggestionsOf(c).then((r) => r.tails, () => []))], data.keys?.clean ?? [], main), know, intro: String(art.w1?.intro ?? ""), heads, paras: secs.map((s) => String(s.p ?? "")) }).catch(() => ({ faq: [], cost: 0, sec: 0, note: "вопросы и ответы: сбой вызова" })),
         ]);
         if (kr.kinds) art.w2.kinds = kr.kinds;
         if (fr.faq.length) art.w2.faq = fr.faq;

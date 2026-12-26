@@ -16,7 +16,7 @@ import { countForm, isThingKey, type NCfg, type NTopic } from "./cfg";
 import { has, tok } from "../seo";
 import { ANGLES_VS, ANGLE_SYS, angleFlags, angleTask, dropTwins, isQuestionKey, isReversed, secondForm, vsOpeners, type AnglePlan, type Freq } from "./angles";
 import { KB_SYS, kbFlags } from "./kb";
-import { TEXT_V2, authorV2, introV2, tipsV2 } from "./v2";
+import { TEXT_V2, adviceV2, authorV2, introV2, tipsV2 } from "./v2";
 
 export const LP = "openai/gpt-6-luna-pro";
 export const L6 = "openai/gpt-6-luna";
@@ -418,7 +418,7 @@ export async function nDraft(E: Engine, an = 1): Promise<Art> {
       }
       const shape = V.includes("M") ? `\nхід абзацу (вказівка тобі, у текст її слова не йдуть): ${moveText(mv)}\nзразки ходу (про інше; не переписуй):\n${lv.map((b) => `- ${b.text}`).join("\n")}` : V.includes("R") ? "" : `\nзачин абзацу: ${cfg.opens[(ii * 3 + an) % cfg.opens.length]}\nфінал абзацу: ${cfg.ends[((ii + 1) * 3 + an) % cfg.ends.length]}`;
       // v2: ход с образцами — в каждом втором абзаце, проверка — в трёх абзацах на 20 секций, без «роли» и сцены на выбор.
-      if (v2) return `${cfg.unit} ${i + 1} (заголовок секції: «${h2of(k)}»)\n${card20(ps, k)}${ii % 2 === 0 && lv.length ? shape : ""}${ii % 7 === 3 ? `\n${checkLine}` : ""}`;
+      if (v2) return `${cfg.unit} ${i + 1} (заголовок секції: «${h2of(k)}»)\n${card20(ps, k)}${ii % 2 === 0 && lv.length ? shape : ""}${ii % 7 === 3 ? `\n${checkLine}` : ii % 3 === 1 ? `\nадресна порада (одне речення в цьому абзаці): ${adviceV2(cfg, ii, an)}` : ""}`;
       return `${cfg.unit} ${i + 1} (заголовок секції: «${h2of(k)}»)\n${card20(ps, k)}${shape}${vline}${ii % 3 === 0 ? `\n${checkLine}` : ""}${sceneLine}` + (lv.length && !V.includes("M") ? `\nживі фрази-зразки (не переписуй):\n${lv.map((b) => `- ${b.text}`).join("\n")}` : "");
     }).join("\n\n");
     // Учёт использованного: что из бытовых ситуаций уже было в написанной части (считает код по словарю ниши).

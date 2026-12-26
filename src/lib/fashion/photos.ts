@@ -93,7 +93,7 @@ function hash(s: string): number {
 }
 
 /** Все свободные фото темы у команды, уже в порядке показа модели зрения: сначала разные статьи, разные признаки и разные источники. */
-export async function topicCandidates(p: { teamId: string; vertical: Vertical; core: string; cfg: NCfg; seq: number }): Promise<{ list: Candidate[]; articles: number; total: number }> {
+export async function topicCandidates(p: { teamId: string; vertical: Vertical; core: string; cfg: NCfg; seq: number; lang?: string }): Promise<{ list: Candidate[]; articles: number; total: number }> {
   const arts = await prisma.$queryRaw<Array<{ id: string; keyword: string; number: number | null; mashup: bigint | number }>>(Prisma.sql`
     SELECT a.id, a.keyword, r.number, (c.articleId IS NOT NULL OR r.forCopy = 1) AS mashup
     FROM Article a
@@ -143,7 +143,7 @@ export async function topicCandidates(p: { teamId: string; vertical: Vertical; c
   for (let i = 0; i < shas.length; i += 1000) {
     const part = shas.slice(i, i + 1000);
     const [used, skipped] = await Promise.all([
-      prisma.fashionPhotoUse.findMany({ where: { teamId: p.teamId, sha256: { in: part } }, select: { sha256: true } }),
+      prisma.fashionPhotoUse.findMany({ where: { teamId: p.teamId, lang: p.lang ?? "uk", sha256: { in: part } }, select: { sha256: true } }),
       prisma.fashionPhotoSkip.findMany({ where: { teamId: p.teamId, vertical: p.vertical, core: p.core, sha256: { in: part } }, select: { sha256: true } }),
     ]);
     for (const r of [...used, ...skipped]) busy.add(r.sha256);
@@ -210,7 +210,7 @@ export type CardSource = "db" | "vision";
  * Подбирает 20 фото и закрепляет их за статьёй (`commit` выполняется под той же блокировкой, что и подбор).
  * Ошибка «мало фото» — если подтверждённых меньше 20.
  */
-export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: string; cfg: NCfg; t: NTopic; seq: number; call: CallJson; cards: CardSource; count?: number; commit: (photos: Ph20[]) => Promise<void> }): Promise<PickResult> {
+export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: string; cfg: NCfg; t: NTopic; seq: number; lang?: string; call: CallJson; cards: CardSource; count?: number; commit: (photos: Ph20[]) => Promise<void> }): Promise<PickResult> {
   const N = Math.max(5, Math.min(40, Math.round(p.count ?? PHOTOS_PER_ARTICLE)));
   return exclusive(p.teamId, async () => {
     const { list, articles, total } = await topicCandidates(p);

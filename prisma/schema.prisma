@@ -5378,6 +5378,8 @@ model FashionArticle {
   vertical    String    @db.VarChar(16)
   core        String    @db.VarChar(191)
   ukKey       String    @db.VarChar(191)
+  /// Язык статьи (как у прогона); от него зависит учёт занятых фото и счёт «написано по теме»
+  lang        String    @default("uk") @db.VarChar(8)
   /// Номер статьи по теме у команды (1, 2, 3…): от него зависят раскладка порад и вставок и «ходы» абзацев
   seq         Int       @default(1)
   /// pending | processing | done | error | stopped (остановлена по потолку расхода)
@@ -5447,6 +5449,9 @@ model FashionPhotoUse {
   id         String         @id @default(uuid()) @db.Char(36)
   teamId     String         @db.VarChar(32)
   sha256     String         @db.VarChar(64)
+  /// Язык статьи. Фото занято в пределах языка: один файл — одна статья команды на украинском и одна на чешском
+  /// (слово владельца 26.12.2026: «ограничение в рамках языковой группы, а не всего инструмента»).
+  lang       String         @default("uk") @db.VarChar(8)
   articleId  String         @db.Char(36)
   /// Сайт статьи (SiteAccess.id); пусто у статей без сайта
   siteId     String?        @db.Char(36)
@@ -5456,7 +5461,7 @@ model FashionPhotoUse {
   createdAt  DateTime       @default(now())
   article    FashionArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
 
-  @@unique([teamId, sha256])
+  @@unique([teamId, lang, sha256])
   @@index([articleId])
 }
 

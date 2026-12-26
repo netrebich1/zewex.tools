@@ -3,7 +3,7 @@
  * Сайт — общая сущность портала SiteAccess (раздел «Сайты», проект CRM). Язык пока один — украинский.
  * Защита расхода: оценка и потолок на прогон (по умолчанию оценка × 1,3) — при достижении прогон встаёт на паузу; кнопка «Остановить»;
  * пауза при отказе ключа (нет денег, ключ отклонён). Статьи пишутся воркером (worker/fashion.ts), до трёх одновременно.
- * Фото: один файл — один раз на команду (FashionPhotoUse), то есть не повторяется ни внутри сайта, ни между сайтами команды.
+ * Фото: один файл — один раз на команду в пределах языка (FashionPhotoUse), то есть не повторяется ни внутри сайта, ни между сайтами команды на одном языке.
  * Расход: статья = сумма её шагов; прогон = сумма статей + разовые расходы тем (знания темы и настройка украинского ключа).
  */
 import { Prisma, type FashionRun } from "@prisma/client";
@@ -104,8 +104,9 @@ export type TopicUse = { team: number; site: number; siteBusy: number };
  * По темам тематики у команды: `team` — сколько статей команды уже заняли фото темы (готовые, в работе и вставшие после подбора фото),
  * `site` — готовых статей темы для выбранного сайта, `siteBusy` — ещё пишутся для него.
  */
-export async function topicUsage(teamId: string, vertical: string, siteId?: string): Promise<Map<string, TopicUse>> {
-  const rows = await prisma.fashionArticle.findMany({ where: { teamId, vertical }, select: { core: true, status: true, step: true, siteId: true } });
+/** lang — язык: фото и «написано по теме» считаются отдельно для каждого языка. */
+export async function topicUsage(teamId: string, vertical: string, siteId?: string, lang = "uk"): Promise<Map<string, TopicUse>> {
+  const rows = await prisma.fashionArticle.findMany({ where: { teamId, vertical, lang }, select: { core: true, status: true, step: true, siteId: true } });
   const out = new Map<string, TopicUse>();
   for (const r of rows) {
     const u = out.get(r.core) ?? out.set(r.core, { team: 0, site: 0, siteBusy: 0 }).get(r.core)!;
@@ -181,7 +182,7 @@ export async function createRun(me: CurrentUser, p: CreateRunInput): Promise<Fas
   if (total > MAX_RUN_ARTICLES) throw new Error(`В одном прогоне — не больше ${MAX_RUN_ARTICLES} статей (отмечено ${total}).`);
 
   const bank = await prisma.fashionTopic.findMany({ where: { teamId: p.teamId, vertical: p.vertical, core: { in: topics.map((t) => t.core) } } });
-  const usage = await topicUsage(p.teamId, p.vertical, p.siteId);
+  const usage = await topicUsage(p.teamId, p.vertical, p.siteId, p.lang);
   for (const t of topics) {
     const row = bank.find((b) => b.core === t.core);
     if (!row) throw new Error(`Темы «${t.core}» нет в банке команды: обновите страницу.`);
@@ -246,7 +247,7 @@ export async function createRun(me: CurrentUser, p: CreateRunInput): Promise<Fas
       for (const t of topics) {
         if (i > t.count) continue;
         const n = nMin + Math.floor(Math.random() * (nMax - nMin + 1));
-        rows.push({ teamId: p.teamId, vertical: p.vertical, core: t.core, ukKey: t.ukKey, seq: seqs.get(t.core)! + i, createdById: me.id, runId: run.id, siteId: site.id, data: { prepMode: mode, n, slugYear: !!p.slugYear }, createdAt: new Date(now + rows.length) });
+        rows.push({ teamId: p.teamId, lang: p.lang, vertical: p.vertical, core: t.core, ukKey: t.ukKey, seq: seqs.get(t.core)! + i, createdById: me.id, runId: run.id, siteId: site.id, data: { prepMode: mode, n, slugYear: !!p.slugYear }, createdAt: new Date(now + rows.length) });
       }
     }
     // Даты записей растянуты назад от запуска: первая статья — самая ранняя, последняя — почти «сейчас»; часы — дневные (6–19 по Гринвичу).
