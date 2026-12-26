@@ -99,6 +99,10 @@ function countIn(clean: string): { imageCount: number; sectionImageCount: number
     const tags = block.match(/<img\b[^>]*>/gi) || [];
     if (tags.some(isContentImg)) sectionImageCount++;
   }
+  // Наши статьи-подборки размечают каждую идею как <h2 id="outfit-N">: это точное число идей. Счёт «разделы с фото»
+  // захватывал лишние 1–2 блока (итог статьи, «Read Next» с картинками) — на пине стояло 29 при заголовке «27 …».
+  const ideas = new Set((clean.match(/<h2\b[^>]*\bid\s*=\s*\\?["']outfit-\d+/gi) || []).map((t) => t.match(/outfit-(\d+)/i)?.[1])).size;
+  if (ideas >= 3) sectionImageCount = ideas;
   return { imageCount, sectionImageCount };
 }
 
