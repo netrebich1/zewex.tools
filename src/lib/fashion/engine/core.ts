@@ -229,12 +229,16 @@ export async function stepHeads(E: Pick<Engine, "cfg" | "t" | "ps" | "plan" | "c
   // хвосты: около половины секций, каждый хвост один раз; хвостов с полным главным ключом — с потолком (иначе 20 заголовков «… мідний колір волосся»)
   // Текст v2 (26.12.2026): полный главный ключ — не больше чем в 4 заголовках (было до 9: «карамельний колір волосся» стоял в 12 из 15).
   const mainWords = contentWords(main).length; const withMainCap = TEXT_V2 ? Math.min(4, Math.round(N * 0.25)) : mainWords >= 3 ? 6 : mainWords === 2 ? 9 : N; const target = Math.round(N * 0.55);
+  // v2: «почти главный ключ» — в заголовке два и больше слов главного ключа (или все, кроме одного): «каскад на середнє волосся» при
+  // ключе «каскадні стрижки на середнє волосся» стоял в 12 заголовках из 15, хотя полный ключ был только в двух.
+  const mainCW = contentWords(main); const nearNeed = Math.max(2, mainCW.length - 1);
+  const nearMain = (q: string) => { if (!TEXT_V2 || mainCW.length < 2) return headHas(main, q); const w = tok(q); return mainCW.filter((m) => w.some((x) => wEq(x, m))).length >= nearNeed; };
   const used = new Set<string>(); const tail: Record<number, string> = {}; let withMain = 0;
   for (const k of [...order].sort((a, b) => cand(a).length - cand(b).length || order.indexOf(a) - order.indexOf(b))) {
     if (Object.keys(tail).length >= target) break;
-    const c = cand(k).find((q) => !used.has(norm(q)) && (!headHas(main, q) || withMain < withMainCap));
+    const c = cand(k).find((q) => !used.has(norm(q)) && (!nearMain(q) || withMain < withMainCap));
     if (!c) continue;
-    tail[k] = c; used.add(norm(c)); if (headHas(main, c)) withMain++;
+    tail[k] = c; used.add(norm(c)); if (nearMain(c)) withMain++;
   }
   // слово темы без хвоста: чтобы хвост или слово темы были примерно в двух третях заголовков (в теме с бедными подсказками — основной способ)
   // Слой углов: главный ключ целиком — в двух заголовках, вторая по частоте форма — в одном (если их там ещё нет).
@@ -256,7 +260,7 @@ Tasks:
 - «слово теми» – no search phrase: the heading contains one word of the topic name «${main}» or its close derivative in a natural form (not the whole query) plus the distinguishing detail.
 - «вільно» – no search phrase and no topic word needed: name the variant by what is visible.${TEXT_V2 ? ` Such a heading must NOT contain the words of the topic name «${main}»: the reader already knows the topic, so name only what makes this card different from the others (length, shape, texture, detail, item).` : ""}
 Construction («будова»): build the heading the way the card's line says, so that neighbouring headings are built differently. No more than three headings of the article may share one pattern (for example «X із Y та Z»).
-Rules for all headings: only what the card shows – do not add shapes, colours, lengths, hair types, techniques or occasions that are not in the card; 25-60 characters; no colon, no year, no «фото», «ідеї», «варіанти»; no evaluative words («стильний», «трендовий», «розкішний», «ідеальний»); no verbs about decoration («прикрашає», «доповнює», «сяє», «виблискує», «поєднує») – a heading is a noun phrase without a dash; inside a search phrase you may change the case so that it fits the heading («френч на гострих нігтях», not «у френчі на гострі нігті»); a capital letter only at the start; all headings differ; they read like a magazine, not like a keyword list. The full main query «${main}» appears in at most 2 headings unless it is part of the given phrase.${E.cfg.head_add ?? ""}
+Rules for all headings: only what the card shows – do not add shapes, colours, lengths, hair types, techniques or occasions that are not in the card; 25-60 characters; no colon, no year, no «фото», «ідеї», «варіанти»; no evaluative words («стильний», «трендовий», «розкішний», «ідеальний»); no verbs about decoration («прикрашає», «доповнює», «сяє», «виблискує», «поєднує») – a heading is a noun phrase without a dash; inside a search phrase you may change the case so that it fits the heading («френч на гострих нігтях», not «у френчі на гострі нігті»); a capital letter only at the start; all headings differ; they read like a magazine, not like a keyword list. The full main query «${main}» appears in at most 2 headings unless it is part of the given phrase.${TEXT_V2 ? ` Outside the given phrases a heading contains at most ONE word of «${main}»: two or more words of the topic name in a heading are allowed only where the given phrase has them.` : ""}${E.cfg.head_add ?? ""}
 JSON only: {"h2":{"1":""}} – keys are card numbers.`;
   const headFix = (h: string) => (E.cfg.head_fix ?? []).reduce((q, [re, to]) => q.replace(new RegExp(re), to), h).replace(/^Образ з (?=[зсшщ][^аеиіоуяюєї\s])/, "Образ зі ").replace(/^Образ з (?![зсшщ])/, "Образ із ");
   const clean = (h: unknown) => headFix(String(h ?? "").replace(/—/g, "–").replace(/\s+/g, " ").replace(/[.\s]+$/, "").trim());
@@ -270,6 +274,9 @@ JSON only: {"h2":{"1":""}} – keys are card numbers.`;
   const mainW = contentWords(main); const restOf = (h: string) => (TEXT_V2 ? contentWords(h).filter((w) => !mainW.some((m) => wEq(m, w))).map((w) => w.slice(0, 5)).sort().join(" ") : "");
   const put = (k: number, h: string) => { const old = h2[String(k)]; if (old) { seen.delete(old.toLowerCase()); const ro = restOf(old); if (ro) seen.delete(`~${ro}`); } h2[String(k)] = h; seen.add(h.toLowerCase()); const rn = restOf(h); if (rn) seen.add(`~${rn}`); };
   const twin = (h: string) => { const r0 = restOf(h); return !!r0 && seen.has(`~${r0}`); };
+  // сколько принятых заголовков уже несут «почти главный ключ»; сверх потолка такой заголовок без назначенной фразы не принимается
+  let nearN = 0; const nearOver = (h: string, k: number) => TEXT_V2 && nearMain(h) && !(tail[k] && nearMain(tail[k])) && nearN >= withMainCap;
+  const count = (h: string) => { if (TEXT_V2 && nearMain(h)) nearN++; };
   const r = await E.call(model, sys, `CARDS:\n${order.map((k, i) => line(k, i, i + 1)).join("\n")}`, Math.max(2200, 110 * N), 0.4);
   cost += r.cost; sec += r.sec;
   const got = numKeys(r.json?.h2);
@@ -280,15 +287,15 @@ JSON only: {"h2":{"1":""}} – keys are card numbers.`;
     for (const [uk, en] of E.cfg.card_words ?? []) if (!new RegExp(en, "i").test(cardAll(k))) q = q.replace(new RegExp(`(^|\\s)(?:${uk})[а-яіїєґ'’ʼ]*(?=\\s)`, "gi"), "$1").replace(/\s+/g, " ").trim();
     return q === h ? h : q.charAt(0).toUpperCase() + q.slice(1);
   };
-  order.forEach((k, i) => { const h = dropUnseen(clean(got[String(i + 1)]), k); if (okHead(h, k) && !seen.has(h.toLowerCase()) && !twin(h)) put(k, h); });
+  order.forEach((k, i) => { const h = dropUnseen(clean(got[String(i + 1)]), k); if (okHead(h, k) && !seen.has(h.toLowerCase()) && !twin(h) && !nearOver(h, k)) { put(k, h); count(h); } });
   // один повтор только для карточек, где хвост не встал или заголовок не прошёл проверку
   const miss = order.filter((k) => !h2[String(k)] || (tail[k] && !headHas(tail[k], h2[String(k)])));
   if (miss.length >= 2) {
-    const others = order.filter((k) => !miss.includes(k) && h2[String(k)]).map((k) => `- ${h2[String(k)]}`).join("\n");
+    const others = order.filter((k) => !miss.includes(k) && h2[String(k)]).map((k) => `- ${h2[String(k)]}`).join("\n") + (TEXT_V2 && nearN >= withMainCap ? `\n\nThe topic name already stands in enough headings: in the new headings do not use more than one word of «${main}» unless the given phrase contains them.` : "");
     const r2 = await E.call(model, sys, `These headings are already written (do not repeat their pattern or wording):\n${others}\n\nWrite headings only for these cards; where a phrase is given, every content word of it must be in the heading:\nCARDS:\n${miss.map((k, n) => line(k, order.indexOf(k), n + 1)).join("\n")}`, 1200, 0.4);
     cost += r2.cost; sec += r2.sec;
     const j2 = numKeys(r2.json?.h2);
-    miss.forEach((k, n) => { const h = dropUnseen(clean(j2[String(n + 1)]), k); if (okHead(h, k) && !seen.has(h.toLowerCase()) && (!twin(h) || !h2[String(k)]) && (!tail[k] || headHas(tail[k], h) || !h2[String(k)])) put(k, h); });
+    miss.forEach((k, n) => { const h = dropUnseen(clean(j2[String(n + 1)]), k); if (okHead(h, k) && !seen.has(h.toLowerCase()) && (!twin(h) || !h2[String(k)]) && !nearOver(h, k) && (!tail[k] || headHas(tail[k], h) || !h2[String(k)])) { if (h2[String(k)] && TEXT_V2 && nearMain(h2[String(k)])) nearN--; put(k, h); count(h); } });
   }
   let kept = 0; for (const k of order) if (!h2[String(k)]) { h2[String(k)] = clean(p.photos[k - 1].h2).replace(/\s*:\s*/g, " – "); kept++; }
   const list = order.map((k) => h2[String(k)]); const hs = headStats(list, keys, t.key);
