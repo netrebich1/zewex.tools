@@ -4,7 +4,8 @@ import { ActionForm } from "@/components/ActionForm";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { launchFashionRun, prepareRunKeys } from "@/actions/fashion";
 
-export type WizardTopic = { core: string; examples: string[]; left: number; site: number; ukKey: string; hasKnow: boolean };
+/** label — как показать тему (у тем по разбору фото ядро служебное «f:…», показываем запрос страны); note — строка под названием. */
+export type WizardTopic = { core: string; examples: string[]; left: number; site: number; ukKey: string; hasKnow: boolean; label?: string; note?: string };
 type Picked = { count: number; ukKey: string; hasKnow: boolean };
 
 const SHOW = 80;
@@ -13,10 +14,12 @@ const SHOW = 80;
  * Новый прогон, шаги 2–5: темы из банка (поиск, отметка, число статей не больше остатка фото) → украинские ключи
  * (подставляются, можно править) → оценка цены и потолок расхода → запуск с подтверждением суммы.
  */
-export function RunWizard({ teamId, siteId, siteName, vertical, lang, topics, perArticle: perArticle20, metaUsd, knowUsd, capFactor, maxArticles, maxTopics, pick }: {
+export function RunWizard({ teamId, siteId, siteName, vertical, lang, topics, perArticle: perArticle20, metaUsd, knowUsd, capFactor, maxArticles, maxTopics, pick, byPhoto }: {
   teamId: string; siteId: string; siteName: string; vertical: string; lang: string; topics: WizardTopic[];
   /** perArticle — цена статьи на 20 идей (без шага метатегов); metaUsd — метатеги, адрес и ссылки. */
   perArticle: number; metaUsd: number; knowUsd: number; capFactor: number; maxArticles: number; maxTopics: number; pick?: string;
+  /** Темы по разбору фото (запросы страны), а не темы банка. */
+  byPhoto?: boolean;
 }) {
   const byCore = useMemo(() => new Map(topics.map((t) => [t.core, t])), [topics]);
   const [picked, setPicked] = useState<Record<string, Picked>>(() => {
@@ -36,7 +39,7 @@ export function RunWizard({ teamId, siteId, siteName, vertical, lang, topics, pe
 
   const found = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return s ? topics.filter((t) => t.core.includes(s) || t.ukKey.toLowerCase().includes(s)) : topics;
+    return s ? topics.filter((t) => t.core.includes(s) || t.ukKey.toLowerCase().includes(s) || (t.label ?? "").toLowerCase().includes(s)) : topics;
   }, [q, topics]);
   const cores = Object.keys(picked);
   const articles = cores.reduce((s, c) => s + picked[c].count, 0);
@@ -57,11 +60,12 @@ export function RunWizard({ teamId, siteId, siteName, vertical, lang, topics, pe
     const left = byCore.get(core)?.left ?? 1;
     return p[core] ? { ...p, [core]: { ...p[core], count: Math.min(left, Math.max(1, Math.floor(v) || 1)) } } : p;
   });
+  const nameOf = (core: string) => byCore.get(core)?.label ?? core;
   const setKey = (core: string, v: string) => setPicked((p) => (p[core] ? { ...p, [core]: { ...p[core], ukKey: v } } : p));
   const fillKeys = () => {
     setKeyError("");
     startKeys(async () => {
-      const r = await prepareRunKeys({ teamId, vertical, cores: noKey });
+      const r = await prepareRunKeys({ teamId, vertical, cores: noKey, lang });
       if (r.error) { setKeyError(r.error); return; }
       setPicked((p) => {
         const n = { ...p };
@@ -76,10 +80,12 @@ export function RunWizard({ teamId, siteId, siteName, vertical, lang, topics, pe
       <div className="card p-5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-[15px] font-semibold">2. Темы из банка</h2>
-            <p className="help">Отметьте темы и число статей по каждой. Больше, чем позволяют свободные фото темы, поставить нельзя. Тем с фото: {topics.length}.</p>
+            <h2 className="text-[15px] font-semibold">{byPhoto ? "2. Темы по разбору фото" : "2. Темы из банка"}</h2>
+            <p className="help">{byPhoto
+              ? `Тема — запрос страны; фото под неё берутся по разбору (у фото есть все признаки запроса), а перед статьёй каждое фото проверяет модель зрения. «Ещё можно» — меньшее из двух: сколько статей отведено на запрос по его частоте и на сколько хватает свободных фото. Тем: ${topics.length}.`
+              : `Отметьте темы и число статей по каждой. Больше, чем позволяют свободные фото темы, поставить нельзя. Тем с фото: ${topics.length}.`}</p>
           </div>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="поиск темы: bob, french, copper…" className="input sm:!w-[280px]" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={byPhoto ? "поиск: каре, френч, джинси…" : "поиск темы: bob, french, copper…"} className="input sm:!w-[280px]" />
         </div>
         <div className="table-wrap mt-3 max-h-[460px] overflow-y-auto">
           <table className="table">
@@ -91,10 +97,10 @@ export function RunWizard({ teamId, siteId, siteName, vertical, lang, topics, pe
                 const p = picked[t.core];
                 return (
                   <tr key={t.core}>
-                    <td><input type="checkbox" checked={!!p} onChange={() => toggle(t)} aria-label={`Тема ${t.core}`} /></td>
+                    <td><input type="checkbox" checked={!!p} onChange={() => toggle(t)} aria-label={`Тема ${t.label ?? t.core}`} /></td>
                     <td>
-                      <button type="button" className="font-medium text-left hover:underline" onClick={() => toggle(t)}>{t.core}</button>
-                      <div className="help line-clamp-1">{t.ukKey ? `ключ: ${t.ukKey}` : t.examples.join(" · ")}</div>
+                      <button type="button" className="font-medium text-left hover:underline" onClick={() => toggle(t)}>{t.label ?? t.core}</button>
+                      <div className="help line-clamp-1">{t.note ?? (t.ukKey ? `ключ: ${t.ukKey}` : t.examples.join(" · "))}</div>
                     </td>
                     <td className="tabular-nums">{t.site}</td>
                     <td className="tabular-nums font-semibold">{t.left}</td>
@@ -119,7 +125,7 @@ export function RunWizard({ teamId, siteId, siteName, vertical, lang, topics, pe
               <tbody>
                 {cores.map((c) => (
                   <tr key={c}>
-                    <td className="font-medium">{c}{!picked[c].hasKnow && <div className="help">новая тема: +${knowUsd.toFixed(3)} один раз на знания темы</div>}</td>
+                    <td className="font-medium">{nameOf(c)}{!picked[c].hasKnow && <div className="help">новая тема: +${knowUsd.toFixed(3)} один раз на знания темы</div>}</td>
                     <td><input value={picked[c].ukKey} onChange={(e) => setKey(c, e.target.value)} placeholder="ключ ещё не подобран" className="input sm:!w-[320px]" maxLength={150} /></td>
                     <td className="tabular-nums">{picked[c].count} <span className="text-muted">из {byCore.get(c)?.left ?? "?"}</span></td>
                     <td><button type="button" className="btn-ghost btn-sm" onClick={() => setPicked((p) => { const n = { ...p }; delete n[c]; return n; })}>Убрать</button></td>
@@ -132,7 +138,7 @@ export function RunWizard({ teamId, siteId, siteName, vertical, lang, topics, pe
         {noKey.length > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <button type="button" className="btn-primary btn-sm" disabled={loading} onClick={fillKeys}>{loading ? "Подбираю ключи…" : `Подобрать ключи (${noKey.length})`}</button>
-            <span className="help">Без ключа: {noKey.slice(0, 5).join(", ")}{noKey.length > 5 ? "…" : ""}</span>
+            <span className="help">Без ключа: {noKey.slice(0, 5).map(nameOf).join(", ")}{noKey.length > 5 ? "…" : ""}</span>
           </div>
         )}
         {keyError && <p className="help !text-danger mt-2">{keyError}</p>}

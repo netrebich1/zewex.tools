@@ -12,6 +12,7 @@ import { NCFG, isThingKey, type NTopic } from "./engine/cfg";
 import { STRONG } from "./engine/core";
 import { callJson, spentOf, type AiCtx } from "./ai";
 import { nicheVocab } from "./bankFiles";
+import { featuresOf, isFeatureCore } from "./features";
 import type { Vertical } from "./vertical";
 
 /** Тематики, для которых конвейер перенесён. Одежда (outfits) перенесена 25.12.2026 на общий каркас ниш (engine/cfg.ts). */
@@ -75,7 +76,9 @@ export async function buildTopicConfig(ctx: AiCtx, p: { vertical: Vertical; core
   const preset = presetFor(p.vertical, p.core);
   if (preset && (!p.fixedKey || p.fixedKey === preset.key)) return { config: preset, cost: 0 };
   const vocab = nicheVocab(p.vertical, Object.keys(cfg.w_tag), cfg.ins_pract);
-  const user = `Vertical: ${p.vertical}\nEnglish topic core: ${p.core}\nExample English keys: ${p.examples.slice(0, 3).join(" | ") || p.core}` + (p.fixedKey ? `\nThe editor has fixed the Ukrainian key: «${p.fixedKey}». Use it as «key» exactly as written and build every other field for it.` : "");
+  // Тема по разбору фото: английского ядра нет — модель получает признаки, по которым подобраны фото, и ключ страны.
+  const coreEn = isFeatureCore(p.core) ? `(no English key) photos are selected by these features: ${featuresOf(p.core).join(", ")}` : p.core;
+  const user = `Vertical: ${p.vertical}\nEnglish topic core: ${coreEn}\nExample English keys: ${p.examples.slice(0, 3).join(" | ") || coreEn}` + (p.fixedKey ? `\nThe editor has fixed the Ukrainian key: «${p.fixedKey}». Use it as «key» exactly as written and build every other field for it.` : "");
   const r = await callJson(ctx, STRONG, systemPrompt(p.vertical, vocab), user, 1200, 0.3);
   const j = r.json as Record<string, unknown>;
   const key = (p.fixedKey || str(j.key, 150)).toLowerCase();
@@ -89,11 +92,11 @@ export async function buildTopicConfig(ctx: AiCtx, p: { vertical: Vertical; core
   const config: TopicConfig = {
     key,
     key_cap: p.fixedKey && !str(j.key_cap, 160).toLowerCase().includes(key) ? capFirst(key) : str(j.key_cap, 160) || capFirst(key),
-    en: str(j.en, 200) || p.core,
+    en: str(j.en, 200) || (isFeatureCore(p.core) ? featuresOf(p.core).join(" ") : p.core),
     db: [p.core],
     implied,
     h1_tail: str(j.h1_tail, 200),
-    know_about: str(j.know_about, 400) || p.core,
+    know_about: str(j.know_about, 400) || (isFeatureCore(p.core) ? featuresOf(p.core).join(" ") : p.core),
     know_about_uk: str(j.know_about_uk, 160) || key,
     hard: str(j.hard, 300),
     seeds,

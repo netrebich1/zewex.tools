@@ -30,6 +30,7 @@ import { FLEX_ON, FashionAiError, callJson, spentOf, type AiCtx } from "./ai";
 import { addRunKnowCost, pauseRun, refreshRun, runGate } from "./runState";
 import { bankOf, bankProblem, factsOf, freqOf, gloss, liveOf } from "./bankFiles";
 import { pickPhotos } from "./photos";
+import { featureTopicRows, isFeatureCore } from "./features";
 import { collectSuggestions } from "./suggest";
 import { keyOf } from "./keys";
 import { readTopicConfig, type TopicConfig } from "./topic";
@@ -233,7 +234,10 @@ function suggestionsOf(c: Ctx): Promise<KeysRaw> {
     // 20 подсказок, и хвост встал в 0–3 заголовках из 20. Тогда подсказки добираются по другим формам ключа с частотой, а хвосты
     // темы с частотой подмешиваются к запасу. Какой хвост какому фото подходит, по-прежнему решает шаг плана: только то, что
     // буквально видно на карточке фото.
-    const known = await keyOf("uk", c.a.vertical, c.a.core).catch(() => null);
+    // У темы по разбору фото частоты лежат в её строке: другие запросы страны с тем же набором признаков идут в запас как хвосты.
+    const known = isFeatureCore(c.a.core)
+      ? await featureTopicRows(c.a.teamId, c.a.lang, c.a.vertical, [c.a.core]).then((r) => (r[0] ? { alts: [] as Array<[string, number, string]>, tails: r[0].alts } : null)).catch(() => null)
+      : await keyOf("uk", c.a.vertical, c.a.core).catch(() => null);
     if (known && got.tails.length < 20) {
       const extra = known.alts.filter((x) => x[2] === "uk" && Number(x[1]) > 0).map((x) => String(x[0]).toLowerCase()).filter((q) => !seeds.includes(q)).slice(0, 2);
       if (extra.length) {

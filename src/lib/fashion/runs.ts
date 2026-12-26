@@ -16,6 +16,7 @@ import { PHOTOS_PER_ARTICLE } from "./bank";
 import { resolveFashionSlot } from "./ai";
 import { DEFAULT_PREP_MODE, ESTIMATE_KNOW_USD, ESTIMATE_META_USD, ESTIMATE_PREP_BY_MODE, ESTIMATE_TEXT_USD, type PrepMode } from "./article";
 import { ensureSite } from "./site";
+import { featureFree, featureLeft, featureTopicRows, isFeatureCore, unknownFeatures, featuresOf } from "./features";
 import { ensureTopicConfig, hasEngine } from "./topic";
 import type { Vertical } from "./vertical";
 import { LANGS, langMissing, langReady } from "./lang";
@@ -183,12 +184,26 @@ export async function createRun(me: CurrentUser, p: CreateRunInput): Promise<Fas
 
   const bank = await prisma.fashionTopic.findMany({ where: { teamId: p.teamId, vertical: p.vertical, core: { in: topics.map((t) => t.core) } } });
   const usage = await topicUsage(p.teamId, p.vertical, p.siteId, p.lang);
+  // Темы по разбору фото (ядро «f:…»): строка темы на языке прогона и свободные фото с её признаками — на эту минуту.
+  const fCores = topics.filter((t) => isFeatureCore(t.core)).map((t) => t.core);
+  const fRows = fCores.length ? await featureTopicRows(p.teamId, p.lang, p.vertical, fCores) : [];
+  const fFree = fCores.length ? await featureFree(p.teamId, p.lang, p.vertical, fCores) : new Map<string, number>();
   for (const t of topics) {
-    const row = bank.find((b) => b.core === t.core);
-    if (!row) throw new Error(`Темы «${t.core}» нет в банке команды: обновите страницу.`);
-    if (!Number.isInteger(t.count) || t.count < 1) throw new Error(`Тема «${t.core}»: число статей — целое от 1.`);
-    const left = topicLeft(row.photosBig, usage.get(t.core));
-    if (t.count > left) throw new Error(`Тема «${t.core}»: по свободным крупным фото можно написать ещё ${left}, а отмечено ${t.count}.`);
+    if (!Number.isInteger(t.count) || t.count < 1) throw new Error(`Тема «${t.ukKey || t.core}»: число статей — целое от 1.`);
+    let left: number;
+    if (isFeatureCore(t.core)) {
+      const f = fRows.find((r) => r.core === t.core);
+      if (!f) throw new Error(`Темы по разбору фото «${t.ukKey || t.core}» нет в списке команды для этого языка: обновите страницу.`);
+      const bad = unknownFeatures(p.vertical, featuresOf(t.core));
+      if (bad.length) throw new Error(`Тема «${f.key}»: признаков ${bad.join(", ")} нет в словаре — темы нужно пересчитать.`);
+      left = featureLeft(f.articles, usage.get(t.core)?.team ?? 0, fFree.get(t.core) ?? 0);
+      if (t.count > left) throw new Error(`Тема «${f.key}»: сейчас можно написать ещё ${left} (на тему отведено ${f.articles}, свободных фото с её признаками ${fFree.get(t.core) ?? 0}), а отмечено ${t.count}.`);
+    } else {
+      const row = bank.find((b) => b.core === t.core);
+      if (!row) throw new Error(`Темы «${t.core}» нет в банке команды: обновите страницу.`);
+      left = topicLeft(row.photosBig, usage.get(t.core));
+      if (t.count > left) throw new Error(`Тема «${t.core}»: по свободным крупным фото можно написать ещё ${left}, а отмечено ${t.count}.`);
+    }
     const key = t.ukKey.replace(/\s+/g, " ").trim().toLowerCase();
     if (key.length < 2 || key.length > 150) throw new Error(`Тема «${t.core}»: впишите украинский ключ (от 2 до 150 знаков).`);
     t.ukKey = key;
@@ -197,8 +212,8 @@ export async function createRun(me: CurrentUser, p: CreateRunInput): Promise<Fas
   // Настройка тем: ключ, поправленный в форме, пересобирает конфиг темы (короткий вызов модели); готовая настройка не трогается.
   const cfgs: Awaited<ReturnType<typeof ensureTopicConfig>>[] = [];
   for (const t of topics) {
-    const row = bank.find((b) => b.core === t.core)!;
-    const examples = (Array.isArray(row.examples) ? row.examples : []).filter((e): e is string => typeof e === "string");
+    const row = bank.find((b) => b.core === t.core);
+    const examples = (Array.isArray(row?.examples) ? row.examples : []).filter((e): e is string => typeof e === "string");
     const cfg = await ensureTopicConfig({ userId: me.id, teamId: p.teamId }, { vertical: p.vertical, core: t.core, examples, ukKey: t.ukKey });
     t.ukKey = cfg.ukKey;
     cfgs.push(cfg);

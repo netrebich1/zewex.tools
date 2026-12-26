@@ -11,7 +11,7 @@ export const BANK_PATH = `${BASE_PATH}/bank`;
 export const teamPath = (teamId?: string) => `${BASE_PATH}${teamId ? `?team=${encodeURIComponent(teamId)}` : ""}`;
 export const sitePath = (teamId: string, siteId: string) => `${BASE_PATH}/sites/${siteId}?team=${encodeURIComponent(teamId)}`;
 export const runPath = (id: string) => `${BASE_PATH}/runs/${id}`;
-export const newRunPath = (p: { team: string; site?: string; v?: string; pick?: string }) => `${BASE_PATH}/runs/new?${new URLSearchParams(Object.entries(p).filter(([, v]) => v) as [string, string][]).toString()}`;
+export const newRunPath = (p: { team: string; site?: string; v?: string; pick?: string; src?: string; lang?: string }) => `${BASE_PATH}/runs/new?${new URLSearchParams(Object.entries(p).filter(([, v]) => v) as [string, string][]).toString()}`;
 /** Все статьи команды; site = "none" — только статьи без сайта (написаны до прогонов). */
 export const articlesPath = (teamId?: string, site?: string) => `${BASE_PATH}/articles${teamId ? `?team=${encodeURIComponent(teamId)}${site ? `&site=${encodeURIComponent(site)}` : ""}` : ""}`;
 export const articlePath = (id: string) => `${BASE_PATH}/articles/${id}`;

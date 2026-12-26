@@ -10,12 +10,15 @@
  *  - "db" (режимы подготовки «db…», выключены): карточка собирается кодом из ArtPhoto.facts и description, модель не вызывается.
  *    Проверки только кодом: ширина, один файл один раз, адрес открывается; фото без facts и без описания пропускается.
  *    Замер 24.12.2026: разбор в базе беднее карточки зрения, оценки судей у текста ниже на 1–2,6 балла — поэтому не по умолчанию.
+ * Тема по разбору фото (ядро «f:…», features.ts): кандидаты — не фото статей одного ключа, а все фото ниши, у которых в разборе
+ * есть все признаки темы; дальше те же проверки (занятость по языку, отклонённые, модель зрения по теме).
  * Картинки не скачиваются: проверяется (и для зрения передаётся) адрес фото на сайте (wpUrl).
  */
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { splitKeyword } from "@/lib/copy/keys";
 import { BIG_WIDTH, PHOTOS_PER_ARTICLE } from "./bank";
+import { featurePhotos, isFeatureCore } from "./features";
 import { SCENARIO_NUMBERS, verticalOf, type Vertical } from "./vertical";
 import type { NCfg, NTopic } from "./engine/cfg";
 import { L6, type CallJson, type Ph20 } from "./engine/core";
@@ -94,49 +97,63 @@ function hash(s: string): number {
 
 /** Все свободные фото темы у команды, уже в порядке показа модели зрения: сначала разные статьи, разные признаки и разные источники. */
 export async function topicCandidates(p: { teamId: string; vertical: Vertical; core: string; cfg: NCfg; seq: number; lang?: string }): Promise<{ list: Candidate[]; articles: number; total: number }> {
-  const arts = await prisma.$queryRaw<Array<{ id: string; keyword: string; number: number | null; mashup: bigint | number }>>(Prisma.sql`
-    SELECT a.id, a.keyword, r.number, (c.articleId IS NOT NULL OR r.forCopy = 1) AS mashup
-    FROM Article a
-    JOIN ArtRecipe r ON r.id = a.recipeId
-    LEFT JOIN CopyArticle c ON c.articleId = a.id
-    WHERE a.teamId = ${p.teamId} AND a.publishedAt IS NOT NULL AND a.wpUrl IS NOT NULL AND r.number IN (${Prisma.join(SCENARIO_NUMBERS)})`);
-  const mine = new Map<string, boolean>();
-  for (const a of arts) {
-    if (verticalOf(a.number, a.keyword).vertical !== p.vertical) continue;
-    if (splitKeyword(a.keyword).core !== p.core) continue;
-    mine.set(a.id, Number(a.mashup) === 1);
-  }
   type Row = { id: string; articleId: string; sha256: string; wpUrl: string; caption: string; sourceDomain: string; sourcePageUrl: string; facts: unknown; description: string | null; aiScore: number | null };
   const bySha = new Map<string, Row & { own: boolean }>();
   // Самый полный разбор файла среди всех его размещений в статьях темы (размещение для адреса и подписи выбирается отдельно).
   const richest = new Map<string, { facts: unknown; description: string | null; n: number }>();
-  const ids = [...mine.keys()];
-  for (let i = 0; i < ids.length; i += 1000) {
-    const rows = await prisma.$queryRaw<Row[]>(Prisma.sql`
-      SELECT id, articleId, sha256, wpUrl, caption, sourceDomain, sourcePageUrl, facts, description, aiScore FROM ArtPhoto
-      WHERE articleId IN (${Prisma.join(ids.slice(i, i + 1000))}) AND excluded = 0 AND wpUrl IS NOT NULL AND wpUrl <> '' AND sha256 IS NOT NULL AND width >= ${BIG_WIDTH}
-      ORDER BY id`);
-    for (const r of rows) {
-      const own = mine.get(r.articleId) === false; // стояло в обычной статье этой же темы — проверку прошло
-      const prev = bySha.get(r.sha256);
-      const n = richness(r.facts, r.description);
-      if (n > (richest.get(r.sha256)?.n ?? -1)) richest.set(r.sha256, { facts: r.facts, description: r.description, n });
-      if (!prev || (own && !prev.own) || (own === prev.own && (r.aiScore ?? 0) > (prev.aiScore ?? 0))) bySha.set(r.sha256, { ...r, own });
-    }
-  }
-  const total = bySha.size;
-  // Строгое правило для фото, которые в этой теме стоят только в мешапе: файл должен стоять в любой обычной опубликованной статье.
-  const toCheck = [...bySha.values()].filter((r) => !r.own).map((r) => r.sha256);
   const strict = new Set<string>();
-  for (let i = 0; i < toCheck.length; i += 500) {
-    const rows = await prisma.$queryRaw<Array<{ s: string }>>(Prisma.sql`
-      SELECT DISTINCT p.sha256 s FROM ArtPhoto p
-      JOIN Article a ON a.id = p.articleId
+  let mine = new Map<string, boolean>();
+  let total = 0;
+  if (isFeatureCore(p.core)) {
+    // Тема по разбору фото: файлы ниши, у которых в разборе есть все признаки темы (features.ts). Все они стояли в обычных статьях.
+    const rows = await featurePhotos(p.teamId, p.vertical, p.core);
+    for (const r of rows) {
+      bySha.set(r.sha256, { ...r, own: true });
+      richest.set(r.sha256, { facts: r.facts, description: r.description, n: 1 });
+      mine.set(r.articleId, false);
+    }
+    total = bySha.size;
+  } else {
+    const arts = await prisma.$queryRaw<Array<{ id: string; keyword: string; number: number | null; mashup: bigint | number }>>(Prisma.sql`
+      SELECT a.id, a.keyword, r.number, (c.articleId IS NOT NULL OR r.forCopy = 1) AS mashup
+      FROM Article a
       JOIN ArtRecipe r ON r.id = a.recipeId
       LEFT JOIN CopyArticle c ON c.articleId = a.id
-      WHERE p.sha256 IN (${Prisma.join(toCheck.slice(i, i + 500))}) AND p.excluded = 0 AND p.wpUrl IS NOT NULL AND p.wpUrl <> ''
-        AND a.publishedAt IS NOT NULL AND a.wpUrl IS NOT NULL AND r.number IN (${Prisma.join(SCENARIO_NUMBERS)}) AND c.articleId IS NULL AND r.forCopy = 0`);
-    for (const r of rows) strict.add(r.s);
+      WHERE a.teamId = ${p.teamId} AND a.publishedAt IS NOT NULL AND a.wpUrl IS NOT NULL AND r.number IN (${Prisma.join(SCENARIO_NUMBERS)})`);
+    mine = new Map<string, boolean>();
+    for (const a of arts) {
+      if (verticalOf(a.number, a.keyword).vertical !== p.vertical) continue;
+      if (splitKeyword(a.keyword).core !== p.core) continue;
+      mine.set(a.id, Number(a.mashup) === 1);
+    }
+
+    const ids = [...mine.keys()];
+    for (let i = 0; i < ids.length; i += 1000) {
+      const rows = await prisma.$queryRaw<Row[]>(Prisma.sql`
+        SELECT id, articleId, sha256, wpUrl, caption, sourceDomain, sourcePageUrl, facts, description, aiScore FROM ArtPhoto
+        WHERE articleId IN (${Prisma.join(ids.slice(i, i + 1000))}) AND excluded = 0 AND wpUrl IS NOT NULL AND wpUrl <> '' AND sha256 IS NOT NULL AND width >= ${BIG_WIDTH}
+        ORDER BY id`);
+      for (const r of rows) {
+        const own = mine.get(r.articleId) === false; // стояло в обычной статье этой же темы — проверку прошло
+        const prev = bySha.get(r.sha256);
+        const n = richness(r.facts, r.description);
+        if (n > (richest.get(r.sha256)?.n ?? -1)) richest.set(r.sha256, { facts: r.facts, description: r.description, n });
+        if (!prev || (own && !prev.own) || (own === prev.own && (r.aiScore ?? 0) > (prev.aiScore ?? 0))) bySha.set(r.sha256, { ...r, own });
+      }
+    }
+    total = bySha.size;
+    // Строгое правило для фото, которые в этой теме стоят только в мешапе: файл должен стоять в любой обычной опубликованной статье.
+    const toCheck = [...bySha.values()].filter((r) => !r.own).map((r) => r.sha256);
+    for (let i = 0; i < toCheck.length; i += 500) {
+      const rows = await prisma.$queryRaw<Array<{ s: string }>>(Prisma.sql`
+        SELECT DISTINCT p.sha256 s FROM ArtPhoto p
+        JOIN Article a ON a.id = p.articleId
+        JOIN ArtRecipe r ON r.id = a.recipeId
+        LEFT JOIN CopyArticle c ON c.articleId = a.id
+        WHERE p.sha256 IN (${Prisma.join(toCheck.slice(i, i + 500))}) AND p.excluded = 0 AND p.wpUrl IS NOT NULL AND p.wpUrl <> ''
+          AND a.publishedAt IS NOT NULL AND a.wpUrl IS NOT NULL AND r.number IN (${Prisma.join(SCENARIO_NUMBERS)}) AND c.articleId IS NULL AND r.forCopy = 0`);
+      for (const r of rows) strict.add(r.s);
+    }
   }
   const shas = [...bySha.keys()];
   const busy = new Set<string>();

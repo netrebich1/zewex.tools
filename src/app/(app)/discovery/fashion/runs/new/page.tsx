@@ -10,6 +10,7 @@ import { DEFAULT_PREP_MODE, ESTIMATE_KNOW_USD, ESTIMATE_META_USD, ESTIMATE_PREP_
 import { sitePath, siteTeams, teamPath } from "@/lib/fashion/query";
 import { CAP_FACTOR, MAX_RUN_ARTICLES, MAX_RUN_TOPICS, RUN_LANGS, teamSites, topicLeft, topicUsage } from "@/lib/fashion/runs";
 import { hasEngine } from "@/lib/fashion/topic";
+import { featureFree, featureLeft, featureTopicRows } from "@/lib/fashion/features";
 import { VERTICALS, VERTICAL_LABEL, isVertical } from "@/lib/fashion/vertical";
 
 export const dynamic = "force-dynamic";
@@ -28,8 +29,31 @@ export default async function NewFashionRunPage({ searchParams }: { searchParams
   const vertical = isVertical(v) && hasEngine(v) ? v : ready[0];
   const lang = RUN_LANGS.find((l) => l.code === sp(q, "lang") && l.ready)?.code ?? "uk";
 
+  // Откуда темы: из банка (ключи, под которыми фото публиковались) или по разбору фото (запросы страны, FashionFeatureTopic).
+  const byPhoto = sp(q, "src") === "photo";
   let topics: WizardTopic[] = [];
-  if (site && vertical) {
+  if (site && vertical && byPhoto) {
+    const [rows, usage, cfgs] = await Promise.all([
+      featureTopicRows(teamId, lang, vertical),
+      topicUsage(teamId, vertical, site.id, lang),
+      prisma.fashionTopicConfig.findMany({ where: { teamId, vertical, core: { startsWith: "f:" } }, select: { core: true, ukKey: true, know: true } }),
+    ]);
+    const free = await featureFree(teamId, lang, vertical, rows.map((r) => r.core));
+    const cfg = new Map(cfgs.map((c) => [c.core, c]));
+    topics = rows.map((r) => {
+      const use = usage.get(r.core);
+      const c = cfg.get(r.core);
+      const n = free.get(r.core) ?? 0;
+      return {
+        core: r.core, label: r.key, examples: [],
+        note: `частота ${r.volume.toLocaleString("ru-RU")} в месяц · свободных фото ${n.toLocaleString("ru-RU")} · признаки: ${r.features.replace(/\+/g, " + ")}${r.generic ? " · общее товарное слово" : ""}`,
+        left: featureLeft(r.articles, use?.team ?? 0, n),
+        site: (use?.site ?? 0) + (use?.siteBusy ?? 0),
+        ukKey: c?.ukKey ?? r.key,
+        hasKnow: ((c?.know as { items?: unknown[] } | null)?.items?.length ?? 0) >= 10,
+      };
+    }).filter((t) => t.left > 0);
+  } else if (site && vertical) {
     const [bank, usage, cfgs] = await Promise.all([
       prisma.fashionTopic.findMany({ where: { teamId, vertical, photosBig: { gte: PHOTOS_PER_ARTICLE } }, orderBy: [{ photosBig: "desc" }, { core: "asc" }], take: MAX_TOPICS_SHOWN, select: { core: true, photosBig: true, examples: true } }),
       topicUsage(teamId, vertical, site.id, lang),
@@ -84,6 +108,13 @@ export default async function NewFashionRunPage({ searchParams }: { searchParams
                 </select>
               </label>
               <label className="flex flex-col gap-1 text-[13px]">
+                <span className="text-muted">Темы</span>
+                <select name="src" defaultValue={byPhoto ? "photo" : ""} className="input !w-auto">
+                  <option value="">из банка</option>
+                  <option value="photo">по разбору фото</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-[13px]">
                 <span className="text-muted">Язык статей</span>
                 <select name="lang" defaultValue={lang} className="input !w-auto">
                   {RUN_LANGS.map((l) => <option key={l.code} value={l.code} disabled={!l.ready}>{l.label}</option>)}
@@ -93,6 +124,7 @@ export default async function NewFashionRunPage({ searchParams }: { searchParams
             </form>
             <p className="help mt-3">
               Статьи пока пишутся только на украинском: для чешского, испанского и польского конвейер ещё не готов, поэтому эти языки в списке неактивны. У сайта в портале нет поля «язык» — проверьте сами, что сайт украинский.
+              {" "}«Темы по разбору фото» — запросы страны, под которые фото подбираются по тому, что на них видно (в банке таких тем нет).
               {" "}Сменили команду — нажмите «Показать темы», список сайтов обновится.
             </p>
           </Card>
@@ -101,10 +133,10 @@ export default async function NewFashionRunPage({ searchParams }: { searchParams
             {!site ? (
               <Alert tone="neutral">Выберите сайт и нажмите «Показать темы». Список сайтов — на странице <Link href={teamPath(teamId)} className="underline">«Сайты и прогоны»</Link>.</Alert>
             ) : topics.length === 0 ? (
-              <Empty title="Свободных тем нет" hint="В этой тематике у команды нет тем, на которые хватает свободных крупных фото. Выберите другую тематику или пересчитайте банк тем." />
+              <Empty title="Свободных тем нет" hint={byPhoto ? "В этой тематике нет тем по разбору фото для этого языка, на которые сейчас хватает свободных фото." : "В этой тематике у команды нет тем, на которые хватает свободных крупных фото. Выберите другую тематику или пересчитайте банк тем."} />
             ) : (
               <RunWizard
-                key={`${teamId}|${site.id}|${vertical}`}
+                key={`${teamId}|${site.id}|${vertical}|${byPhoto}`} byPhoto={byPhoto}
                 teamId={teamId} siteId={site.id} siteName={site.name} vertical={vertical} lang={lang} topics={topics}
                 perArticle={ESTIMATE_TEXT_USD + ESTIMATE_PREP_BY_MODE[DEFAULT_PREP_MODE]} metaUsd={ESTIMATE_META_USD} knowUsd={ESTIMATE_KNOW_USD}
                 capFactor={CAP_FACTOR} maxArticles={MAX_RUN_ARTICLES} maxTopics={MAX_RUN_TOPICS} pick={sp(q, "pick")}

@@ -6,6 +6,7 @@ import { fashionState, ALL_TEAMS } from "@/lib/fashion/bank";
 import { BANK_PATH, BASE_PATH, articlePath, runPath, sitePath } from "@/lib/fashion/query";
 import { isVertical, type Vertical } from "@/lib/fashion/vertical";
 import { ensureTopicConfig, hasEngine } from "@/lib/fashion/topic";
+import { featureTopicRows, isFeatureCore } from "@/lib/fashion/features";
 import { COST_CAP_USD, isPrepMode, releaseArticlePhotos, retryArticle, type PrepMode } from "@/lib/fashion/article";
 import { MAX_RUN_TOPICS, canTeam, createRun, resumeRun, runFor, stopRun, teamSite, type RunTopic } from "@/lib/fashion/runs";
 import { queuePublish, relinkSite, siteCategories } from "@/lib/fashion/publish";
@@ -34,7 +35,7 @@ export type KeyRow = { core: string; ukKey: string; hasKnow: boolean; costUsd: n
  * Шаг «украинские ключи» нового прогона: для отмеченных тем возвращает ключ из настройки темы, а где настройки ещё нет —
  * подбирает её (один короткий вызов модели на тему, меньше цента; расход ляжет на прогон как «настройка ключа»).
  */
-export async function prepareRunKeys(p: { teamId: string; vertical: string; cores: string[] }): Promise<{ rows?: KeyRow[]; error?: string }> {
+export async function prepareRunKeys(p: { teamId: string; vertical: string; cores: string[]; lang?: string }): Promise<{ rows?: KeyRow[]; error?: string }> {
   const me = await requireUser();
   try {
     if (!p.teamId || p.teamId === ALL_TEAMS || !canTeam(me, p.teamId)) throw new Error("Нет доступа к этой команде.");
@@ -48,9 +49,11 @@ export async function prepareRunKeys(p: { teamId: string; vertical: string; core
     for (let i = 0; i < cores.length; i += 3) {
       const part = await Promise.all(cores.slice(i, i + 3).map(async (core) => {
         const topic = bank.find((b) => b.core === core);
-        if (!topic) throw new Error(`Темы «${core}» нет в банке команды: обновите страницу.`);
-        const examples = (Array.isArray(topic.examples) ? topic.examples : []).filter((e): e is string => typeof e === "string");
-        const cfg = await ensureTopicConfig({ userId: me.id, teamId: p.teamId }, { vertical: p.vertical as Vertical, core, examples });
+        // Тема по разбору фото: ключ — запрос страны из её строки (язык прогона), а не перевод английского ядра.
+        const fKey = isFeatureCore(core) ? (await featureTopicRows(p.teamId, p.lang ?? "uk", p.vertical, [core]))[0]?.key : undefined;
+        if (!topic && !fKey) throw new Error(`Темы «${core}» нет в банке команды: обновите страницу.`);
+        const examples = (Array.isArray(topic?.examples) ? topic.examples : []).filter((e): e is string => typeof e === "string");
+        const cfg = await ensureTopicConfig({ userId: me.id, teamId: p.teamId }, { vertical: p.vertical as Vertical, core, examples, ukKey: fKey });
         return { core, ukKey: cfg.ukKey, hasKnow: ((cfg.know as { items?: unknown[] } | null)?.items?.length ?? 0) >= 10, costUsd: cfg.billedUsd == null ? 0 : Math.max(0, cfg.costUsd - cfg.billedUsd) };
       }));
       rows.push(...part);
