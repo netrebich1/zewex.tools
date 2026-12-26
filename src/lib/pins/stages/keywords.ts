@@ -1,5 +1,6 @@
 import { aiChat, type AiCtx } from "@/lib/pins/ai/client";
-import { detectNiche, type NicheId } from "@/lib/pins/stages/niche";
+import { nicheForPage, type NicheId } from "@/lib/pins/stages/niche";
+import { cleanPageTitle } from "@/lib/pins/stages/meta";
 import { PAGE_TOPICS } from "@/lib/pins/stages/topics";
 
 /**
@@ -211,7 +212,8 @@ export function normalizeRow(hit: Row | undefined, page: KeywordPage, boardList:
   const keyword = str(hit?.keyword);
   const rawTopic = str(hit?.topic);
   const topic = TOPIC_IDS.includes(rawTopic) ? rawTopic : "";
-  const niche = detectNiche([keyword, page.title, page.h1, topic, page.url].filter(Boolean).join(" "), fallbackNiche).niche;
+  // Ниша: тема от модели главнее словаря; заголовок без подписи сайта, адрес без домена (см. niche.ts, разбор 26.12).
+  const niche = nicheForPage({ topic, keyword, title: cleanPageTitle(page.title, page.h1), h1: page.h1, url: page.url }, fallbackNiche);
   return {
     keyword,
     boards: Array.from(new Set(validBoards)).slice(0, minBoards >= 2 ? Math.max(3, minBoards) : multiBoard ? 3 : 1),

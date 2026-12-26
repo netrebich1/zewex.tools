@@ -144,14 +144,33 @@ export function ownArticle(clean: string): string {
   return rest < 0 ? clean : clean.slice(0, first + 3 + rest);
 }
 
+/**
+ * Заголовок статьи без подписи сайта. В <title> тема дописывает «… - Povixi - Your Ultimate Guide to Trendy Haircuts
+ * and Hairstyles»: по этим словам ниша всех статей сайта становилась «волосы» (povixi.com, 26.12), подпись шла и в
+ * задания ИИ. Хвост после разделителя отбрасываем, пока его нет в <h1>; без <h1> оставляем первую часть.
+ */
+export function cleanPageTitle(title: string, h1: string): string {
+  const t = (title || "").replace(/\s+/g, " ").trim();
+  const parts = t.split(/\s+[-|–—·»]\s+/);
+  if (parts.length < 2) return t;
+  const norm = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const h = norm(h1 || "");
+  let keep = parts.length;
+  while (keep > 1 && (!h || !h.includes(norm(parts[keep - 1])))) keep--;
+  if (keep === parts.length) return t;
+  const cut = [...t.matchAll(/\s+[-|–—·»]\s+/g)][keep - 1]?.index ?? t.length;
+  const out = t.slice(0, cut).trim();
+  return out.length >= 8 ? out : t;
+}
+
 /** Разбор уже загруженного HTML страницы (чистая функция, удобно для тестов). */
 export function parsePageMeta(html: string): PageMeta {
   const clean = stripScripts(html);
   const titleMatch = clean.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const ogTitle = metaContent(clean, "og:title");
   const h1Match = clean.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
-  const title = stripTags(titleMatch?.[1] || ogTitle || "").slice(0, 300);
   const h1 = stripTags(h1Match?.[1] || "").slice(0, 300);
+  const title = cleanPageTitle(stripTags(titleMatch?.[1] || ogTitle || ""), h1).slice(0, 300);
   // Тема может дорисовать под статьёй соседние записи целиком (автоподгрузка, у каждой свой <h1>): фото считаем только
   // до второго <h1>, иначе число идей на пине — сумма по 3–4 статьям (owixiwo.com, 26.12: 110–140 вместо 30).
   const { imageCount, sectionImageCount } = countImages(ownArticle(clean));

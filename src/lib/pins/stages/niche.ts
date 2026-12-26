@@ -1,9 +1,12 @@
 /**
- * Авто-определение ниши по ключу / заголовку / URL (порт legacy src/lib/nicheDetect.ts).
+ * Авто-определение ниши страницы (порт legacy src/lib/nicheDetect.ts, переработан 26.12).
  *
- * Используется, когда на шаге 2 ниша страницы не была задана вручную.
- * Логика простая и предсказуемая: каждая ниша описана большим словарём
- * слов-маркеров, побеждает ниша с наибольшим весом совпадений.
+ * Главный источник — тема страницы, которую модель уже определила на шаге «Ключи и доски» (topic: nails / hair /
+ * haircuts / outfit / food / home). Словарь слов-маркеров работает только там, где темы нет или она «другое».
+ * До 26.12 ниша считалась одним словарём по ключу, <title> и адресу — и ошибалась:
+ *   - povixi.com: в <title> подпись сайта «Trendy Haircuts and Hairstyles» → 401 статья про ногти и одежду ушла в «волосы»;
+ *   - velvetrecipe.com: слово «recipe» в домене → статьи про мелирование ушли в «еду»;
+ *   - совпадения внутри слов («bun» в «bunny», «pie» в «piece»).
  */
 
 export type NicheId = "decor" | "nails" | "hair" | "outfit" | "cooking";
@@ -19,18 +22,19 @@ const WORDS: Record<NicheId, string[]> = {
     "ногт", "маникюр", "педикюр", "гель-лак", "нігт", "манікюр",
   ],
   hair: [
-    "hair", "hairstyle", "hairstyles", "haircut", "haircuts", "bob", "lob", "pixie",
-    "bangs", "fringe", "balayage", "highlights", "ombre hair", "braid", "braids",
-    "curls", "curly hair", "updo", "ponytail", "bun", "blonde", "brunette", "brownette",
+    "hair", "hairstyle", "hairstyles", "haircut", "haircuts", "bob", "bobs", "lob", "pixie",
+    "bangs", "fringe", "balayage", "highlights", "lowlights", "ombre hair", "braid", "braids",
+    "curls", "curly hair", "updo", "ponytail", "bun", "blonde", "blondes", "brunette", "brownette",
     "hair color", "hair colour", "hair ideas", "wolf cut", "shag", "layered hair",
     "extensions", "wig", "blowout", "waves",
     "волос", "причёск", "прическ", "стрижк", "окрашивани", "коса", "косы", "зачіск", "волосс",
   ],
   outfit: [
     "outfit", "outfits", "ootd", "fashion", "style guide", "capsule wardrobe", "wardrobe",
-    "dress", "dresses", "jeans", "denim", "skirt", "blouse", "sweater", "cardigan",
-    "coat", "jacket", "blazer", "trousers", "pants", "shoes", "boots", "sneakers",
-    "heels", "handbag", "bag outfit", "accessories", "streetwear", "look", "lookbook",
+    "dress", "dresses", "jeans", "denim", "skirt", "skirts", "blouse", "sweater", "cardigan",
+    "coat", "jacket", "blazer", "trousers", "pants", "shorts", "shoes", "boots", "sneakers",
+    "heels", "handbag", "handbags", "bag", "bags", "hat", "hats", "scarf", "scarfs", "scarves",
+    "swimsuit", "swimsuits", "accessories", "streetwear", "look", "lookbook",
     "casual", "workwear", "party outfit", "wedding guest", "trend", "trends",
     "одежд", "образ", "лук", "наряд", "платье", "джинс", "юбк", "гардероб", "мода", "стиль одежды",
     "одяг", "сукн",
@@ -61,13 +65,18 @@ const WORDS: Record<NicheId, string[]> = {
 /** Слова с высоким весом — однозначно определяют нишу. */
 const STRONG: Partial<Record<NicheId, string[]>> = {
   nails: ["nail", "nails", "manicure", "ногт", "маникюр"],
-  hair: ["hairstyle", "haircut", "hair color", "волос", "причёск", "прическ", "стрижк"],
+  hair: ["hairstyle", "hairstyles", "haircut", "haircuts", "hair color", "волос", "причёск", "прическ", "стрижк"],
   outfit: ["outfit", "outfits", "ootd", "одежд", "образ"],
   cooking: ["recipe", "recipes", "рецепт"],
   decor: ["decor", "interior", "декор", "интерьер"],
 };
 
 const NICHES: NicheId[] = ["nails", "hair", "outfit", "cooking", "decor"];
+
+/** Тема страницы (PAGE_TOPICS) → ниша. Темы без своей ниши (makeup, skincare, other) решает словарь. */
+const TOPIC_NICHE: Record<string, NicheId> = { nails: "nails", hair: "hair", haircuts: "hair", outfit: "outfit", food: "cooking", home: "decor" };
+
+export const nicheOfTopic = (topic: string | null | undefined): NicheId | null => TOPIC_NICHE[String(topic || "").trim().toLowerCase()] ?? null;
 
 const normalize = (s: string) =>
   String(s || "")
@@ -76,6 +85,19 @@ const normalize = (s: string) =>
     .replace(/[^\p{L}\p{N}\s]+/gu, " ")
     .replace(/\s{2,}/g, " ")
     .trim();
+
+/** Латинский маркер ищем целым словом («bun» не должен находиться в «bunny»); кириллические — это основы слов. */
+const hasWord = (hay: string, w: string) => (/[а-яёіїєґ]/i.test(w) ? hay.includes(w) : ` ${hay} `.includes(` ${w} `));
+
+/** Адрес страницы без домена: в домене бывают слова ниши («velvetrecipe.com»), к статье они не относятся. */
+export function urlPath(url: string | null | undefined): string {
+  const u = String(url || "");
+  try {
+    return decodeURIComponent(new URL(u).pathname);
+  } catch {
+    return u.replace(/^[a-z]+:\/\/[^/]+/i, "");
+  }
+}
 
 export interface NicheGuess {
   niche: NicheId;
@@ -86,7 +108,7 @@ export interface NicheGuess {
 }
 
 /**
- * Определяет нишу по произвольному тексту (ключ + заголовок + h1 + URL).
+ * Определяет нишу по произвольному тексту (ключ + заголовок + h1 + путь адреса).
  * `fallback` — ниша по умолчанию, если ничего не совпало.
  */
 export function detectNiche(text: string, fallback: NicheId = "decor"): NicheGuess {
@@ -98,7 +120,7 @@ export function detectNiche(text: string, fallback: NicheId = "decor"): NicheGue
     const matches: string[] = [];
     let score = 0;
     for (const w of WORDS[niche]) {
-      if (!hay.includes(w)) continue;
+      if (!hasWord(hay, w)) continue;
       const strong = (STRONG[niche] || []).includes(w);
       score += strong ? 6 : w.includes(" ") ? 3 : 2;
       matches.push(w);
@@ -108,6 +130,19 @@ export function detectNiche(text: string, fallback: NicheId = "decor"): NicheGue
   return best;
 }
 
+/**
+ * Ниша статьи для прогона пинов: сначала тема от модели, затем словарь по ключу, заголовку статьи и пути адреса.
+ * Заголовок сюда должен приходить уже без подписи сайта (cleanPageTitle в stages/meta.ts).
+ */
+export function nicheForPage(
+  page: { topic?: string | null; keyword?: string | null; title?: string | null; h1?: string | null; url?: string | null },
+  fallback: NicheId = "decor",
+): NicheId {
+  const byTopic = nicheOfTopic(page.topic);
+  if (byTopic) return byTopic;
+  return detectNiche([page.keyword, page.h1, page.title, urlPath(page.url)].filter(Boolean).join(" "), fallback).niche;
+}
+
 /** Определение ниши для страницы прогона: ручное значение важнее авто. */
 export function detectPageNiche(
   page: { niche?: string | null; keyword?: string | null; page_title?: string | null; h1?: string | null; url?: string | null; topic?: string | null },
@@ -115,10 +150,5 @@ export function detectPageNiche(
 ): { niche: NicheId; auto: boolean } {
   const manual = String(page.niche || "").trim().toLowerCase();
   if (manual && (NICHES as string[]).includes(manual)) return { niche: manual as NicheId, auto: false };
-
-  const text = [page.keyword, page.page_title, page.h1, page.topic, page.url]
-    .filter(Boolean)
-    .join(" ");
-  const guess = detectNiche(text, fallback);
-  return { niche: guess.niche, auto: true };
+  return { niche: nicheForPage({ topic: page.topic, keyword: page.keyword, title: page.page_title, h1: page.h1, url: page.url }, fallback), auto: true };
 }
