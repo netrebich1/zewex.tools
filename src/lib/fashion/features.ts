@@ -8,7 +8,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { BIG_WIDTH, PHOTOS_PER_ARTICLE } from "./bank";
-import { FEATURE_DICT, type FeatureDef } from "./featureDict";
+import { FEATURE_BIND, FEATURE_DICT, FEATURE_EXCLUDE, type FeatureDef } from "./featureDict";
 import { SCENARIO_NICHE, verticalOf, type Vertical } from "./vertical";
 
 export const FEATURE_PREFIX = "f:";
@@ -19,12 +19,17 @@ export const featuresOf = (core: string): string[] => (isFeatureCore(core) ? cor
 type Niche = keyof typeof FEATURE_DICT;
 export const nicheOf = (vertical: string): Niche => (vertical === "nails" ? "nails" : vertical === "outfits" ? "outfits" : "hair");
 
-const compiled = new Map<Niche, Array<FeatureDef & { rx: RegExp }>>();
+type Def = FeatureDef & { rx: RegExp; onlyRx: RegExp | null; noRx: RegExp | null };
+const compiled = new Map<Niche, Def[]>();
 function defs(niche: Niche) {
   let d = compiled.get(niche);
-  if (!d) { d = FEATURE_DICT[niche].map((f) => ({ ...f, rx: new RegExp(f.en, "i") })); compiled.set(niche, d); }
+  if (!d) { d = FEATURE_DICT[niche].map((f) => ({ ...f, rx: new RegExp(f.en, "i"), onlyRx: f.only ? new RegExp(f.only, "i") : null, noRx: f.no ? new RegExp(f.no, "i") : null })); compiled.set(niche, d); }
   return d;
 }
+const excludeRx = new Map<string, RegExp>(Object.entries(FEATURE_EXCLUDE).map(([n, rx]) => [n, new RegExp(rx, "i")]));
+/** Части поля для «главного цвета»: запятая, точка с запятой, косая черта и связки with / and / to. Первая часть — главная. */
+const MAIN_SPLIT = /[,;/]|\s+(?:with|and|to)\s+/;
+const BIND_SEP = "~";
 /** Известны ли словарю все признаки темы (словарь могли поменять после подсчёта тем). */
 export const unknownFeatures = (vertical: string, ids: string[]): string[] => ids.filter((id) => !defs(nicheOf(vertical)).some((f) => f.id === id));
 
@@ -48,21 +53,60 @@ const VARIETY: Record<Niche, string[][]> = {
 };
 /** «Вид» фото для разнообразия подборки: по одному признаку из каждой группы, без признаков самой темы. Пусто — разбор ничего не дал. */
 export function varietyKey(vertical: string, facts: Record<string, unknown>, core: string): string {
-  const niche = nicheOf(vertical); const own = featuresOf(core); const has = photoFeatures(niche, facts);
+  const niche = nicheOf(vertical); const own = featuresOf(core); const has = photoFeatures(niche, facts) ?? [];
   const key = VARIETY[niche].map((g) => g.find((id) => has.includes(id) && !own.includes(id)) ?? "").join("|");
   return key.split("|").some(Boolean) ? key : "";
 }
 
-/** Признаки фото по его разбору. Поле с несколькими значениями проверяется по частям («no bangs» не должно стать чёлкой). */
-export function photoFeatures(niche: Niche, facts: Record<string, unknown>): string[] {
+/**
+ * Признаки фото по его разбору: id признаков и связки «уточнение~вещь» (одежда). null — фото в нише не берётся (педикюр).
+ * Поле с несколькими значениями проверяется по частям («no bangs» не должно стать чёлкой). Та же логика — в
+ * keyword-data/features/photofeat.py (подсчёт тем): менять только вместе.
+ *
+ * 26.12.2026, пробный прогон: признак считался по любому упоминанию, и в «нюдовий манікюр» шли фото «нюдовая основа, бордовые
+ * кончики», в «червоний» — одна красная точка среди семи цветов, в «короткі нігті» — педикюр, в «білі джинси» — джинсы и белая
+ * футболка. Теперь цвет ногтей — главный (первый названный) и не пёстрый, нюд — только нейтральные цвета без рисунка, фото ног
+ * вне маникюра, а цвет, ткань, длина и посадка одежды должны стоять в разборе рядом с вещью.
+ */
+export function photoFeatures(niche: Niche, facts: Record<string, unknown>): string[] | null {
+  const whole = Object.values(facts).map(text).join(" | ").toLowerCase();
+  if (excludeRx.get(niche)?.test(whole)) return null;
   const out: string[] = [];
   for (const f of defs(niche)) {
+    if (f.noRx?.test(whole)) continue;
     for (const fld of f.fields) {
       const v = text(facts[fld]).toLowerCase();
-      if (v && v.split(/[,;]/).some((part) => f.rx.test(part.trim()))) { out.push(f.id); break; }
+      if (!v) continue;
+      if (f.main || f.onlyRx || f.maxparts) {
+        const parts = v.split(MAIN_SPLIT).map((p) => p.trim()).filter(Boolean);
+        if (!parts.length || (f.maxparts && parts.length > f.maxparts)) continue;
+        if (f.main ? !f.rx.test(parts[0]) : !parts.some((p) => f.rx.test(p))) continue;
+        if (f.onlyRx && !parts.every((p) => f.onlyRx!.test(p))) continue;
+        out.push(f.id); break;
+      }
+      if (v.split(/[,;]/).some((part) => f.rx.test(part.trim()))) { out.push(f.id); break; }
     }
   }
+  const b = FEATURE_BIND[niche];
+  if (b) {
+    const mods = defs(niche).filter((f) => b.mods.includes(f.kind)), items = defs(niche).filter((f) => b.items.includes(f.kind));
+    const seen = new Set<string>();
+    for (const fld of b.fields) for (const part of text(facts[fld]).toLowerCase().split(/[,;]/)) {
+      const im = items.filter((f) => f.rx.test(part));
+      if (im.length) for (const m of mods) if (m.rx.test(part)) for (const i of im) seen.add(m.id + BIND_SEP + i.id);
+    }
+    out.push(...[...seen].sort());
+  }
   return out;
+}
+
+/** Требования темы к фото: группы признаков, из каждой у фото должен быть хотя бы один. Уточнение одежды требуется рядом с вещью. */
+export function needOf(vertical: string, core: string): string[][] {
+  const niche = nicheOf(vertical); const ids = featuresOf(core); const b = FEATURE_BIND[niche];
+  const kind = new Map(defs(niche).map((f) => [f.id, f.kind]));
+  const mods = b ? ids.filter((i) => b.mods.includes(kind.get(i) ?? "")) : [], items = b ? ids.filter((i) => b.items.includes(kind.get(i) ?? "")) : [];
+  if (!mods.length || !items.length) return ids.map((i) => [i]);
+  return [...ids.filter((i) => !mods.includes(i)).map((i) => [i]), ...mods.map((m) => items.map((i) => m + BIND_SEP + i))];
 }
 
 export type NichePhoto = { id: string; articleId: string; sha256: string; wpUrl: string; caption: string; sourceDomain: string; sourcePageUrl: string; facts: Record<string, unknown>; description: string | null; aiScore: number | null; features: string[] };
@@ -96,7 +140,9 @@ export async function nichePhotos(teamId: string, vertical: string): Promise<Map
       const n = Object.values(facts).filter((v) => text(v).trim()).length * 40 + String(r.description ?? "").trim().length;
       const prev = out.get(r.sha256);
       if (prev && prev.n >= n) continue;
-      out.set(r.sha256, { ...r, facts, features: photoFeatures(niche, facts), n });
+      const features = photoFeatures(niche, facts);
+      if (!features) continue;
+      out.set(r.sha256, { ...r, facts, features, n });
     }
   }
   return out;
@@ -107,7 +153,8 @@ export async function featurePhotos(teamId: string, vertical: string, core: stri
   const need = featuresOf(core);
   const bad = unknownFeatures(vertical, need);
   if (!need.length || bad.length) throw new Error(`Тема по разбору фото «${core}»: признаков ${bad.join(", ") || "нет"} нет в словаре — пересчитайте темы.`);
-  return [...(await nichePhotos(teamId, vertical)).values()].filter((p) => need.every((id) => p.features.includes(id)));
+  const groups = needOf(vertical, core);
+  return [...(await nichePhotos(teamId, vertical)).values()].filter((p) => groups.every((g) => g.some((id) => p.features.includes(id))));
 }
 
 /* ---------- Сколько свободных фото у тем (форма прогона и проверка перед запуском) ---------- */
@@ -132,7 +179,7 @@ export async function featureFree(teamId: string, lang: string, vertical: string
   const [index, used] = await Promise.all([featureIndex(teamId, vertical), prisma.fashionPhotoUse.findMany({ where: { teamId, lang }, select: { sha256: true } })]);
   const busy = new Set(used.map((u) => u.sha256));
   for (const core of cores) {
-    const sets = featuresOf(core).map((f) => index.get(f) ?? new Set<string>()).sort((a, b) => a.size - b.size);
+    const sets = needOf(vertical, core).map((g) => { if (g.length === 1) return index.get(g[0]) ?? new Set<string>(); const u = new Set<string>(); for (const f of g) for (const s of index.get(f) ?? []) u.add(s); return u; }).sort((a, b) => a.size - b.size);
     let n = 0;
     if (sets.length) for (const sha of sets[0]) if (!busy.has(sha) && sets.every((s) => s.has(sha))) n++;
     out.set(core, n);

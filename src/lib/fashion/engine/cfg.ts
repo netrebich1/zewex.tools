@@ -120,7 +120,7 @@ Answer in English, JSON:
 "details":["2-4 small visible details that are easy to miss: cuticle line, side walls, how the light highlight sits, thickness at the free edge, symmetry between nails, regrowth gap"],
 "hands":"what is visible of the hands: one or two hands, pose, rings, what the hand holds; skin tone only as light/medium/deep",
 "not_visible":["what cannot be made out: technique, real length from the side, the other hand…"]}
-on_topic = false if this is not ${t.en} or not a women's manicure; problem = short note if the photo is a collage, has big text over it, shows a child, or is unusable – otherwise empty string.`,
+on_topic = false if this is not ${t.en} or not a women's manicure. Be strict: a reader who searched for exactly «${t.en}» must agree at a glance that the photo shows it. The topic colour, design or length must be the MAIN look of the whole manicure – not just a base under another design (a nude or pink base with black, red, burgundy or bright tips or art is NOT a nude manicure), not an accent on one or two nails, not one colour among several equal ones. Length topics: judge the length you see, not the shape. Toenails or a pedicure are never on topic; problem = short note if the photo is a collage, has big text over it, shows a child, or is unusable – otherwise empty string.`,
     sig_keys: ["shape_length", "colors"],
     tag_what: "manicure", tag_keys: ["shape", "length", "finish", "design"],
     tag_vocab: `shape: almond, oval, square, squoval, coffin, stiletto, round\nlength: short, medium, long\nfinish: glossy, matte, chrome, cat-eye, glitter, sheer\ndesign: french, nude, red, dark, pastel, ombre, art-lines, stickers, stones, milk, neon`,
@@ -167,7 +167,7 @@ Answer in English, JSON:
 "details":["2-4 small visible details that are easy to miss: flyaways, where the volume sits, how the ends are tucked, partings, shine, asymmetry"],
 "view":"front / side / back / three-quarter; what the person wears near the neck (collar, earrings, veil) only if visible",
 "not_visible":["what cannot be made out"]}
-on_topic = false if this is not ${t.en} on an adult woman; problem = short note if the photo is a collage, has big text over it, shows a child or a man, or is unusable – otherwise empty string.`,
+on_topic = false if this is not ${t.en} on an adult woman. Be strict: a reader who searched for exactly «${t.en}» must agree at a glance that the photo shows it – the named colour, technique, cut or garment must be clearly visible and be the main thing in the photo, not a small detail; problem = short note if the photo is a collage, has big text over it, shows a child or a man, or is unusable – otherwise empty string.`,
     sig_keys: ["styling", "colour", "framing"],
     tag_what: "hairstyle", tag_keys: ["style", "length", "texture", "tool", "concern"],
     tag_vocab: `style: low-bun, high-bun, ponytail, braid, waves, curls, half-up, sleek, updo, clip, headband, twist\nlength: short, medium, long\ntexture: straight, wavy, curly, fine, thick, layered\ntool: pins, elastic (only if visible in the hair)\nconcern: bangs, volume, frizz (only if clearly visible: a fringe, obvious volume, obvious flyaways)`,
@@ -214,7 +214,7 @@ Answer in English, JSON:
 "details":["2-4 small visible details that are easy to miss: how the ends lie on the neck, where the weight sits, the line at the nape, the gap near the ear, shine, flyaways"],
 "view":"front / side / back / three-quarter",
 "not_visible":["what cannot be made out"]}
-on_topic = false if this is not ${t.en} on an adult woman; problem = short note if the photo is a collage, has big text over it, shows a child or a man, or is unusable – otherwise empty string.`,
+on_topic = false if this is not ${t.en} on an adult woman. Be strict: a reader who searched for exactly «${t.en}» must agree at a glance that the photo shows it – the named colour, technique, cut or garment must be clearly visible and be the main thing in the photo, not a small detail; problem = short note if the photo is a collage, has big text over it, shows a child or a man, or is unusable – otherwise empty string.`,
     sig_keys: ["cut", "colour", "framing"],
     tag_what: "haircut", tag_keys: ["cut", "length", "texture", "concern"],
     tag_vocab: `cut: bob, lob, pixie, layers, long-layers, shag, blunt, cascade, bangs-curtain, bangs-straight, bangs-side, mullet-soft, bixie\nlength: short, medium, long\ntexture: straight, wavy, curly, fine, thick\nconcern: volume, thin-ends, neck, glasses (only if clearly visible: obvious root volume, visibly thin ends, an open neck line, glasses on the face)`,
@@ -261,7 +261,7 @@ Answer in English, JSON:
 "details":["2-4 small visible details that are easy to miss: brightness of the face-framing pieces, banding, how the ends look (solid, thin, dry-looking, glossy), difference between top layer and underneath, shine"],
 "view":"front / side / back / three-quarter; lighting (daylight / indoor / studio) because it changes the tone",
 "not_visible":["what cannot be made out"]}
-on_topic = false if this is not ${t.en} on an adult woman; problem = short note if the photo is a collage, has big text over it, shows a child or a man, or is unusable – otherwise empty string.`,
+on_topic = false if this is not ${t.en} on an adult woman. Be strict: a reader who searched for exactly «${t.en}» must agree at a glance that the photo shows it – the named colour, technique, cut or garment must be clearly visible and be the main thing in the photo, not a small detail; problem = short note if the photo is a collage, has big text over it, shows a child or a man, or is unusable – otherwise empty string.`,
     sig_keys: ["colour", "length", "framing"],
     tag_what: "hair colour", tag_keys: ["base", "technique", "tone", "concern"],
     tag_vocab: `base: blonde, brunette, light-brown, red, copper, black, grey\ntechnique: balayage, highlights, babylights, ombre, root-smudge, toning, full-color, money-piece, airtouch, lowlights\ntone: warm, cool, neutral, ash, golden, honey\nconcern: regrowth, dryness, yellowing (only if clearly visible: an obvious regrowth line, visibly dry ends, obvious yellow tone)`,
@@ -316,7 +316,7 @@ Answer in English, JSON:
 "details":["2-4 small visible details that are easy to miss: how the fabric lies, where it creases or shines, what happens at the waist, hem, sleeves, shoulders"],
 "where":"street / indoors / studio; pose (standing, walking, sitting)",
 "not_visible":["what cannot be made out"]}
-on_topic = false if this is not ${t.en} worn by an adult woman; problem = short note if the photo is a collage, has big text over it, shows a child or a man, shows only a product without a person, or is unusable – otherwise empty string.`,
+on_topic = false if this is not ${t.en} worn by an adult woman. Be strict: a reader who searched for exactly «${t.en}» must agree at a glance that the photo shows it – the named colour, technique, cut or garment must be clearly visible and be the main thing in the photo, not a small detail; problem = short note if the photo is a collage, has big text over it, shows a child or a man, shows only a product without a person, or is unusable – otherwise empty string.`,
   sig_keys: ["hero_piece", "palette"],
   tag_what: "outfit", tag_keys: ["garment", "shoes", "fabric", "fit", "feature"],
   tag_vocab: `garment: skirt-mini, skirt-midi, skirt-maxi, skirt-pencil, skirt-pleated, jeans-straight, jeans-wide, jeans-skinny, trousers-wide, trousers-tailored, shorts, dress-slip, dress-shirt, dress-knit, blazer, coat, trench, leather-jacket, denim-jacket, cardigan, sweater, shirt, tee, top-crop, bodysuit, vest\nshoes: sneakers, loafers, ballet-flats, heels, kitten-heels, boots-ankle, boots-knee, sandals, mules\nfabric: satin, denim, leather, knit, linen, cotton, wool, tweed, lace, chiffon (only if the card names it)\nfit: oversized, fitted, straight, flared, high-waist, low-waist\nfeature: tuck, belt, layering, monochrome, print, slit, pleats, shoulder, sleeve-roll, hem-length, colour-match, contrast, proportions, bag, jewelry, hosiery`,

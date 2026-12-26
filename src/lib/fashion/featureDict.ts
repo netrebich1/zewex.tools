@@ -2,13 +2,20 @@
  * Fashion генератор: словарь признаков фото для тем «по разбору фото» (FashionFeatureTopic).
  * Файл собран скриптом keyword-data/features/gen_ts.py из словаря features.py — руками не править:
  * тем же словарём считаются темы и их объёмы (match.py), иначе подбор фото разойдётся с подсчётом.
- * Признак: id, поля разбора фото (ArtPhoto.facts) и выражение по английскому тексту поля.
+ * Признак: id, вид, поля разбора фото (ArtPhoto.facts) и выражение по английскому тексту поля. main — искать только в главной
+ * (первой) части поля; only — все части поля должны подходить; no — выражение по всему разбору, при котором признака нет;
+ * maxparts — не больше стольких частей в поле.
  */
-export type FeatureDef = { id: string; fields: string[]; en: string };
+export type FeatureDef = { id: string; kind: string; fields: string[]; en: string; main?: boolean; only?: string; no?: string; maxparts?: number };
+/** Фото, которые ниша не берёт вовсе (выражение по всему разбору): педикюр — не маникюр. */
+export const FEATURE_EXCLUDE: Record<string, string> = {"nails": "\\btoe|pedicur|\\bfoot\\b|\\bfeet\\b"};
+/** Одежда: уточнение (цвет, ткань, длина, принт, посадка) должно стоять в одной части разбора с вещью. */
+export const FEATURE_BIND: Record<string, { mods: string[]; items: string[]; fields: string[] }> = {"outfits": {"mods": ["colour", "fabric", "len", "print", "fit"], "items": ["item", "shoes"], "fields": ["hero_piece", "layers", "silhouette", "shoes"]}};
 export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = {
  "hair": [
   {
    "id": "blond",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
@@ -16,6 +23,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "caramel",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
@@ -23,6 +31,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "honey",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
@@ -30,13 +39,16 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "platinum",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
-   "en": "platinum|icy blond"
+   "en": "platinum|icy blond",
+   "main": true
   },
   {
    "id": "ash",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
@@ -44,6 +56,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "strawberry",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
@@ -51,6 +64,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "chocolate",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
@@ -58,6 +72,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "copper",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
@@ -65,6 +80,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "red",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
@@ -72,13 +88,24 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "brown",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
    "en": "brown|brunette|chestnut"
   },
   {
+   "id": "lightbrown",
+   "kind": "colour",
+   "fields": [
+    "colour"
+   ],
+   "en": "light brown|light ash brown|dark blond|dirty blond|mousy|bronde|sandy blond|medium blond",
+   "main": true
+  },
+  {
    "id": "black",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
@@ -86,6 +113,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "grey",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
@@ -93,6 +121,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "pink",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
@@ -100,6 +129,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "burgundy",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
@@ -107,6 +137,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "purple",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
@@ -114,6 +145,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "blue",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
@@ -121,6 +153,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "beige",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
@@ -128,6 +161,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "golden",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
@@ -135,6 +169,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "mocha",
+   "kind": "colour",
    "fields": [
     "colour"
    ],
@@ -142,6 +177,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "highlights",
+   "kind": "tech",
    "fields": [
     "colour"
    ],
@@ -149,6 +185,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "balayage",
+   "kind": "tech",
    "fields": [
     "colour"
    ],
@@ -156,6 +193,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "ombre",
+   "kind": "tech",
    "fields": [
     "colour"
    ],
@@ -163,6 +201,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "roots",
+   "kind": "tech",
    "fields": [
     "colour"
    ],
@@ -170,6 +209,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "bob",
+   "kind": "cut",
    "fields": [
     "cut"
    ],
@@ -177,6 +217,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "pixie",
+   "kind": "cut",
    "fields": [
     "cut"
    ],
@@ -184,6 +225,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "shag",
+   "kind": "cut",
    "fields": [
     "cut"
    ],
@@ -191,6 +233,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "layers",
+   "kind": "cut",
    "fields": [
     "cut"
    ],
@@ -198,6 +241,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "mullet",
+   "kind": "cut",
    "fields": [
     "cut"
    ],
@@ -205,6 +249,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "bangs",
+   "kind": "cut",
    "fields": [
     "bangs"
    ],
@@ -212,6 +257,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "curtain",
+   "kind": "cut",
    "fields": [
     "bangs"
    ],
@@ -219,6 +265,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "short",
+   "kind": "len",
    "fields": [
     "length",
     "cut"
@@ -227,6 +274,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "medium",
+   "kind": "len",
    "fields": [
     "length"
    ],
@@ -234,6 +282,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "long",
+   "kind": "len",
    "fields": [
     "length"
    ],
@@ -241,6 +290,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "curly",
+   "kind": "style",
    "fields": [
     "texture",
     "styling"
@@ -249,6 +299,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "wavy",
+   "kind": "style",
    "fields": [
     "texture",
     "styling"
@@ -257,6 +308,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "straight",
+   "kind": "style",
    "fields": [
     "texture",
     "styling"
@@ -265,6 +317,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "fine",
+   "kind": "style",
    "fields": [
     "texture"
    ],
@@ -272,6 +325,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "bun",
+   "kind": "style",
    "fields": [
     "styling",
     "cut"
@@ -280,6 +334,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "ponytail",
+   "kind": "style",
    "fields": [
     "styling",
     "cut"
@@ -288,6 +343,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "braid",
+   "kind": "style",
    "fields": [
     "styling",
     "cut"
@@ -296,6 +352,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "updo",
+   "kind": "style",
    "fields": [
     "styling",
     "cut"
@@ -304,6 +361,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "halfup",
+   "kind": "style",
    "fields": [
     "styling",
     "cut"
@@ -314,6 +372,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
  "nails": [
   {
    "id": "almond",
+   "kind": "shape",
    "fields": [
     "shape_length"
    ],
@@ -321,6 +380,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "square",
+   "kind": "shape",
    "fields": [
     "shape_length"
    ],
@@ -328,6 +388,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "oval",
+   "kind": "shape",
    "fields": [
     "shape_length"
    ],
@@ -335,6 +396,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "stiletto",
+   "kind": "shape",
    "fields": [
     "shape_length"
    ],
@@ -342,6 +404,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "coffin",
+   "kind": "shape",
    "fields": [
     "shape_length"
    ],
@@ -349,6 +412,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "short",
+   "kind": "len",
    "fields": [
     "shape_length"
    ],
@@ -356,6 +420,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "long",
+   "kind": "len",
    "fields": [
     "shape_length"
    ],
@@ -363,6 +428,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "matte",
+   "kind": "finish",
    "fields": [
     "finish"
    ],
@@ -370,6 +436,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "chrome",
+   "kind": "finish",
    "fields": [
     "finish",
     "colors"
@@ -378,6 +445,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "glitter",
+   "kind": "finish",
    "fields": [
     "finish",
     "colors",
@@ -387,6 +455,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "cateye",
+   "kind": "finish",
    "fields": [
     "finish"
    ],
@@ -394,6 +463,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "pearl",
+   "kind": "finish",
    "fields": [
     "finish",
     "decor"
@@ -402,15 +472,16 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "french",
+   "kind": "design",
    "fields": [
     "decor",
-    "colors",
     "standout"
    ],
-   "en": "french|tips\\b"
+   "en": "french"
   },
   {
    "id": "ombre",
+   "kind": "design",
    "fields": [
     "decor",
     "colors",
@@ -420,140 +491,200 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "milky",
+   "kind": "design",
    "fields": [
     "colors",
     "finish"
    ],
-   "en": "milk"
+   "en": "milk",
+   "main": true,
+   "maxparts": 3
   },
   {
    "id": "nude",
+   "kind": "colour",
    "fields": [
     "colors"
    ],
-   "en": "nude|sheer|natural"
+   "en": "nude|sheer|natural|beige",
+   "main": true,
+   "only": "nude|sheer|natural|beige|pink|blush|peach|milk|white|cream|clear|ivory|neutral|taupe|rose",
+   "no": "french|\\btips?\\b|3d|character|cartoon|tortoise|animal|leopard|checker",
+   "maxparts": 3
   },
   {
    "id": "white",
+   "kind": "colour",
    "fields": [
     "colors"
    ],
-   "en": "white"
+   "en": "white",
+   "main": true,
+   "maxparts": 3
   },
   {
    "id": "black",
+   "kind": "colour",
    "fields": [
     "colors"
    ],
-   "en": "black"
+   "en": "black",
+   "main": true,
+   "maxparts": 3
   },
   {
    "id": "red",
+   "kind": "colour",
    "fields": [
     "colors"
    ],
-   "en": "\\bred\\b|crimson|cherry"
+   "en": "\\bred\\b|crimson|cherry",
+   "main": true,
+   "maxparts": 3
   },
   {
    "id": "pink",
+   "kind": "colour",
    "fields": [
     "colors"
    ],
-   "en": "pink"
+   "en": "pink",
+   "main": true,
+   "maxparts": 3
   },
   {
    "id": "blue",
+   "kind": "colour",
    "fields": [
     "colors"
    ],
-   "en": "blue|navy"
+   "en": "blue|navy",
+   "main": true,
+   "maxparts": 3
   },
   {
    "id": "green",
+   "kind": "colour",
    "fields": [
     "colors"
    ],
-   "en": "green|olive|sage|emerald"
+   "en": "green|olive|sage|emerald",
+   "main": true,
+   "maxparts": 3
   },
   {
    "id": "yellow",
+   "kind": "colour",
    "fields": [
     "colors"
    ],
-   "en": "yellow"
+   "en": "yellow",
+   "main": true,
+   "maxparts": 3
   },
   {
    "id": "purple",
+   "kind": "colour",
    "fields": [
     "colors"
    ],
-   "en": "purple|lavender|lilac|violet"
+   "en": "purple|lavender|lilac|violet",
+   "main": true,
+   "maxparts": 3
   },
   {
    "id": "beige",
+   "kind": "colour",
    "fields": [
     "colors"
    ],
-   "en": "beige|tan\\b"
+   "en": "beige|tan\\b",
+   "main": true,
+   "maxparts": 3
   },
   {
    "id": "brown",
+   "kind": "colour",
    "fields": [
     "colors"
    ],
-   "en": "brown|chocolate|mocha"
+   "en": "brown|chocolate|mocha",
+   "main": true,
+   "maxparts": 3
   },
   {
    "id": "orange",
+   "kind": "colour",
    "fields": [
     "colors"
    ],
-   "en": "orange|coral|peach"
+   "en": "orange|coral|peach",
+   "main": true,
+   "maxparts": 3
   },
   {
    "id": "gold",
+   "kind": "colour",
    "fields": [
     "colors"
    ],
-   "en": "gold"
+   "en": "gold",
+   "main": true,
+   "maxparts": 3
   },
   {
    "id": "silver",
+   "kind": "colour",
    "fields": [
     "colors"
    ],
-   "en": "silver"
+   "en": "silver",
+   "main": true,
+   "maxparts": 3
   },
   {
    "id": "burgundy",
+   "kind": "colour",
    "fields": [
     "colors"
    ],
-   "en": "burgundy|wine|maroon"
+   "en": "burgundy|wine|maroon",
+   "main": true,
+   "maxparts": 3
   },
   {
    "id": "grey",
+   "kind": "colour",
    "fields": [
     "colors"
    ],
-   "en": "gr[ae]y"
+   "en": "gr[ae]y",
+   "main": true,
+   "maxparts": 3
   },
   {
    "id": "pastel",
+   "kind": "colour",
    "fields": [
     "colors"
    ],
-   "en": "pastel"
+   "en": "pastel",
+   "main": true,
+   "maxparts": 3
   },
   {
    "id": "neon",
+   "kind": "colour",
    "fields": [
     "colors"
    ],
-   "en": "neon"
+   "en": "neon",
+   "main": true,
+   "maxparts": 3
   },
   {
    "id": "flowers",
+   "kind": "design",
    "fields": [
     "decor",
     "standout"
@@ -562,6 +693,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "hearts",
+   "kind": "design",
    "fields": [
     "decor",
     "standout"
@@ -570,6 +702,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "marble",
+   "kind": "design",
    "fields": [
     "decor",
     "standout"
@@ -578,6 +711,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "stones",
+   "kind": "design",
    "fields": [
     "decor",
     "standout"
@@ -586,6 +720,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "dots",
+   "kind": "design",
    "fields": [
     "decor",
     "standout"
@@ -594,6 +729,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "animal",
+   "kind": "design",
    "fields": [
     "decor",
     "standout"
@@ -602,6 +738,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "lines",
+   "kind": "design",
    "fields": [
     "decor",
     "standout"
@@ -610,6 +747,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "stars",
+   "kind": "design",
    "fields": [
     "decor",
     "standout"
@@ -618,6 +756,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "butterfly",
+   "kind": "design",
    "fields": [
     "decor",
     "standout"
@@ -628,6 +767,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
  "outfits": [
   {
    "id": "jeans",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
@@ -637,15 +777,27 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "widejeans",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
     "silhouette"
    ],
-   "en": "wide[- ]leg jeans|baggy jeans"
+   "en": "(wide|baggy|palazzo|loose|relaxed)[\\w\\- ]* jeans"
+  },
+  {
+   "id": "wide",
+   "kind": "fit",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "wide|baggy|palazzo|flare"
   },
   {
    "id": "skirt",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
@@ -655,6 +807,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "midi",
+   "kind": "len",
    "fields": [
     "hero_piece",
     "layers",
@@ -664,6 +817,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "maxi",
+   "kind": "len",
    "fields": [
     "hero_piece",
     "layers",
@@ -673,6 +827,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "mini",
+   "kind": "len",
    "fields": [
     "hero_piece",
     "layers",
@@ -682,6 +837,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "dress",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
@@ -691,6 +847,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "blazer",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
@@ -700,6 +857,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "trench",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
@@ -709,6 +867,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "coat",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
@@ -718,24 +877,27 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "leatherjacket",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
     "silhouette"
    ],
-   "en": "leather (moto |biker )?jacket"
+   "en": "leather[\\w\\- ]* jacket"
   },
   {
    "id": "denimjacket",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
     "silhouette"
    ],
-   "en": "denim jacket"
+   "en": "denim[\\w\\- ]* jacket|jean jacket"
   },
   {
    "id": "jacket",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
@@ -745,6 +907,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "trousers",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
@@ -754,6 +917,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "leggings",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
@@ -763,6 +927,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "shirt",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
@@ -772,6 +937,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "tshirt",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
@@ -781,6 +947,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "sweater",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
@@ -790,6 +957,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "hoodie",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
@@ -799,6 +967,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "shorts",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
@@ -808,6 +977,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "jumpsuit",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
@@ -817,6 +987,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "vest",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
@@ -826,6 +997,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "cardigan",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
@@ -835,6 +1007,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "corset",
+   "kind": "item",
    "fields": [
     "hero_piece",
     "layers",
@@ -844,6 +1017,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "sneakers",
+   "kind": "shoes",
    "fields": [
     "shoes",
     "hero_piece"
@@ -852,6 +1026,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "boots",
+   "kind": "shoes",
    "fields": [
     "shoes",
     "hero_piece"
@@ -860,6 +1035,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "cowboyboots",
+   "kind": "shoes",
    "fields": [
     "shoes",
     "hero_piece"
@@ -868,6 +1044,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "heels",
+   "kind": "shoes",
    "fields": [
     "shoes",
     "hero_piece"
@@ -876,6 +1053,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "loafers",
+   "kind": "shoes",
    "fields": [
     "shoes",
     "hero_piece"
@@ -884,6 +1062,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "sandals",
+   "kind": "shoes",
    "fields": [
     "shoes",
     "hero_piece"
@@ -892,6 +1071,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "ballet",
+   "kind": "shoes",
    "fields": [
     "shoes",
     "hero_piece"
@@ -900,6 +1080,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "white",
+   "kind": "colour",
    "fields": [
     "palette"
    ],
@@ -907,6 +1088,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "black",
+   "kind": "colour",
    "fields": [
     "palette"
    ],
@@ -914,6 +1096,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "brown",
+   "kind": "colour",
    "fields": [
     "palette"
    ],
@@ -921,6 +1104,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "beige",
+   "kind": "colour",
    "fields": [
     "palette"
    ],
@@ -928,6 +1112,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "red",
+   "kind": "colour",
    "fields": [
     "palette"
    ],
@@ -935,6 +1120,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "pink",
+   "kind": "colour",
    "fields": [
     "palette"
    ],
@@ -942,6 +1128,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "blue",
+   "kind": "colour",
    "fields": [
     "palette"
    ],
@@ -949,6 +1136,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "green",
+   "kind": "colour",
    "fields": [
     "palette"
    ],
@@ -956,6 +1144,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "grey",
+   "kind": "colour",
    "fields": [
     "palette"
    ],
@@ -963,6 +1152,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "burgundy",
+   "kind": "colour",
    "fields": [
     "palette"
    ],
@@ -970,6 +1160,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "leopard",
+   "kind": "print",
    "fields": [
     "palette",
     "hero_piece",
@@ -980,6 +1171,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "floral",
+   "kind": "print",
    "fields": [
     "palette",
     "hero_piece",
@@ -990,6 +1182,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "polka",
+   "kind": "print",
    "fields": [
     "palette",
     "hero_piece",
@@ -1000,6 +1193,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "striped",
+   "kind": "print",
    "fields": [
     "palette",
     "hero_piece",
@@ -1010,6 +1204,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "plaid",
+   "kind": "print",
    "fields": [
     "palette",
     "hero_piece",
@@ -1020,6 +1215,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "leather",
+   "kind": "fabric",
    "fields": [
     "fabrics",
     "hero_piece",
@@ -1029,6 +1225,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "denim",
+   "kind": "fabric",
    "fields": [
     "fabrics",
     "hero_piece",
@@ -1038,6 +1235,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "linen",
+   "kind": "fabric",
    "fields": [
     "fabrics",
     "hero_piece",
@@ -1047,6 +1245,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "satin",
+   "kind": "fabric",
    "fields": [
     "fabrics",
     "hero_piece",
@@ -1056,6 +1255,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "knit",
+   "kind": "fabric",
    "fields": [
     "fabrics",
     "hero_piece",
@@ -1065,6 +1265,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "office",
+   "kind": "occasion",
    "fields": [
     "occasion"
    ],
@@ -1072,6 +1273,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "evening",
+   "kind": "occasion",
    "fields": [
     "occasion"
    ],
@@ -1079,6 +1281,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "casual",
+   "kind": "occasion",
    "fields": [
     "occasion"
    ],
@@ -1086,6 +1289,7 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
   },
   {
    "id": "sporty",
+   "kind": "occasion",
    "fields": [
     "occasion"
    ],
