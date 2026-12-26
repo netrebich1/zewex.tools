@@ -84,7 +84,7 @@ export const DEFAULT_PREP_MODE: PrepMode = isPrepMode(process.env.FASHION_PREP_M
  */
 const FX = FLEX_ON ? 1 : 2;
 /** Редактор языка (FASHION_EDITOR=on): замер теста 25.12.2026 — $0,030–0,031 на статью без flex, с flex вдвое меньше. */
-export const ESTIMATE_EDIT_USD = EDITOR_ON ? 0.0155 * FX : 0;
+export const ESTIMATE_EDIT_USD = EDITOR_ON ? 0.0215 * FX : 0; // замер 26.12.2026 на готовой статье (40 абзацев, flex): $0,0214
 export const ESTIMATE_TEXT_USD = 0.0175 * FX + ESTIMATE_EDIT_USD;
 export const ESTIMATE_PREP_BY_MODE: Record<PrepMode, number> = { v1: 0.0195 * FX, "vis-lp2": 0.0075 * FX, "vis-cheap": 0.0085 * FX, db: 0.01 * FX, "db-cheap": 0.0035 * FX, "db-lp2": 0.003 * FX };
 export const ESTIMATE_PREP_USD = ESTIMATE_PREP_BY_MODE[DEFAULT_PREP_MODE];
