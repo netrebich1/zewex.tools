@@ -95,11 +95,28 @@ export const canvasStage: StageHandler = async (ctx) => {
   }
   const blogPages = [...kinds.values()].filter((k) => k.kind).length;
   if (blogPages) ctx.log(`canvas: блоговых статей ${blogPages} из ${pages.length} (по нашему блогу ${[...kinds.values()].filter((k) => k.source === "blog").length}), блоговых шаблонов ${allBlog.length}`);
-  await ctx.tick({ done: 0, total: plan.length, label: "Canvas-пины" });
-  if (!plan.length) return { summary: "canvas-пины уже собраны" };
+  // Пересборка на месте (settings.canvasRebuild = метка, 26.12.2026): готовые, ещё не залитые в Pinterest Canvas-пины
+  // рисуются заново с теми же шаблоном, текстом и фото — меняется только картинка (например, сезон в заголовке).
+  // Строка пина, его тексты, доска и дата в расписании остаются; картинка уйдёт в WordPress заново (wpMediaUrl сброшен).
+  type Rebuild = { id: string; hook?: CanvasHook; tags?: Record<string, boolean>; photos: string[]; cutout: boolean; old: Record<string, unknown> };
+  const rebuildTag = String((rc.run.settings as { canvasRebuild?: unknown }).canvasRebuild ?? "");
+  const rebuildOf = new Map<CanvasPlanRow, Rebuild>();
+  if (rebuildTag) {
+    const items = await prisma.pinRunItem.findMany({ where: { runId: rc.run.id, kind: "pin", engine: "CANVAS", status: "READY", uploadedAt: null, imagePath: { not: "" }, styleId: { not: null } }, select: { id: true, pageId: true, styleId: true, sortOrder: true, styleParams: true, wpMediaUrl: true, wpMediaId: true } });
+    plan.length = 0;
+    for (const it of items) {
+      const sp = (it.styleParams ?? {}) as { hook?: CanvasHook; tags?: Record<string, boolean>; photos?: string[]; cutout?: boolean; rebuilt?: string };
+      if (sp.rebuilt === rebuildTag || !sp.photos?.length || !it.styleId) continue;
+      const row = { pageId: it.pageId, styleId: it.styleId, sortOrder: it.sortOrder - 2000, photoCount: sp.photos.length } as CanvasPlanRow;
+      rebuildOf.set(row, { id: it.id, hook: sp.hook, tags: sp.tags, photos: sp.photos, cutout: !!sp.cutout, old: { ...sp, ...(it.wpMediaUrl ? { oldWpMediaUrl: it.wpMediaUrl, oldWpMediaId: it.wpMediaId } : {}) } });
+      plan.push(row);
+    }
+  }
+  await ctx.tick({ done: 0, total: plan.length, label: rebuildTag ? "Canvas: пересборка" : "Canvas-пины" });
+  if (!plan.length) return { summary: rebuildTag ? "canvas: пересобирать нечего" : "canvas-пины уже собраны" };
 
   // хуки для страниц, где они ещё не сохранены
-  const needHooks = pages.filter((p) => plan.some((r) => r.pageId === p.id) && !(Array.isArray(p.canvasHooks) && (p.canvasHooks as unknown[]).length));
+  const needHooks = rebuildTag ? [] : pages.filter((p) => plan.some((r) => r.pageId === p.id) && !(Array.isArray(p.canvasHooks) && (p.canvasHooks as unknown[]).length));
   if (needHooks.length) {
     try {
       const hooks = await generateHooks(rc.ai, {
@@ -202,7 +219,8 @@ export const canvasStage: StageHandler = async (ctx) => {
     if (!page || !style) { failed++; return; }
     try {
       const seed = hash32(`${rc.settings.seed}|${page.id}|${row.styleId}|${row.sortOrder}`);
-      const choice = await choiceFor(page);
+      const rb = rebuildOf.get(row);
+      const choice: PageChoice = rb ? { byRow: new Map([[row.sortOrder, rb.photos]]), ranks: new Map<string, PhotoRank>() } : await choiceFor(page);
       const chosen = choice.byRow.get(row.sortOrder) ?? [];
       const photos: Buffer[] = [];
       const photoUrls: string[] = [];
@@ -226,7 +244,7 @@ export const canvasStage: StageHandler = async (ctx) => {
       const modFigure = st0?.layout === "mod" && (st0.mod?.kind === "cutsticker" || st0.mod?.kind === "cutboard");
       const figureTpl = (big?.mode === "side" && !!big.solid) || (st0?.layout === "poster" && (st0.poster?.kind === "stage" || st0.poster?.kind === "sidelist" || (st0.poster?.kind === "behind" && !st0.poster.masthead))) || (st0?.layout === "white" && (st0.white?.kind === "cstripe" || st0.white?.kind === "cframe")) || modFigure;
       const framing = choice.ranks.get(photoUrls[0])?.framing;
-      if (cutOn && (photos.length === 1 || st0?.mod?.kind === "cutboard") && figureTpl && (!framing || framing === "full")) {
+      if (cutOn && (!rb || rb.cutout) && (photos.length === 1 || st0?.mod?.kind === "cutboard") && figureTpl && (!framing || framing === "full")) {
         let c = cutOnce.get(photoUrls[0]);
         if (!c) { c = cutoutFor(photoUrls[0], (m) => ctx.log(m), ctx.signal); cutOnce.set(photoUrls[0], c); cutTried++; }
         const cut = await c;
@@ -240,10 +258,12 @@ export const canvasStage: StageHandler = async (ctx) => {
       }
       const hooks = (page.canvasHooks as unknown as CanvasHook[] | null) ?? [];
       const keepSeason = pageHasSeason({ season: page.seasonWord || page.season, keyword: page.keyword, title: page.pageTitle || page.h1 });
-      const hook = seasonSafeHook(hooks.length ? hooks[row.sortOrder % hooks.length] : { title: page.keyword }, keepSeason);
+      const hook = rb?.hook ?? seasonSafeHook(hooks.length ? hooks[row.sortOrder % hooks.length] : { title: page.keyword }, keepSeason);
       // Элементы пина по процентам рецепта (как у ИИ-пинов): сезон/год — в кикер, число — только
       // если стиль умеет цифру (обязательная цифра стиля ставится всегда), призыв и имя сайта — по жребию.
-      const tags = decideElements(`${page.id}|${row.styleId}|${row.sortOrder}`, rc.recipe.text);
+      const rolled = decideElements(`${page.id}|${row.styleId}|${row.sortOrder}`, rc.recipe.text);
+      // Пересборка: год, число, призыв и имя сайта — как на прежней картинке; сезон — по нынешней настройке прогона.
+      const tags = rb?.tags ? { ...rolled, ...rb.tags, season: rolled.season } : rolled;
       const info = kinds.get(page.id);
       const blogKind = info?.kind && isBlog(style) ? info.kind : null;
       // Блоговая статья: цифра — число шагов / пунктов статьи (из нашего блога или заголовка), а не число фото.
@@ -260,6 +280,15 @@ export const canvasStage: StageHandler = async (ctx) => {
       // Наборы шрифтов отбираются по письменности языка пина (латинские наборы не идут на кириллицу).
       const recipe = { ...toRecipe(style.spec, seed, photos.length, { script: scriptForLanguage(lang) }), accent, lang };
       const r = await renderPin({ recipe, photos, subjects, cutout, captions: studioCaptions(accent, seed, lang, pinYearFor(rc.recipe.text, page), pageAudience(rc.recipe.text.audience, page.keyword, page.pageTitle || page.h1, page.niche, page.topic)), texts: { title: seasonTxt ? withSeason(hook.title, seasonTxt, page.keyword) : hook.title, focus: hook.focus, kicker, cta: tags.cta ? hook.cta : undefined, domain: tags.siteName ? (rc.recipe.text.siteName.trim() || domainFor(page.finalUrl || page.url)) : undefined, number: showNumber ? String(ideaCount) : undefined, ...(showNumber && hook.titleNum && needsNumberCase(lang, ideaCount) ? { titleNum: seasonTxt ? withSeason(hook.titleNum, seasonTxt, page.keyword) : hook.titleNum, focusNum: hook.focusNum } : {}) }, seed });
+      if (rb) {
+        const rel = itemImageRel(rc.run.id, rb.id), thumbRel = itemThumbRel(rc.run.id, rb.id);
+        await writeFileAtomic(rel, r.jpeg);
+        await writeFileAtomic(thumbRel, await makeThumb(r.jpeg));
+        await prisma.pinRunItem.update({ where: { id: rb.id }, data: { imagePath: rel, thumbPath: thumbRel, imageW: r.width, imageH: r.height, wpMediaUrl: "", wpMediaId: null, styleParams: { ...rb.old, hook, tags, ideaCount, photos: photoUrls, photoCount: photos.length, cutout: !!cutout, issues: r.issues, rebuilt: rebuildTag } as object } });
+        done++;
+        await ctx.tick({ done, total: plan.length, label: `Canvas: пересборка ${done}/${plan.length}` });
+        return;
+      }
       const item = await prisma.pinRunItem.create({
         data: { runId: rc.run.id, pageId: page.id, siteId: rc.site.id, kind: "pin", engine: "CANVAS", styleId: row.styleId, sourceImageUrl: chosen[0] ?? "", sortOrder: 2000 + row.sortOrder, status: "PENDING", title: "", styleParams: { hook, tags, ideaCount, photos: photoUrls, photoScores: photoUrls.map((u) => choice.ranks.get(u)?.score ?? null), photoCount: photos.length, cutout: !!cutout, issues: r.issues } as object },
       });
