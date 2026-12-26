@@ -85,8 +85,10 @@ export async function callJson(ctx: AiCtx, model: string, system: string, user: 
   for (let attempt = 0; attempt < 3; ) {
     if (pause) await sleep(pause);
     const patient = flexUntil > Date.now();
-    // Пока ждём flex, продлеваем аренду статьи у воркера, чтобы её не сочли зависшей и не взяли второй раз.
-    if (patient && ctx.refId) await prisma.fashionArticle.updateMany({ where: { id: ctx.refId, status: "processing" }, data: { leaseUntil: new Date(Date.now() + FLEX_TIMEOUT_MS + 10 * 60_000) } }).catch(() => undefined);
+    // Перед каждой попыткой продлеваем аренду статьи у воркера, чтобы её не сочли зависшей и не взяли второй раз. С 26.12.2026 —
+    // и вне ожидания flex: шаг из двух-трёх вызовов с таймаутами (3 попытки по 5 минут каждая) шёл дольше 15 минут аренды, проверка
+    // зависших (раз в 3 минуты) вернула бы статью в очередь, и её шаг был бы оплачен дважды.
+    if (ctx.refId) await prisma.fashionArticle.updateMany({ where: { id: ctx.refId, status: "processing" }, data: { leaseUntil: new Date(Date.now() + (patient ? FLEX_TIMEOUT_MS : TIMEOUT_MS) + 10 * 60_000) } }).catch(() => undefined);
     let pre: ResolvedSlot;
     try {
       pre = await resolveFashionSlot(ctx, slot);
@@ -113,8 +115,10 @@ export async function callJson(ctx: AiCtx, model: string, system: string, user: 
         const fatal = [401, 402, 403, 409].includes(res.status) || /исчерпал месячный лимит|insufficient|credits/i.test(res.error ?? "");
         last = new FashionAiError(`${model}: ${(res.error ?? `HTTP ${res.status}`).slice(0, 300)}`, res.status, fatal);
         if (fatal) break;
-        // Отказ или молчание flex — не ошибка: ждём и пробуем снова, пока не выйдет срок ожидания.
-        if (patient) { pause = Math.min(FLEX_PAUSE_MS[Math.min(waits++, FLEX_PAUSE_MS.length - 1)], Math.max(1_000, flexUntil - Date.now())); continue; }
+        // Отказ или молчание flex — не ошибка: ждём и пробуем снова, пока не выйдет срок ожидания. Отказ «запрос неверный»
+        // (400, 413, 422: например, модель не смогла открыть фото по адресу) ожиданием не лечится — это обычная попытка из трёх,
+        // иначе один такой вызов держал бы статью (и подбор фото всей команды) до 30 минут (аудит 26.12.2026).
+        if (patient && ![400, 413, 422].includes(res.status)) { pause = Math.min(FLEX_PAUSE_MS[Math.min(waits++, FLEX_PAUSE_MS.length - 1)], Math.max(1_000, flexUntil - Date.now())); continue; }
         pause = RETRY_PAUSE_MS[Math.min(attempt++, RETRY_PAUSE_MS.length - 1)];
         continue;
       }

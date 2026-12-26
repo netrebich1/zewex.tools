@@ -582,7 +582,7 @@ export async function nIns(E: Engine, a0: Art, plan: Record<number, NIns>, o: Bl
   const r = await E.call(TERRA26, o.refs === 4 ? cfg.ins_sys : cfg.ins_sys.replace("чотири записи редакційного банку", "записи редакційного банку"), user, Math.max(2800, 470 * idx.length), 0.8);
   const g = E.gloss; const rules: Array<{ re: string; to: string }> = [...(g.items as GlossItem[]).filter((x) => x.mode === "replace"), ...g.euphony.rules];
   const fix = (t0: string) => { let s = String(t0 ?? ""); for (const ru of rules) s = s.replace(new RegExp(ru.re, "g"), (...m) => ru.to.replace(/\$(\d)/g, (_x, d) => m[Number(d)] ?? "")); return s.trim(); };
-  let n = 0; const kinds: string[] = [];
+  let n = 0, dropped = 0; const kinds: string[] = [];
   for (const t of (r.json?.ins ?? []) as any[]) {
     const i = Number(String(t.id).replace("s", "")) - 1; const p = plan[i]; const s = secs[i]; if (!p || !s) continue;
     const ins: any = { type: p.type, title: cfg.ins_names[p.type] };
@@ -596,10 +596,15 @@ export async function nIns(E: Engine, a0: Art, plan: Record<number, NIns>, o: Bl
       const baseNums = num(base); const badNum = num(ins.text).filter((x) => !baseNums.some((b) => b === x || b.includes(x)));
       const caps = (ins.text.match(/(?<![.!?]\s)(?<!^)[A-ZА-ЯІЇЄҐ][\w\u0400-\u04FF'’-]{3,}/g) ?? []).filter((w: string) => !base.includes(w.toLowerCase().slice(0, 4)));
       ins.flags = { badNum, caps, noSource: !ins.text.toLowerCase().includes(srcName26(f).toLowerCase().split(/[\s(]/)[0].slice(0, 4)) };
+      // Вставка с числом, которого нет в проверенном факте (чужая цена, срок, год), в статью не идёт: правило владельца «факты и цены —
+      // только из проверенной базы». До 26.12.2026 флаг только считался; в бою таких вставок не было (0 из 116), это страховка.
+      // Год статьи («2027») чужим числом не считается.
+      const artYear = (String(cfg.year).match(/\d{4}/) ?? [""])[0];
+      if (badNum.some((x) => x !== artYear)) { dropped++; continue; }
     }
     s.ins = ins; n++; kinds.push(p.type);
   }
-  a.cost += r.cost; a.sec += r.sec; a.steps.push({ step: `вставки (${n} из ${idx.length}): ${kinds.join(", ")}`, model: TERRA26, cost: r.cost, sec: r.sec });
+  a.cost += r.cost; a.sec += r.sec; a.steps.push({ step: `вставки (${n} из ${idx.length}): ${kinds.join(", ")}${dropped ? `; не взято вставок с числом вне факта: ${dropped}` : ""}`, model: TERRA26, cost: r.cost, sec: r.sec });
   return a;
 }
 

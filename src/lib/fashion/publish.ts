@@ -172,7 +172,9 @@ export async function publishOne(a0: FashionArticle, signal: AbortSignal, log: (
 
   // Черновик уже на сайте — публикация меняет только статус записи.
   if (target === "publish" && a.wpPostId && a.wpStatus === "draft") {
-    const r = await updatePost(creds, a.wpPostId, { status: "publish" }, { signal });
+    // Растянутая дата прогона ставится и здесь (аудит 26.12.2026): раньше при пути «сначала черновик, потом публикация»
+    // запись получала дату нажатия кнопки, и вся пачка выходила одним днём.
+    const r = await updatePost(creds, a.wpPostId, { status: "publish", ...(a.wpDate && a.wpDate.getTime() < Date.now() ? { date_gmt: a.wpDate.toISOString().slice(0, 19) } : {}) }, { signal });
     await save({ wpUrl: r.url, wpStatus: r.status || "publish", publishedAt: new Date() });
     return { postId: r.id, url: r.url, status: r.status || "publish", created: false, uploaded: 0, reused: 0 };
   }
@@ -358,11 +360,15 @@ export async function relinkSite(siteId: string, signal: AbortSignal, log: (m: s
   const creds = await fashionSiteCreds(siteId);
   const fsite = await prisma.fashionSite.findUnique({ where: { siteId } });
   let updated = 0;
+  // Вызов модели для ссылок прибавляет расход статьи: расход её прогона пересчитываем в конце (аудит 26.12.2026 — после кнопки
+  // «Проставить ссылки» сумма прогона оставалась старой до следующей выгрузки).
+  const runIds = new Set<string>();
   for (const row of rows) {
     if (signal.aborted) break;
     // ensureLinks сама решает, нужно ли что-то менять (мало ссылок, цель снята с сайта, далёкая ссылка при появившихся близких);
     // модель вызывается, только когда есть что дописать
     const r = await ensureLinks(row, log).catch(() => null);
+    if (r && row.runId && r.a.costUsd !== row.costUsd) runIds.add(row.runId);
     if (!r?.changed || !r.a.wpPostId) continue;
     try {
       const media = readWpMedia(r.a.wpMedia);
@@ -376,6 +382,7 @@ export async function relinkSite(siteId: string, signal: AbortSignal, log: (m: s
       log(`запись #${r.a.wpPostId}: ссылки не записаны — ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  for (const id of runIds) await refreshRun(id).catch(() => undefined);
   if (updated) log(`второй проход перелинковки: обновлено записей ${updated} из ${rows.length}`);
   return { checked: rows.length, updated };
 }

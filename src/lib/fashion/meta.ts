@@ -126,7 +126,10 @@ export async function stepMeta(
   const h1 = clean(p.h1);
   const wear = (s: string) => /з чим носити/i.test(s);
   const seoFb = thing ? clip(`${capFirst(main)}: з чим носити у 2027 – ${form}`, 66) : ((full: string) => (full.length <= 62 ? full : `${capFirst(main)} 2027: ${form}`))(`${capFirst(main)} 2027: ${form} ${t.h1_tail}`.replace(/\s+/g, " ").trim());
-  const descFb = clip(intro, 153);
+  // Запасное описание — целые первые предложения вступления (аудит 26.12.2026: в 5 статьях из 30 описание модели не прошло проверку,
+  // и в поиск уходил вступ, обрезанный на полуслове с «…»); обрезка по словам — только если целое предложение не помещается.
+  const whole = (s: string, max: number) => { if (s.length <= max) return s; const cut = s.slice(0, max + 1); const i = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? ")); return i >= 90 ? cut.slice(0, i + 1) : clip(s, max - 2); };
+  const descFb = whole(intro, 155);
   // Запасное описание темы-вещи: целые предложения (замер 25.12.2026: обрезанный вступ с «…» в описании выглядел обрывком).
   const thingD1 = `${capFirst(main)}: з чим носити у 2027 році – ${form} ${t.h1_tail}`.replace(/\s+/g, " ").trim() + ".";
   const seoDescFb = thing ? (["До кожного образу – підказка щодо довжини, посадки й поєднання речей.", "До кожного образу – коротка підказка."].map((x) => `${thingD1} ${x}`).find((x) => x.length <= 158) ?? clip(thingD1, 158)) : descFb;
