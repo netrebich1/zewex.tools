@@ -104,7 +104,7 @@ const planSys = (cfg: NCfg, t: NTopic, N: number, seo?: { rules: string; format:
 3) intro_scene – одна побутова мить (одне речення), з якої видно проблему. Без пори року.
 4) photos – для КОЖНОГО фото: k (номер); h2 – жива назва на 4-9 слів (${cfg.h2_rule}; усі побудовані по-різному${seo ? "; заголовки з пошуковими фразами – за правилами блоку SEO нижче" : ""}); question – одне справжнє запитання читачки, на яке це фото відповідає («чи можна…», «що робити, якщо…», «як не…»), усі запитання різні; insight – номер спостереження з довідки, яке найкраще лягає САМЕ на це фото (кожен номер не більше одного разу; якщо доречного немає – 0).
 5) order – усі номери фото в РЕДАКТОРСЬКОМУ порядку (${cfg.order_rule}).
-${TEXT_V2 ? "Якщо кілька фото майже однакові, їхні заголовки h2 мусять різнитися ознакою, якої немає в сусідів (довжина, фактура, база, де починається деталь): два заголовки з тими самими трьома словами поспіль не допускаються.\n" : ""}6) tips_h2 – назва практичного блоку наприкінці (живе речення); tips_points – 4 короткі пункти: ${cfg.points_hint}.
+${TEXT_V2 ? "Якщо кілька фото майже однакові, їхні заголовки h2 мусять різнитися ознакою, якої немає в сусідів (довжина, фактура, база, де починається деталь): два заголовки з тими самими трьома словами поспіль не допускаються. Назва теми «${t.key}» (цілком або без одного слова) стоїть щонайбільше в ${Math.max(2, Math.round(N / 4))} заголовках h2; решта заголовків називають лише те, чим фото відрізняється від інших (довжина, форма, фактура, деталь, річ): тему читачка вже знає з назви статті.\n" : ""}6) tips_h2 – назва практичного блоку наприкінці (живе речення); tips_points – 4 короткі пункти: ${cfg.points_hint}.
 ${seo ? seo.rules : ""}Тільки JSON: ${seo ? seo.format : `{"angle":"","h1_angle":"","h1_plain":"","intro_scene":"","photos":[{"k":1,"h2":"","question":"","insight":0}],"order":[1],"tips_h2":"","tips_points":[""]}`}`;
 /**
  * Заголовок статьи одежды, когда ключ темы — вещь: вещь первой, дальше спрос «з чим носити» и число образов. Собирает код (две
@@ -164,6 +164,10 @@ export async function stepPlanKeys(E: Pick<Engine, "cfg" | "t" | "ps" | "know" |
   return { plan, keys, sec: r.sec };
 }
 
+/** v2: сколько заголовков статьи могут нести название темы (полный ключ или ключ без одного слова). */
+const headCap = (N: number) => Math.max(3, Math.round(N * 0.25));
+/** «Почти главный ключ» в строке: все содержательные слова ключа, кроме самое большее одного (но не меньше двух). */
+const nearMainOf = (main: string) => { const mw = contentWords(main); const need = Math.max(2, mw.length - 1); return (q: string): boolean => { const w = tok(q); return mw.length >= 2 ? mw.filter((m) => w.some((x) => wEq(x, m))).length >= need : mw.length === 1 && w.some((x) => wEq(x, mw[0])) && false; }; };
 // --- хвосты ключей: из сырых подсказок Google отобрать уместные и разложить по фото (nKeysMake) ---
 export async function stepKeys(E: Pick<Engine, "t" | "ps" | "plan" | "call">, raw: KeysRaw, model: string = TERRA26): Promise<{ keys: Keys; sec: number }> {
   const t = E.t; const p = E.plan, ps = E.ps;
@@ -174,11 +178,22 @@ export async function stepKeys(E: Pick<Engine, "t" | "ps" | "plan" | "call">, ra
 2) clean: up to 30 suggestions that are informational/visual intents an ideas-roundup can satisfy (shapes, lengths, colours, hair types, occasions, age, «ідеї», «фото», «як зробити», «кому підходить»). Drop: brands, shops, prices, cities, «купити», video/courses, other languages, typos (fix obvious spelling), near-duplicates, anything about men/kids unless the cards show them, seasons, holidays.
 3) general: 4 natural Ukrainian NOUN PHRASES (readable word order, nominative, e.g. «французький манікюр», «короткий боб із чубчиком») that are other common names of the whole topic – for the intro. No «фото», «це», «як», «ідеї», «варіанти», «види».
 4) by: for EACH card id, 0-2 items from clean that are literally TRUE for what the card shows (e.g. «френч на короткі нігті» only if nails are short). If nothing is true – empty list. Do not force. Try to use different items across cards; an item may repeat on at most 3 cards.
-5) h2: for EACH card id, the section heading. You are given the current heading. If the card has a true item in «by», rewrite the heading so that it naturally contains that search phrase in READABLE Ukrainian form (natural word order and correct case/agreement: «рваний боб стрижка» → «Рваний боб…», «стрижка боб каре потилиця» → «Боб-каре з короткою потилицею»), keeping the detail that distinguishes this card from the others. If nothing is true – return the current heading unchanged. Max 60 characters, no colon, no year, no «фото/ідеї/варіанти». Each search phrase in at most ONE heading; the exact main query in at most 2 headings; all ${ps.length} headings must differ and must read like a magazine, not like a keyword list.
+5) h2: for EACH card id, the section heading. You are given the current heading. If the card has a true item in «by», rewrite the heading so that it naturally contains that search phrase in READABLE Ukrainian form (natural word order and correct case/agreement: «рваний боб стрижка» → «Рваний боб…», «стрижка боб каре потилиця» → «Боб-каре з короткою потилицею»), keeping the detail that distinguishes this card from the others. If nothing is true – return the current heading unchanged. Max 60 characters, no colon, no year, no «фото/ідеї/варіанти». Each search phrase in at most ONE heading; the exact main query in at most 2 headings;${TEXT_V2 ? ` in total at most ${headCap(ps.length)} headings may contain two or more words of the main query «${raw.key}» – when the current heading has no such words, do not add them, and prefer search phrases that name a variant (shape, length, colour, detail) over phrases that only repeat the main query;` : ""} all ${ps.length} headings must differ and must read like a magazine, not like a keyword list.
 JSON only: {"main":"","clean":[""],"general":[""],"by":{"1":[""]},"h2":{"1":""}}`;
   const r = await E.call(model, sys, `SUGGESTIONS:\n${tails.join("\n")}\n\nCARDS (id: current heading | card):\n${cards}`, 4500, 0.2);
   if (!r.json || typeof r.json !== "object") throw new Error("ключи: модель не вернула JSON");
   const j = r.json; j.cost = r.cost; j.by = numKeys(j.by); j.h2 = numKeys(j.h2);
+  // v2: потолок заголовков с «почти главным ключом» (26.12.2026: «каскад на середнє волосся» стоял в 12 заголовках из 15). Сверх потолка
+  // возвращается заголовок плана, если в нём названия темы нет; первыми остаются заголовки, где оно пришло с поисковой фразой.
+  if (TEXT_V2) {
+    const near = nearMainOf(String(j.main || raw.key)); const cap = headCap(ps.length); let n = 0;
+    const withBy = (k: number) => arr(j.by?.[String(k)]).some((q) => near(q));
+    for (const k of [...p.order].sort((a: number, b: number) => Number(withBy(b)) - Number(withBy(a)))) {
+      const h = String(j.h2?.[String(k)] ?? ""); if (!near(h)) continue;
+      const planH = String(p.photos[k - 1]?.h2 ?? "");
+      if (n >= cap && planH.length >= 12 && !near(planH)) j.h2[String(k)] = planH; else n++;
+    }
+  }
   return { keys: j as Keys, sec: r.sec };
 }
 
