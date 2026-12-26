@@ -4,12 +4,13 @@ import { SubmitButton } from "@/components/ui/SubmitButton";
 import { isAdmin, requireUploader } from "@/lib/uploader/access";
 import { uplSettings } from "@/lib/uploader/runs";
 import { HUMANIZE_FIELDS, parseHumanize } from "@/lib/uploader/types";
-import { addEzoicAccountAction, addMediavineAccountAction, deleteRevAccountAction, saveDolphinTokenAction, saveProxyOptionsAction, saveGoogleClientAction, saveMetrikaTokenAction, saveSettingsAction } from "@/actions/uploader";
+import { saveDolphinTokenAction, saveProxyOptionsAction, saveMetrikaTokenAction, saveSettingsAction } from "@/actions/uploader";
+import { RevenueNetworks } from "@/components/uploader/RevenueNetworks";
 import { prisma } from "@/lib/db";
 import { teamTokenRows } from "@/lib/uploader/teams";
 import { PL_PERIODS, proxyKeyRows, proxyTeamIds, teamProxies, teamProxyBalance } from "@/lib/uploader/proxyline";
 import { BUY_PER_DAY, RENEW_PER_DAY, STAGE_LABEL, proxyCaseRows } from "@/lib/uploader/proxy";
-import { adsenseRedirectUri, googleClient, SOURCE_LABEL } from "@/lib/projects/revenue";
+import { googleClient } from "@/lib/projects/revenue";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,7 @@ export default async function UploaderSettingsPage({ searchParams }: { searchPar
     <>
       <PageHeader title="Настройки" subtitle="Общие для всех агентов. Меняет администратор; агенты получают настройки при каждом выходе на связь, пересобирать программу не нужно." />
       <Messages error={sp(params, "error")} ok={sp(params, "ok")} />
+      {me.superAdmin && <div className="mb-3"><a className="btn btn-sm" href="#revenue">Доходы рекламных сетей (AdSense, Ezoic, Mediavine, IdealMedia) ↓</a></div>}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Токены Dolphin Anty API по командам" description="У каждой команды свой аккаунт Dolphin и свой токен (dolphin-anty.com → API). Агент получает токен только своей команды, и в сопоставлении сайтам предлагаются только профили их команды — профили команд не пересекаются. Меняет администратор или лид команды; хранится зашифрованным.">
           <div className="space-y-3">{tokens.map((t) => (
@@ -126,88 +128,6 @@ export default async function UploaderSettingsPage({ searchParams }: { searchPar
           })}</div>
           <div className="help mt-3">Как получить токен: 1) на oauth.yandex.ru создайте приложение («Для доступа к API или отладки»), в правах отметьте «Яндекс Метрика → Получение статистики, чтение параметров своих и доверенных счётчиков»; 2) откройте в браузере, где вошли в нужный аккаунт Яндекса, адрес <code>https://oauth.yandex.ru/authorize?response_type=token&amp;client_id=ИДЕНТИФИКАТОР_ПРИЛОЖЕНИЯ</code> и разрешите доступ; 3) скопируйте выданный токен сюда.</div>
         </Card>
-        {/* Поля ключей ниже — type="text", не password: на пару «текст + пароль» Chrome подставлял сохранённые почту и пароль Google (03.12.2026). */}
-        {me.superAdmin && (
-          <Card title="Доходы: аккаунты Ezoic, Mediavine и AdSense по командам" description="Для вкладки «Доходы» в таблицах команд. У команды может быть несколько аккаунтов каждой сети — добавляйте все. Доход сайта попадает той команде, чей это сайт в портале (сайты WexOra из любого аккаунта — на вкладку «Доходы WexOra»); сайт, которого в портале нет, остаётся у команды аккаунта. Сбор каждые 6 часов. Карточку видит только главный администратор; вкладку «Доходы» увидят все, у кого открыта таблица.">
-            <div className="space-y-3">{tokens.map((t) => {
-              const mine = revAccounts.filter((a) => a.teamId === t.teamId);
-              return (
-                <div key={t.teamId} className="rounded-xl border border-line p-3">
-                  <div className="text-[13.5px]"><b>{t.teamName}</b>{!mine.length ? <span className="help"> · аккаунтов нет</span> : null}</div>
-                  {mine.map((a) => {
-                    const list = (a.sites as Array<{ days?: number; team?: string }> | null) ?? [];
-                    const other = [...new Set(list.filter((x) => (x.days ?? 0) > 0 && x.team && x.team !== t.teamName).map((x) => x.team))];
-                    return (
-                      <div key={a.id} className="mt-2 flex flex-wrap items-center gap-2 text-[13px]">
-                        <span className="badge">{SOURCE_LABEL[a.source] ?? a.source}</span><span>{a.label}</span>{a.source === "ezoic" ? <code>{a.hint}</code> : null}
-                        {a.lastSyncAt ? <span className="help">· собрано {a.lastSyncAt.toLocaleString("ru-RU", { timeZone: "Europe/Kyiv" })} · сайтов с данными {list.filter((x) => (x.days ?? 0) > 0).length} из {list.length}{other.length ? ` · есть сайты команд: ${other.join(", ")}` : ""}</span> : !a.lastError ? <span className="help">· первый сбор в течение 10 минут</span> : null}
-                        {a.lastError ? <span className="text-danger">· {a.lastError}</span> : null}
-                        <ActionForm action={deleteRevAccountAction} className="ml-auto">
-                          <input type="hidden" name="id" value={a.id} />
-                          <SubmitButton className="btn-ghost text-[12.5px]" pendingText="Отключаю…">Отключить</SubmitButton>
-                        </ActionForm>
-                      </div>
-                    );
-                  })}
-                  <ActionForm action={addEzoicAccountAction} className="mt-3 flex flex-wrap gap-2">
-                    <input type="hidden" name="teamId" value={t.teamId} />
-                    <input name="label" type="search" className="input text-[12.5px] w-[170px]" placeholder="название, напр. Ezoic Ярослав" autoComplete="off" data-1p-ignore data-lpignore="true" maxLength={120} />
-                    <input name="key" type="text" className="input font-mono text-[12.5px] min-w-[200px] flex-1" placeholder="ключ API Ezoic" autoComplete="off" data-1p-ignore data-lpignore="true" spellCheck={false} required />
-                    <SubmitButton className="btn-primary" pendingText="Проверяю…">Добавить Ezoic</SubmitButton>
-                  </ActionForm>
-                  <ActionForm action={addMediavineAccountAction} className="mt-2 flex flex-wrap gap-2">
-                    <input type="hidden" name="teamId" value={t.teamId} />
-                    <input name="label" type="search" className="input text-[12.5px] w-[170px]" placeholder="название, напр. Mediavine Ярослав" autoComplete="off" data-1p-ignore data-lpignore="true" maxLength={120} />
-                    <input name="key" type="text" className="input font-mono text-[12.5px] min-w-[200px] flex-1" placeholder="ключ Mediavine (строка jwt, начинается с eyJ)" autoComplete="off" data-1p-ignore data-lpignore="true" spellCheck={false} required />
-                    <SubmitButton className="btn-primary" pendingText="Проверяю…">Добавить Mediavine</SubmitButton>
-                  </ActionForm>
-                  <div className="mt-2">{gClient
-                    ? <a href={`/api/revenue/oauth/start?team=${t.teamId}`} className="btn">Подключить AdSense (вход через Google)</a>
-                    : <span className="help">AdSense: сначала заполните карточку «Доходы: Google AdSense — разовая настройка».</span>}</div>
-                </div>
-              );
-            })}</div>
-            <div className="help mt-3 space-y-1.5">
-              <div><b>Где взять ключ Ezoic.</b> 1) Войдите в нужный аккаунт Ezoic и откройте <a className="underline" href="https://pubdash.ezoic.com/settings/api" target="_blank" rel="noreferrer">pubdash.ezoic.com/settings/api</a> (в меню: Settings → API). 2) В блоке «API Services» переключатель «Big Data Analytics» должен быть ON — если OFF, включите. 3) В блоке «Your API key» нажмите значок копирования справа от точек (ключ создавать не нужно, он уже есть; «Regenerate» не нажимайте — старый ключ перестанет работать). 4) Вставьте ключ в поле «ключ API Ezoic» у нужной команды и нажмите «Добавить Ezoic».</div>
-              <div className="rounded-lg border border-line bg-surface-2/60 p-3">
-                <div className="mb-1.5"><a className="btn btn-primary btn-sm" href="/pinterest/uploader/mediavine">Проще всего: закладка «Ключ Mediavine → портал» — обновление в два клика →</a></div>
-                <div><b>Mediavine: где взять ключ и куда вставить (вручную).</b> У Mediavine нет страницы с ключом API. Ключ — это «пропуск», который кабинет сам хранит в браузере после входа. Его нужно скопировать и вставить сюда. Он живёт 7 дней, потом вставляется новый (в CRM придёт уведомление).</div>
-                <ol className="mt-1.5 list-decimal space-y-1 pl-5">
-                  <li>В том же браузере, где вы обычно смотрите Mediavine, откройте <a className="underline" href="https://reporting.mediavine.com/sites/" target="_blank" rel="noreferrer">reporting.mediavine.com/sites</a>. Должен открыться список ваших сайтов с доходами. Если просит войти — войдите.</li>
-                  <li>На этой странице нажмите на клавиатуре <b>F12</b>. Справа или снизу откроется панель разработчика.</li>
-                  <li>В верхней строке панели нажмите вкладку <b>Console</b> (если её не видно — нажмите <b>»</b> и выберите Console).</li>
-                  <li>Скопируйте эту строку целиком: <code className="select-all break-all">copy(JSON.parse(localStorage.dashboard).jwt)</code></li>
-                  <li>Щёлкните в пустое место внизу панели Console (там мигает курсор после знака <b>&gt;</b>), вставьте строку (Ctrl+V) и нажмите <b>Enter</b>. Если Chrome пишет, что вставка запрещена, — наберите руками <code>allow pasting</code>, нажмите Enter и вставьте строку ещё раз. В ответ появится слово <code>undefined</code> — это нормально: ключ уже в буфере обмена.</li>
-                  <li>Вернитесь на эту страницу портала. У нужной команды щёлкните в поле <b>«ключ Mediavine»</b>, вставьте (Ctrl+V) и нажмите <b>«Добавить Mediavine»</b>.</li>
-                  <li>Портал ответит «Ключ принят», перечислит сайты аккаунта и напишет, до какого числа ключ действует. Доходы появятся в CRM и на вкладке «Доходы» таблицы в течение 10 минут.</li>
-                </ol>
-                <div className="mt-1.5"><b>Другой способ, без Console.</b> F12 → вкладка <b>Application</b> → слева <b>Local Storage</b> → <b>https://reporting.mediavine.com</b> → строка <b>dashboard</b> → внизу в раскрытом значении строка <b>jwt</b>: двойной щелчок по значению, Ctrl+C. Вставьте сюда (кавычки по краям можно не убирать).</div>
-                <div className="mt-1.5"><b>Когда ключ истечёт.</b> Откройте <a className="underline" href="https://reporting.mediavine.com/sites/" target="_blank" rel="noreferrer">кабинет Mediavine</a>. Если он открылся без входа, а портал новый ключ не принимает («уже истёк») — нажмите в кабинете Sign out и войдите снова, затем повторите шаги 2–6. Собранные раньше дни не теряются.</div>
-                <div className="mt-1.5"><b>Важно.</b> Этот ключ равен паролю от кабинета: никому его не пересылайте и не вставляйте в чаты. В портале он хранится зашифрованным и используется только для чтения отчётов о доходах раз в 6 часов. Способ неофициальный: Mediavine может его закрыть.</div>
-              </div>
-              <div><b>Несколько аккаунтов.</b> Для второго аккаунта Ezoic выйдите из первого, войдите во второй, скопируйте его ключ с той же страницы и добавьте ещё раз. Аккаунт партнёра добавляется к его команде его ключом.</div>
-              <div><b>AdSense.</b> Нажмите «Подключить AdSense» → выберите Google-аккаунт, на котором открыт AdSense → на экране «Google hasn’t verified this app» нажмите Advanced → Go to… → Разрешить. Для второго аккаунта AdSense нажмите кнопку ещё раз и выберите другой Google-аккаунт.</div>
-            </div>
-          </Card>
-        )}
-        {me.superAdmin && (
-          <Card title="Доходы: Google AdSense — разовая настройка" description="У AdSense нет ключа, который можно скопировать: Google пускает только через «Войти с Google». Для этого один раз создаётся бесплатный клиент в Google Cloud — его Client ID и Client secret вставляются сюда. После этого аккаунты AdSense подключаются кнопкой в карточке выше.">
-            <div className="text-[13.5px]">{gClient ? <>Клиент задан{gClientId ? <>: <code>{gClientId.slice(0, 18)}…</code></> : " (из .env сервера)"}</> : <span className="text-warn">клиент не задан — кнопка «Подключить AdSense» не появится</span>}</div>
-            <ActionForm action={saveGoogleClientAction} className="mt-2 flex flex-wrap gap-2">
-              <input name="clientId" type="search" className="input font-mono text-[12.5px] min-w-[240px] flex-1" placeholder="Client ID (…apps.googleusercontent.com)" autoComplete="off" data-1p-ignore data-lpignore="true" spellCheck={false} required />
-              <input name="clientSecret" type="text" className="input font-mono text-[12.5px] min-w-[200px] flex-1" placeholder="Client secret" autoComplete="off" data-1p-ignore data-lpignore="true" spellCheck={false} required />
-              <SubmitButton className="btn-primary" pendingText="Сохраняю…">{gClient ? "Заменить" : "Сохранить"}</SubmitButton>
-            </ActionForm>
-            <ol className="help mt-3 list-decimal space-y-1.5 pl-5">
-              <li>Откройте <a className="underline" href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noreferrer">console.cloud.google.com/projectcreate</a> (любой ваш Google-аккаунт), название проекта — «Zewex Tools», нажмите Create и выберите этот проект вверху страницы.</li>
-              <li>Откройте <a className="underline" href="https://console.cloud.google.com/apis/library/adsense.googleapis.com" target="_blank" rel="noreferrer">console.cloud.google.com/apis/library/adsense.googleapis.com</a> и нажмите Enable (это «AdSense Management API»).</li>
-              <li>Откройте <a className="underline" href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noreferrer">console.cloud.google.com/auth/overview</a> → Get started: App name «Zewex Tools», ваша почта, Audience — External, снова почта, согласие → Create.</li>
-              <li>Откройте <a className="underline" href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noreferrer">console.cloud.google.com/auth/audience</a> и нажмите Publish app → Confirm. Без этого Google отключает доступ каждые 7 дней.</li>
-              <li>Откройте <a className="underline" href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer">console.cloud.google.com/auth/clients</a> → Create client → Application type: Web application → в «Authorized redirect URIs» нажмите Add URI и вставьте <code>{adsenseRedirectUri()}</code> → Create.</li>
-              <li>В появившемся окне скопируйте Client ID и Client secret, вставьте в поля выше и нажмите «Сохранить».</li>
-            </ol>
-          </Card>
-        )}
         <Card title="Поведение агента («как человек»)" description="Диапазоны «от–до»: агент каждый раз берёт случайное значение. Проверка истории: через сколько минут после конца заливки и как часто повторять, если Pinterest ещё обрабатывает.">
           <ActionForm action={saveSettingsAction} className="space-y-3">
             <fieldset disabled={!admin} className="space-y-3">
@@ -231,6 +151,8 @@ export default async function UploaderSettingsPage({ searchParams }: { searchPar
             </fieldset>
           </ActionForm>
         </Card>
+        {/* Поля ключей — type="text", не password: на пару «текст + пароль» Chrome подставлял сохранённые почту и пароль Google (03.12.2026). */}
+        {me.superAdmin && <RevenueNetworks accounts={revAccounts} teams={tokens.map((t) => ({ id: t.teamId, name: t.teamName }))} gClient={!!gClient} gClientId={gClientId} />}
       </div>
     </>
   );

@@ -32,7 +32,8 @@ var u='${target}'+encodeURIComponent(JSON.stringify({c:client,d:out}));var w=win
   return `javascript:${body.replace(/\n/g, "")}`;
 }
 
-export function IdealmediaBookmark({ teams }: { teams: Array<{ id: string; name: string }> }) {
+/** path — страница, куда закладка приносит данные; compact — короткий вид для плитки в настройках. */
+export function IdealmediaBookmark({ teams, path = "/pinterest/uploader/idealmedia", compact = false }: { teams: Array<{ id: string; name: string }>; path?: string; compact?: boolean }) {
   const router = useRouter();
   const link = useRef<HTMLAnchorElement>(null);
   const [payload, setPayload] = useState("");
@@ -48,19 +49,20 @@ export function IdealmediaBookmark({ teams }: { teams: Array<{ id: string; name:
 
   useEffect(() => {
     // React не пропускает href="javascript:…" — ставим его напрямую в элемент.
-    link.current?.setAttribute("href", bookmarklet(`${window.location.origin}/pinterest/uploader/idealmedia#d=`));
+    link.current?.setAttribute("href", bookmarklet(`${window.location.origin}${path}#d=`));
     const m = /^#d=(.+)$/.exec(window.location.hash);
     if (m) {
       let p = "";
       try { p = decodeURIComponent(m[1]); } catch { /* испорченный адрес */ }
       window.history.replaceState(null, "", window.location.pathname);
       if (p) { setPayload(p); void send(p); } else setRes({ error: "Данные от закладки повреждены. Нажмите закладку ещё раз." });
+      if (compact) setTimeout(() => document.getElementById("net-idealmedia")?.scrollIntoView({ block: "center" }), 300);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
-    <div className="space-y-4">
+    <div id={compact ? "net-idealmedia" : undefined} className="space-y-4">
       {busy && <div className="rounded-xl border border-line bg-info-soft p-5 text-[18px] font-semibold">Сохраняю доходы IdealMedia…</div>}
       {!busy && res?.ok && <div className="rounded-xl border-2 border-ok bg-ok-soft p-5 text-[18px] font-semibold text-ok">✓ {res.ok} Эту вкладку можно закрыть.</div>}
       {!busy && res?.error && <div className="rounded-xl border-2 border-danger bg-danger-soft p-5 text-[16px] font-semibold text-danger">{res.error}</div>}
@@ -72,6 +74,19 @@ export function IdealmediaBookmark({ teams }: { teams: Array<{ id: string; name:
         </div>
       )}
 
+      {compact ? (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <a ref={link} href="#" onClick={(e) => e.preventDefault()} draggable className="inline-block cursor-grab rounded-lg border-2 border-ink bg-[#7c3aed] px-4 py-2 text-[15px] font-bold text-white shadow" title="Перетащите на панель закладок">IdealMedia → портал</a>
+            <span className="help">← перетащите на панель закладок (Ctrl+Shift+B), один раз</span>
+          </div>
+          <ol className="help list-decimal space-y-0.5 pl-5">
+            <li>Раз в неделю откройте <a className="underline" href="https://dashboard.idealmedia.io/publisher" target="_blank" rel="noreferrer">кабинет IdealMedia</a> и нажмите эту закладку.</li>
+            <li>Справа вверху — «собрано дней … из {DAYS}», меньше минуты. Потом откроется эта страница и напишет «Принято».</li>
+            <li>Первый раз спросит, чей это аккаунт. Каждый раз забираются последние {DAYS} дней — пропущенная неделя дозаполнится.</li>
+          </ol>
+        </div>
+      ) : (<>
       <div className="rounded-xl border border-line bg-surface p-5">
         <div className="text-[17px] font-semibold">Шаг 1. Один раз: поставить закладку</div>
         <ol className="mt-2 list-decimal space-y-1.5 pl-6 text-[15px]">
@@ -92,6 +107,7 @@ export function IdealmediaBookmark({ teams }: { teams: Array<{ id: string; name:
         </ol>
         <div className="mt-2 text-[14px] text-muted">Каждый раз закладка забирает последние {DAYS} дней и перезаписывает их — пропустить неделю не страшно, если нажать в пределах трёх месяцев.</div>
       </div>
+      </>)}
     </div>
   );
 }

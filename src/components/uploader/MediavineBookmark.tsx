@@ -9,7 +9,8 @@ import { saveMediavineKeyAction, type MvKeyResult } from "@/actions/uploader";
  * Закладка на странице кабинета Mediavine читает ключ из localStorage и открывает эту страницу с ключом после «#»
  * (часть адреса после # на сервер не уходит); здесь ключ сразу убирается из адреса и сохраняется действием сервера.
  */
-export function MediavineBookmark({ teams }: { teams: Array<{ id: string; name: string }> }) {
+/** path — страница, куда закладка приносит ключ (по умолчанию отдельная страница; в настройках — сами настройки); compact — короткий вид для плитки. */
+export function MediavineBookmark({ teams, path = "/pinterest/uploader/mediavine", compact = false }: { teams: Array<{ id: string; name: string }>; path?: string; compact?: boolean }) {
   const router = useRouter();
   const link = useRef<HTMLAnchorElement>(null);
   const [key, setKey] = useState("");
@@ -25,7 +26,7 @@ export function MediavineBookmark({ teams }: { teams: Array<{ id: string; name: 
 
   useEffect(() => {
     // React не пропускает href="javascript:…" — ставим его напрямую в элемент.
-    const target = `${window.location.origin}/pinterest/uploader/mediavine#k=`;
+    const target = `${window.location.origin}${path}#k=`;
     const code = `javascript:(function(){if(location.hostname.indexOf('mediavine.com')<0){alert('Сначала откройте кабинет Mediavine: reporting.mediavine.com/sites — и нажмите закладку там.');return}var k;try{k=JSON.parse(localStorage.getItem('dashboard')||'{}').jwt}catch(e){}if(!k){alert('Ключ не найден. Войдите в кабинет Mediavine и нажмите закладку ещё раз.');return}var u='${target}'+encodeURIComponent(k);var w=window.open(u,'_blank');if(!w)location.href=u})();`;
     link.current?.setAttribute("href", code);
     const m = /^#k=(.+)$/.exec(window.location.hash);
@@ -34,6 +35,7 @@ export function MediavineBookmark({ teams }: { teams: Array<{ id: string; name: 
       window.history.replaceState(null, "", window.location.pathname);
       setKey(k);
       void send(k);
+      if (compact) setTimeout(() => document.getElementById("net-mediavine")?.scrollIntoView({ block: "center" }), 300);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -50,6 +52,19 @@ export function MediavineBookmark({ teams }: { teams: Array<{ id: string; name: 
         </div>
       )}
 
+      {compact ? (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <a ref={link} href="#" onClick={(e) => e.preventDefault()} draggable className="inline-block cursor-grab rounded-lg border-2 border-ink bg-[#ffad0e] px-4 py-2 text-[15px] font-bold text-[#1a1200] shadow" title="Перетащите на панель закладок">Ключ Mediavine → портал</a>
+            <span className="help">← перетащите на панель закладок (Ctrl+Shift+B), один раз</span>
+          </div>
+          <ol className="help list-decimal space-y-0.5 pl-5">
+            <li>Раз в неделю откройте <a className="underline" href="https://reporting.mediavine.com/sites/" target="_blank" rel="noreferrer">кабинет Mediavine</a> и нажмите эту закладку.</li>
+            <li>Откроется эта страница и напишет «Ключ принят». Новый аккаунт — спросит, чей он.</li>
+            <li>«Ключ уже истёк» — в кабинете Sign out, войдите снова и нажмите закладку ещё раз.</li>
+          </ol>
+        </div>
+      ) : (<>
       <div className="rounded-xl border border-line bg-surface p-5">
         <div className="text-[17px] font-semibold">Шаг 1. Один раз: поставить закладку</div>
         <ol className="mt-2 list-decimal space-y-1.5 pl-6 text-[15px]">
@@ -70,6 +85,7 @@ export function MediavineBookmark({ teams }: { teams: Array<{ id: string; name: 
         </ol>
         <div className="mt-2 text-[14px] text-muted">Когда ключ истечёт, портал сам покажет большое окно-напоминание на любой странице. Если закладка говорит «этот ключ уже истёк» — в кабинете Mediavine нажмите Sign out, войдите снова и нажмите закладку ещё раз.</div>
       </div>
+      </>)}
     </div>
   );
 }
