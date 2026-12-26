@@ -103,6 +103,25 @@ export function pageHasSeason(p: { season?: string | null; keyword?: string | nu
   return !!p.season || new RegExp(SEASON_RE.source, "iu").test(`${p.keyword ?? ""} ${p.title ?? ""}`);
 }
 
+/**
+ * Заголовок со словом сезона. Многие макеты берут из надзаголовка только год, поэтому сезон, стоящий
+ * лишь в надзаголовке, на пине не виден: если в заголовке сезона нет — ставим его перед ключом страницы
+ * («Cute Bunny Nails» → «Cute Spring Bunny Nails»), а если ключа в заголовке нет — в конец («… for Spring») или, для других языков, в начало.
+ */
+export function withSeason(title: string, season: string, keyword?: string | null): string {
+  const t = (title || "").trim(), s = (season || "").trim();
+  if (!t || !s) return t;
+  if (new RegExp(SEASON_RE.source, "iu").test(t)) return t;
+  const word = s.charAt(0).toLocaleUpperCase() + s.slice(1);
+  const kw = (keyword || "").trim();
+  if (kw) {
+    const i = t.toLocaleLowerCase().indexOf(kw.toLocaleLowerCase());
+    if (i >= 0 && (i === 0 || /\s/.test(t[i - 1]))) return `${t.slice(0, i)}${word} ${t.slice(i)}`;
+  }
+  // Английский заголовок без ключа: «Adorable Bunny Looks for Spring» читается естественнее, чем сезон в начале.
+  return /^(spring|summer|fall|autumn|winter)$/i.test(s) ? `${t} for ${word}` : `${word} ${t}`;
+}
+
 /** Хук без сезонных слов, если у страницы сезона нет (и для уже сохранённых хуков). */
 export function seasonSafeHook(h: CanvasHook, keepSeason: boolean): CanvasHook {
   if (keepSeason) return h;

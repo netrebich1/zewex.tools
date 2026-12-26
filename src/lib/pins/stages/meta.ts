@@ -67,6 +67,8 @@ export function isContentImg(tag: string): boolean {
   const src = imgSrc(tag);
   if (!src || /^data:/i.test(src)) return false;
   if (/(sprite|icon|logo|avatar|emoji|pixel|placeholder|blank|1x1)/i.test(src)) return false;
+  // Товарные блоки (AffiAI, картинки Amazon) — не фото статьи: иначе число идей на пине завышается в 3–4 раза.
+  if (/(plugins\/affiai|media-amazon\.com|ssl-images-amazon\.com)/i.test(src)) return false;
   return /\.(jpe?g|png|webp|avif)(\?|$)/i.test(src) || /wp-content\/uploads/i.test(src);
 }
 
