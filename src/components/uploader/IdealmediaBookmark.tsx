@@ -39,6 +39,26 @@ export function IdealmediaBookmark({ teams, path = "/pinterest/uploader/idealmed
   const [payload, setPayload] = useState("");
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState<ImResult | null>(null);
+  const [hint, setHint] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    const code = link.current?.getAttribute("href") ?? "";
+    try { await navigator.clipboard.writeText(code); setCopied(true); } catch { setCopied(false); window.prompt("Скопируйте (Ctrl+C) и нажмите ОК:", code); }
+  };
+  // Нажатие на кнопку здесь ничего не делает — её надо перетащить или добавить закладку вручную; подсказываем, как.
+  const help = (
+    <div className={`rounded-lg border p-3 text-[13.5px] ${hint ? "border-2 border-warn bg-warn-soft" : "border-line"}`}>
+      {hint && <div className="mb-1.5 font-semibold">Здесь кнопку нажимать не нужно — она работает только как закладка в кабинете IdealMedia. Поставьте её одним из двух способов:</div>}
+      <div><b>Способ А — перетащить:</b> зажмите фиолетовую кнопку левой кнопкой мыши и, не отпуская, тяните на серую полосу закладок под адресной строкой. Отпустите — появится закладка «IdealMedia → портал».</div>
+      <div className="mt-1.5"><b>Способ Б — без перетаскивания:</b></div>
+      <ol className="list-decimal space-y-0.5 pl-5">
+        <li>Нажмите <button type="button" className="btn btn-primary btn-sm" onClick={() => void copy()}>Скопировать закладку</button> {copied && <span className="text-ok font-semibold">скопировано ✓</span>}</li>
+        <li>Правой кнопкой мыши по полосе закладок → <b>«Добавить страницу…»</b> (Add page…).</li>
+        <li>Название: <b>IdealMedia → портал</b>. В поле <b>URL</b> сотрите всё и вставьте (Ctrl+V). Нажмите <b>«Сохранить»</b>.</li>
+      </ol>
+      <div className="mt-1.5">Потом откройте <a className="underline" href="https://dashboard.idealmedia.io/publisher" target="_blank" rel="noreferrer">кабинет IdealMedia</a> и уже там нажмите эту закладку.</div>
+    </div>
+  );
 
   const send = async (p: string, teamId = "") => {
     setBusy(true);
@@ -77,7 +97,7 @@ export function IdealmediaBookmark({ teams, path = "/pinterest/uploader/idealmed
       {compact ? (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-3">
-            <a ref={link} href="#" onClick={(e) => e.preventDefault()} draggable className="inline-block cursor-grab rounded-lg border-2 border-ink bg-[#7c3aed] px-4 py-2 text-[15px] font-bold text-white shadow" title="Перетащите на панель закладок">IdealMedia → портал</a>
+            <a ref={link} href="#" onClick={(e) => { e.preventDefault(); setHint(true); }} draggable className="inline-block cursor-grab rounded-lg border-2 border-ink bg-[#7c3aed] px-4 py-2 text-[15px] font-bold text-white shadow" title="Перетащите на панель закладок">IdealMedia → портал</a>
             <span className="help">← перетащите на панель закладок (Ctrl+Shift+B), один раз</span>
           </div>
           <ol className="help list-decimal space-y-0.5 pl-5">
@@ -85,6 +105,7 @@ export function IdealmediaBookmark({ teams, path = "/pinterest/uploader/idealmed
             <li>Справа вверху — «собрано дней … из {DAYS}», меньше минуты. Потом откроется эта страница и напишет «Принято».</li>
             <li>Первый раз спросит, чей это аккаунт. Каждый раз забираются последние {DAYS} дней — пропущенная неделя дозаполнится.</li>
           </ol>
+          {help}
         </div>
       ) : (<>
       <div className="rounded-xl border border-line bg-surface p-5">
@@ -94,8 +115,9 @@ export function IdealmediaBookmark({ teams, path = "/pinterest/uploader/idealmed
           <li>Зажмите мышью фиолетовую кнопку ниже и <b>перетащите её на панель закладок</b>. Нажимать на неё здесь не нужно — именно перетащить.</li>
         </ol>
         <div className="mt-4">
-          <a ref={link} href="#" onClick={(e) => e.preventDefault()} draggable className="inline-block cursor-grab rounded-xl border-2 border-ink bg-[#7c3aed] px-6 py-4 text-[18px] font-bold text-white shadow-lg" title="Перетащите на панель закладок">IdealMedia → портал</a>
+          <a ref={link} href="#" onClick={(e) => { e.preventDefault(); setHint(true); }} draggable className="inline-block cursor-grab rounded-xl border-2 border-ink bg-[#7c3aed] px-6 py-4 text-[18px] font-bold text-white shadow-lg" title="Перетащите на панель закладок">IdealMedia → портал</a>
         </div>
+        <div className="mt-4">{help}</div>
       </div>
 
       <div className="rounded-xl border border-line bg-surface p-5">
