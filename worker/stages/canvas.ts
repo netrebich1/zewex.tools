@@ -27,6 +27,16 @@ import { loadRunCtx, runQueue } from "./_shared";
 const CANVAS_CONCURRENCY = Math.max(1, Number(process.env.PINS_CANVAS_CONCURRENCY || 3));
 
 /**
+ * Шаблон «фигура без фона»: постеры (сцена, список, буквы за фигурой), белые пины с фигурой (16.12.2026),
+ * пачка «2027» — фигура-наклейка (1 фото) и доска с фигурой (3 фото, фигура — первое).
+ */
+function isFigureStyle(spec: StyleSpec): boolean {
+  const st0 = spec.studio, big = st0?.layout === "bigtype" ? st0.big : undefined;
+  const modFigure = st0?.layout === "mod" && (st0.mod?.kind === "cutsticker" || st0.mod?.kind === "cutboard");
+  return (big?.mode === "side" && !!big.solid) || (st0?.layout === "poster" && (st0.poster?.kind === "stage" || st0.poster?.kind === "sidelist" || (st0.poster?.kind === "behind" && !st0.poster.masthead))) || (st0?.layout === "white" && (st0.white?.kind === "cstripe" || st0.white?.kind === "cframe")) || !!modFigure;
+}
+
+/**
  * Этап canvas: Canvas-пины на сервере. Для каждой страницы: хуки (ИИ) → план по утверждённым
  * стилям и пулу фото → рендер → JPEG + миниатюра → элемент engine=CANVAS.
  */
@@ -47,8 +57,15 @@ export const canvasStage: StageHandler = async (ctx) => {
   for (const p of pool) poolByPage.set(p.pageId, [...(poolByPage.get(p.pageId) ?? []), p.sourceImageUrl]);
   // Обрывки от сбоя (элемент создан, файл не записан) убираем, чтобы страница получила пин заново.
   await prisma.pinRunItem.deleteMany({ where: { runId: rc.run.id, engine: "CANVAS", imagePath: "", status: { in: ["PENDING", "ERROR"] } } });
-  const existing = await prisma.pinRunItem.groupBy({ by: ["pageId"], where: { runId: rc.run.id, engine: "CANVAS", status: { not: "REMOVED" } }, _count: { _all: true } });
-  const existingCount = (id: string) => existing.find((e) => e.pageId === id)?._count._all ?? 0;
+  const existing = await prisma.pinRunItem.findMany({ where: { runId: rc.run.id, engine: "CANVAS", status: { not: "REMOVED" } }, select: { pageId: true, styleId: true } });
+  const existingByPage = new Map<string, string[]>();
+  for (const e of existing) existingByPage.set(e.pageId, [...(existingByPage.get(e.pageId) ?? []), e.styleId ?? ""]);
+  const existingCount = (id: string) => existingByPage.get(id)?.length ?? 0;
+  // Деление Canvas статьи между двумя группами шаблонов (settings.canvasSplit, 26.12.2026, слово владельца: «2 из женского
+  // Canvas и 2 из весеннего»): `count` пинов статьи — шаблонами с id на `prefix` (весенний круг zxw:s27-*), остальные — прочими.
+  const splitRaw = (rc.run.settings as { canvasSplit?: { prefix?: unknown; count?: unknown } }).canvasSplit;
+  const split = splitRaw && typeof splitRaw.prefix === "string" && splitRaw.prefix && Number(splitRaw.count) > 0 ? { prefix: splitRaw.prefix, count: Math.floor(Number(splitRaw.count)) } : null;
+  const inSplit = (styleId: string | null | undefined) => !!split && !!styleId && styleId.startsWith(split.prefix);
 
   const allowedCounts = rc.recipe.sets.canvasPhotoCounts ?? [];
   if (allowedCounts.length && !styles.some((s) => s.spec.counts.some((n) => allowedCounts.includes(n)))) {
@@ -84,14 +101,33 @@ export const canvasStage: StageHandler = async (ctx) => {
     groups.set(key, g);
   }
   const plan: CanvasPlanRow[] = [];
-  for (const g of groups.values()) {
-    plan.push(...planCanvasPins({
-      pages: g.pages.map((p) => ({ id: p.id, poolPhotoCount: (poolByPage.get(p.id) ?? []).length, existingCanvasCount: existingCount(p.id), quota: p.canvasQuota })),
-      // Число фото на пине ограничивается настройкой прогона (например, кулинария — только 1 фото).
-      styles: g.styles.map((s) => ({ id: s.id, counts: s.spec.counts.filter((n) => !allowedCounts.length || allowedCounts.includes(n)) })),
-      perPage: g.perPage,
-      seed: rc.settings.seed,
-    }));
+  // Число фото на пине ограничивается настройкой прогона (например, кулинария — только 1 фото).
+  const planStyle = (s: (typeof styles)[number]) => ({ id: s.id, counts: s.spec.counts.filter((n) => !allowedCounts.length || allowedCounts.includes(n)) });
+  for (const [key, g] of groups) {
+    const own = split && !key.startsWith("blog") ? g.styles.filter((s) => inSplit(s.id)) : [];
+    const rest = own.length ? g.styles.filter((s) => !inSplit(s.id)) : [];
+    if (!own.length || !rest.length) {
+      plan.push(...planCanvasPins({
+        pages: g.pages.map((p) => ({ id: p.id, poolPhotoCount: (poolByPage.get(p.id) ?? []).length, existingCanvasCount: existingCount(p.id), quota: p.canvasQuota })),
+        styles: g.styles.map(planStyle),
+        perPage: g.perPage,
+        seed: rc.settings.seed,
+      }));
+      continue;
+    }
+    // Две части плана: `count` пинов своей группы и остальные — прочими шаблонами; номера по статье общие и без повторов.
+    const n = Math.min(split!.count, g.perPage);
+    const part = (list: typeof styles, perPage: number, mine: boolean, seed: number) => planCanvasPins({
+      pages: g.pages.map((p) => ({ id: p.id, poolPhotoCount: (poolByPage.get(p.id) ?? []).length, existingCanvasCount: (existingByPage.get(p.id) ?? []).filter((id) => inSplit(id) === mine).length, existingStyleIds: existingByPage.get(p.id) })),
+      styles: list.map(planStyle), perPage, seed,
+    });
+    const rows = [...part(rest, g.perPage - n, false, rc.settings.seed), ...part(own, n, true, rc.settings.seed + 1)];
+    const next = new Map<string, number>();
+    for (const r of rows.sort((a, b) => hash32(`${a.pageId}|${a.styleId}`) - hash32(`${b.pageId}|${b.styleId}`))) {
+      const k = next.get(r.pageId) ?? existingCount(r.pageId);
+      plan.push({ ...r, sortOrder: k });
+      next.set(r.pageId, k + 1);
+    }
   }
   const blogPages = [...kinds.values()].filter((k) => k.kind).length;
   if (blogPages) ctx.log(`canvas: блоговых статей ${blogPages} из ${pages.length} (по нашему блогу ${[...kinds.values()].filter((k) => k.source === "blog").length}), блоговых шаблонов ${allBlog.length}`);
@@ -104,11 +140,45 @@ export const canvasStage: StageHandler = async (ctx) => {
   if (rebuildTag) {
     const items = await prisma.pinRunItem.findMany({ where: { runId: rc.run.id, kind: "pin", engine: "CANVAS", status: "READY", uploadedAt: null, imagePath: { not: "" }, styleId: { not: null } }, select: { id: true, pageId: true, styleId: true, sortOrder: true, styleParams: true, wpMediaUrl: true, wpMediaId: true } });
     plan.length = 0;
+    // Смена шаблона при пересборке (settings.canvasSplit): у каждой статьи `count` пинов переходят на шаблоны своей группы
+    // (весенние) с тем же числом фото; фото, текст, доска и дата остаются. Шаблоны «фигура без фона» сюда не берём:
+    // вырезку для них пришлось бы считать заново. Блоговые пины и статьи без подходящих шаблонов не трогаем.
+    const swapTo = new Map<string, string>();
+    if (split) {
+      const byPage = new Map<string, typeof items>();
+      for (const it of items) byPage.set(it.pageId, [...(byPage.get(it.pageId) ?? []), it]);
+      const usedTimes = new Map<string, number>();
+      for (const [pageId, list] of byPage) {
+        const page = rc.pageById.get(pageId);
+        if (!page || kinds.get(pageId)?.kind) continue;
+        const aud = pageAudience(rc.recipe.text.audience, page.keyword, page.pageTitle || page.h1, page.niche, page.topic);
+        const own = stylesForAudience(ideaStyles.length ? ideaStyles : styles, aud).filter((s) => inSplit(s.id) && !isFigureStyle(s.spec));
+        if (!own.length) continue;
+        const onPage = new Set(existingByPage.get(pageId) ?? []);
+        let need = Math.min(split.count, existingCount(pageId)) - [...onPage].filter((id) => inSplit(id)).length;
+        const order = list.filter((it) => !inSplit(it.styleId)).sort((a, b) => hash32(`${rebuildTag}|${a.id}`) - hash32(`${rebuildTag}|${b.id}`));
+        for (const it of order) {
+          if (need <= 0) break;
+          const photos = ((it.styleParams ?? {}) as { photos?: string[] }).photos?.length ?? 0;
+          const fit = own.filter((s) => (s.spec.counts as number[]).includes(photos) && !onPage.has(s.id));
+          if (!fit.length) continue;
+          // Поровну по шаблонам: берём наименее использованный, при равенстве — по жребию от id пина.
+          const min = Math.min(...fit.map((s) => usedTimes.get(s.id) ?? 0));
+          const pool = fit.filter((s) => (usedTimes.get(s.id) ?? 0) === min);
+          const pick = pool[hash32(`${rebuildTag}|${it.id}|style`) % pool.length];
+          swapTo.set(it.id, pick.id);
+          onPage.add(pick.id);
+          usedTimes.set(pick.id, (usedTimes.get(pick.id) ?? 0) + 1);
+          need--;
+        }
+      }
+    }
     for (const it of items) {
       const sp = (it.styleParams ?? {}) as { hook?: CanvasHook; tags?: Record<string, boolean>; photos?: string[]; cutout?: boolean; rebuilt?: string };
       if (sp.rebuilt === rebuildTag || !sp.photos?.length || !it.styleId) continue;
-      const row = { pageId: it.pageId, styleId: it.styleId, sortOrder: it.sortOrder - 2000, photoCount: sp.photos.length } as CanvasPlanRow;
-      rebuildOf.set(row, { id: it.id, hook: sp.hook, tags: sp.tags, photos: sp.photos, cutout: !!sp.cutout, old: { ...sp, ...(it.wpMediaUrl ? { oldWpMediaUrl: it.wpMediaUrl, oldWpMediaId: it.wpMediaId } : {}) } });
+      const newStyle = swapTo.get(it.id);
+      const row = { pageId: it.pageId, styleId: newStyle ?? it.styleId, sortOrder: it.sortOrder - 2000, photoCount: sp.photos.length } as CanvasPlanRow;
+      rebuildOf.set(row, { id: it.id, hook: sp.hook, tags: sp.tags, photos: sp.photos, cutout: !!sp.cutout && !newStyle, old: { ...sp, ...(newStyle ? { oldStyleId: it.styleId } : {}), ...(it.wpMediaUrl ? { oldWpMediaUrl: it.wpMediaUrl, oldWpMediaId: it.wpMediaId } : {}) } });
       plan.push(row);
     }
   }
@@ -238,11 +308,8 @@ export const canvasStage: StageHandler = async (ctx) => {
       // Фигура без фона (2026-12-12): только шаблонам «фигура на ровном поле» и только фото в рост (по оценке фото).
       // Вырезку берём, лишь если она прошла строгую проверку (canvas/cutout.ts); иначе пин идёт обычным фото.
       let cutout: Buffer | null = null;
-      const st0 = style.spec.studio, big = st0?.layout === "bigtype" ? st0.big : undefined;
-      // Фигура без фона нужна и постерам (сцена, список, буквы за фигурой), и белым пинам с фигурой (16.12.2026).
-      // Пачка «2027»: фигура-наклейка (1 фото) и доска с фигурой (3 фото, фигура — первое).
-      const modFigure = st0?.layout === "mod" && (st0.mod?.kind === "cutsticker" || st0.mod?.kind === "cutboard");
-      const figureTpl = (big?.mode === "side" && !!big.solid) || (st0?.layout === "poster" && (st0.poster?.kind === "stage" || st0.poster?.kind === "sidelist" || (st0.poster?.kind === "behind" && !st0.poster.masthead))) || (st0?.layout === "white" && (st0.white?.kind === "cstripe" || st0.white?.kind === "cframe")) || modFigure;
+      const st0 = style.spec.studio;
+      const figureTpl = isFigureStyle(style.spec);
       const framing = choice.ranks.get(photoUrls[0])?.framing;
       if (cutOn && (!rb || rb.cutout) && (photos.length === 1 || st0?.mod?.kind === "cutboard") && figureTpl && (!framing || framing === "full")) {
         let c = cutOnce.get(photoUrls[0]);
@@ -284,7 +351,7 @@ export const canvasStage: StageHandler = async (ctx) => {
         const rel = itemImageRel(rc.run.id, rb.id), thumbRel = itemThumbRel(rc.run.id, rb.id);
         await writeFileAtomic(rel, r.jpeg);
         await writeFileAtomic(thumbRel, await makeThumb(r.jpeg));
-        await prisma.pinRunItem.update({ where: { id: rb.id }, data: { imagePath: rel, thumbPath: thumbRel, imageW: r.width, imageH: r.height, wpMediaUrl: "", wpMediaId: null, styleParams: { ...rb.old, hook, tags, ideaCount, photos: photoUrls, photoCount: photos.length, cutout: !!cutout, issues: r.issues, rebuilt: rebuildTag } as object } });
+        await prisma.pinRunItem.update({ where: { id: rb.id }, data: { styleId: row.styleId, imagePath: rel, thumbPath: thumbRel, imageW: r.width, imageH: r.height, wpMediaUrl: "", wpMediaId: null, styleParams: { ...rb.old, hook, tags, ideaCount, photos: photoUrls, photoCount: photos.length, cutout: !!cutout, issues: r.issues, rebuilt: rebuildTag } as object } });
         done++;
         await ctx.tick({ done, total: plan.length, label: `Canvas: пересборка ${done}/${plan.length}` });
         return;
