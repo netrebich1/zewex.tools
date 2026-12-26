@@ -522,8 +522,17 @@ export function stylesForAudience<T extends { spec: { tags?: string[] } }>(style
  * Набор в рецепт не включается: без наборов сайт берёт все утверждённые стили и сам делит их по нишам страниц.
  */
 export const STUDIO_SET_NAMES: Record<StyleAudience, string> = { women: "Женский Canvas", kids: "Детский Canvas", men: "Мужской Canvas", tattoo: "Тату Canvas", wedding: "Свадебный Canvas", interior: "Декор Canvas" };
+/**
+ * «Женский весенний Canvas» (26.12.2026): весенний круг zxw:s27-* владелец тестирует отдельно. Эти шаблоны не входят в «Женский Canvas»
+ * и не попадают в прогон, где наборы не выбраны (см. approvedStylesForSite) — только через свой набор или прямой выбор шаблонов.
+ */
+export const SPRING27_SET_NAME = "Женский весенний Canvas";
+export const isSetOnlyStyle = (id: string): boolean => id.startsWith("zxw:s27-");
 export function studioSets(): Array<{ name: string; styleIds: string[] }> {
-  return STYLE_AUDIENCES.map((a) => ({ name: STUDIO_SET_NAMES[a], styleIds: STUDIO_STYLES.filter((c) => styleAudience(c.spec.tags) === a).map((c) => c.id) }));
+  return [
+    ...STYLE_AUDIENCES.map((a) => ({ name: STUDIO_SET_NAMES[a], styleIds: STUDIO_STYLES.filter((c) => styleAudience(c.spec.tags) === a && !isSetOnlyStyle(c.id)).map((c) => c.id) })),
+    { name: SPRING27_SET_NAME, styleIds: STUDIO_STYLES.filter((c) => isSetOnlyStyle(c.id)).map((c) => c.id) },
+  ];
 }
 
 /** Тематические наборы декор-базы (17.12.2026): создаются только на декор-сайтах, в дополнение к общему «Декор Canvas». */

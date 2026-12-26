@@ -4,6 +4,7 @@ import { specFromRecipe, validateStyle, type StyleSpec } from "./styleSpec";
 import { attachBoldPalettes } from "./paletteLibrary";
 import { attachFontSets, FONT_REV } from "./fontSets";
 import { CURATED_STYLES } from "./curated";
+import { isSetOnlyStyle } from "./studioStyles";
 
 /**
  * Каталог Canvas-стилей: из 3425 старых шаблонов-«лотерей» собираются кандидаты
@@ -142,5 +143,6 @@ export async function approvedStylesForSite(siteId: string, canvasSetIds: string
   const direct = new Set(canvasStyleIds);
   const restrict = direct.size > 0 || canvasSetIds.length > 0;
   const ok = (id: string) => (direct.size ? direct.has(id) : allowed.has(id));
-  return rows.filter((r) => !hid.has(r.id) && (!restrict || ok(r.id))).map((r) => ({ id: r.id, spec: r.data as unknown as StyleSpec }));
+  // Шаблоны «только из своего набора» (весенний круг s27) без выбранных наборов в прогон не идут.
+  return rows.filter((r) => !hid.has(r.id) && (restrict ? ok(r.id) : !isSetOnlyStyle(r.id))).map((r) => ({ id: r.id, spec: r.data as unknown as StyleSpec }));
 }
