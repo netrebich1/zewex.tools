@@ -288,6 +288,22 @@ export async function fetchPostRaw(creds: WpCreds, id: number, opts: { signal?: 
   return { title: isRecord(t) ? str(t.raw) : str(t), content: isRecord(c) ? str(c.raw) : str(c) };
 }
 
+/**
+ * GET /posts/{id}?context=edit — статус и адрес записи; null, если записи на сайте нет (404). Нужен отложенным публикациям
+ * «Fashion генератора»: запись со статусом «запланировано» WordPress публикует сам, портал сверяет, что она вышла.
+ */
+export async function fetchPostState(creds: WpCreds, id: number, opts: { signal?: AbortSignal } = {}): Promise<{ status: string; url: string; slug: string } | null> {
+  const res = await wpFetch(creds, `/posts/${id}?context=edit&_fields=id,status,link,slug`, {}, { signal: opts.signal, timeoutMs: LOOKUP_TIMEOUT_MS, maxRetries: 2 });
+  if (res.status === 404) return null;
+  if (res.status < 200 || res.status >= 300) {
+    const err = parseWpError(res.text);
+    throw new WpError(`WP ${res.status}: ${err.message}`, res.status, err.code);
+  }
+  const json = parseJson(res.text);
+  if (!isRecord(json)) throw new WpError("WP вернул неожиданный ответ записи", 0);
+  return { status: str(json.status), url: str(json.link), slug: str(json.slug) };
+}
+
 /* ------------------------------ медиа ------------------------------ */
 
 /** POST /media/{id} {alt_text, title, caption} (оригинал :294-304 — best effort, ошибка не ломает публикацию; решает вызывающий). */

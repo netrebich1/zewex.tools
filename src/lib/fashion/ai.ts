@@ -4,6 +4,8 @@
  * таймаут 300 с, до трёх попыток с паузой 5 и 10 с. Модель задаётся шагом движка (`openrouter:<модель>`), а не правилом слота.
  * Деньги — только с ключа команды статьи: общий или чужой ключ не берётся (правило владельца «только ключи своей команды»).
  * Расход пишется в журнал с командой и refId = id статьи (или настройки темы).
+ * С 27.12.2026 вызов может идти с рассуждениями (opts.effort: "low" и т. п.) — так на стенде качества работали справка темы,
+ * план и текст состава «q3»: к лимиту ответа прибавляется 6000 токенов на рассуждения, таймаут 600 с. Без opts всё по-старому.
  */
 import { prisma } from "@/lib/db";
 import { resolveSlot, runSlot, type ResolvedSlot } from "@/lib/run";
@@ -73,8 +75,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Один вызов модели с ответом JSON. `spent` — сколько потрачено на все попытки (в том числе неудачные): его обязан учесть
  * вызывающий, даже если вызов закончился ошибкой (поле `spent` у ошибки).
  */
-export async function callJson(ctx: AiCtx, model: string, system: string, user: string | ContentPart[], maxTokens: number, temperature: number, slot: FashionSlot = "text_main"): Promise<CallResult> {
+export async function callJson(ctx: AiCtx, model: string, system: string, user: string | ContentPart[], maxTokens: number, temperature: number, slot: FashionSlot = "text_main", opts: { effort?: string } = {}): Promise<CallResult> {
   const started = Date.now();
+  // Уровень рассуждений модели; пусто или "none" — рассуждения выключены (как было всегда).
+  const think = opts.effort && opts.effort !== "none" ? opts.effort : "";
   let spent = 0;
   let last: FashionAiError | null = null;
   const useFlex = FLEX_ON && model.startsWith("openai/");
@@ -88,7 +92,7 @@ export async function callJson(ctx: AiCtx, model: string, system: string, user: 
     // Перед каждой попыткой продлеваем аренду статьи у воркера, чтобы её не сочли зависшей и не взяли второй раз. С 26.12.2026 —
     // и вне ожидания flex: шаг из двух-трёх вызовов с таймаутами (3 попытки по 5 минут каждая) шёл дольше 15 минут аренды, проверка
     // зависших (раз в 3 минуты) вернула бы статью в очередь, и её шаг был бы оплачен дважды.
-    if (ctx.refId) await prisma.fashionArticle.updateMany({ where: { id: ctx.refId, status: "processing" }, data: { leaseUntil: new Date(Date.now() + (patient ? FLEX_TIMEOUT_MS : TIMEOUT_MS) + 10 * 60_000) } }).catch(() => undefined);
+    if (ctx.refId) await prisma.fashionArticle.updateMany({ where: { id: ctx.refId, status: "processing" }, data: { leaseUntil: new Date(Date.now() + (patient || think ? FLEX_TIMEOUT_MS : TIMEOUT_MS) + 10 * 60_000) } }).catch(() => undefined);
     let pre: ResolvedSlot;
     try {
       pre = await resolveFashionSlot(ctx, slot);
@@ -104,9 +108,9 @@ export async function callJson(ctx: AiCtx, model: string, system: string, user: 
         userId: ctx.userId,
         projectSlug: PROJECT_SLUG,
         slotKey: slot,
-        payload: { messages, temperature, max_tokens: maxTokens, response_format: { type: "json_object" }, reasoning: { effort: "none" }, ...(useFlex ? { provider: patient ? FLEX_ONLY : FLEX_ROUTE } : {}) },
+        payload: { messages, temperature, max_tokens: maxTokens + (think ? 6000 : 0), response_format: { type: "json_object" }, reasoning: { effort: think || "none" }, ...(useFlex ? { provider: patient ? FLEX_ONLY : FLEX_ROUTE } : {}) },
         model: `openrouter:${model}`,
-        timeoutMs: patient ? FLEX_TIMEOUT_MS : TIMEOUT_MS,
+        timeoutMs: patient || think ? FLEX_TIMEOUT_MS : TIMEOUT_MS,
         meta: { teamId: ctx.teamId, refId: ctx.refId },
         pre,
       });

@@ -19,7 +19,7 @@ export async function refreshRun(runId: string | null | undefined): Promise<void
   const total = byStatus.reduce((s, g) => s + g._count._all, 0);
   const cost = byStatus.reduce((s, g) => s + (g._sum.costUsd ?? 0), 0);
   const busy = n("pending") + n("processing");
-  await prisma.$executeRaw`UPDATE FashionRun SET total = ${total}, done = ${n("done")}, failed = ${n("error")}, uploaded = ${pub("draft") + pub("published")}, published = ${pub("published")},
+  await prisma.$executeRaw`UPDATE FashionRun SET total = ${total}, done = ${n("done")}, failed = ${n("error")}, uploaded = ${pub("draft") + pub("scheduled") + pub("published")}, published = ${pub("published")},
     costUsd = topicCostUsd + ${cost}, updatedAt = NOW(3) WHERE id = ${runId}`;
   if (busy === 0) await prisma.$executeRaw`UPDATE FashionRun SET status = 'done', finishedAt = NOW(3) WHERE id = ${runId} AND status = 'running'`;
 }

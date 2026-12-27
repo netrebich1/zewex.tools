@@ -9,7 +9,8 @@ import { CopyButton } from "@/components/news/CopyButton";
 import { FashionNav } from "@/components/fashion/FashionNav";
 import { PubBadge, StatusBadge } from "@/components/fashion/ArticlesTable";
 import { releaseFashionPhotos, retryFashionArticle } from "@/actions/fashion";
-import { COST_CAP_USD, PREP_LABEL, STEPS, STEP_LABEL, prepModeOf, readData, readSteps, type StepKey } from "@/lib/fashion/article";
+import { COST_CAP_USD, PREP_LABEL, STEP_LABEL, prepModeOf, readData, readSteps, stepPos, type StepKey } from "@/lib/fashion/article";
+import { isQ3 } from "@/lib/fashion/q3/data";
 import { articlePage } from "@/lib/fashion/html";
 import { COST_GROUPS, groupCosts, usd4 } from "@/lib/fashion/costs";
 import { wpEditUrl } from "@/lib/fashion/publish";
@@ -50,7 +51,11 @@ export default async function FashionArticlePage({ params }: { params: Promise<{
   ]);
   const steps = readSteps(a.steps);
   const data = readData(a.data);
-  const seo = a.seo as unknown as SeoReport | null;
+  const q3 = isQ3(data);
+  const seo = q3 ? null : (a.seo as unknown as SeoReport | null);
+  // Статья нового состава: вместо SEO-отчёта — метатеги и состав (q3/html.ts: q3Report).
+  const q3r = q3 && a.seo && typeof a.seo === "object" && !Array.isArray(a.seo) ? (a.seo as Record<string, unknown>) : null;
+  const txt = (v: unknown) => String(v ?? "");
   const busy = a.status === "pending" || a.status === "processing";
   const title = a.title || `«${a.ukKey}», статья ${a.seq}`;
   const groups = groupCosts(steps);
@@ -78,13 +83,13 @@ export default async function FashionArticlePage({ params }: { params: Promise<{
           <StatusBadge status={a.status} step={a.step} />
           <span>Цена: <b className="tabular-nums">{usd4(a.costUsd)}</b> <span className="text-muted">(потолок на статью ${COST_CAP_USD.toFixed(2)})</span></span>
           <PubBadge row={a} editUrl={a.wpPostId && site ? wpEditUrl(site.baseUrl, a.wpPostId) : undefined} />
-          <span className="text-muted">Подготовка: {PREP_LABEL[prepModeOf(data)]}</span>
+          <span className="text-muted">{q3 ? "Состав: новый (справка темы, план, текст, вычитка)" : `Подготовка: ${PREP_LABEL[prepModeOf(data)]}`}</span>
           {sec > 0 && <span className="text-muted">Время шагов: {Math.floor(sec / 60)} мин {sec % 60} с</span>}
           {a.finishedAt && <span className="text-muted">Закончена {fmtDate(a.finishedAt)}</span>}
         </div>
         <p className="help mt-3">
           На что ушло: {COST_GROUPS.filter((g) => groups[g.key] > 0).map((g) => `${g.label} ${usd4(groups[g.key])}`).join(" · ") || "расходов пока нет"}.
-          {a.runId ? " Знания темы — разовый расход темы, он записан на прогон, а не на статью." : ""}
+          {a.runId ? (q3 ? " Справка темы — разовый расход темы, он записан на прогон, а не на статью." : " Знания темы — разовый расход темы, он записан на прогон, а не на статью.") : ""}
         </p>
         {a.error && <div className="mt-3"><Alert tone={a.status === "error" || a.status === "stopped" ? "danger" : "warn"}>{a.error}</Alert></div>}
         {(a.status === "error" || a.status === "stopped") && (
@@ -100,7 +105,7 @@ export default async function FashionArticlePage({ params }: { params: Promise<{
           </div>
         )}
         {(a.status === "error" || a.status === "stopped") && <p className="help mt-2">Фото недописанной статьи заняты, пока она не дописана. Через сутки они освобождаются сами.</p>}
-        {busy && <p className="help mt-3">Статья пишется 4–6 минут. Страница обновляется сама.</p>}
+        {busy && <p className="help mt-3">{q3 ? "Статья нового состава пишется 8–15 минут (первая статья темы дольше: пишется справка темы)." : "Статья пишется 4–6 минут."} Страница обновляется сама.</p>}
       </Card>
 
       {seo && (
@@ -127,6 +132,30 @@ export default async function FashionArticlePage({ params }: { params: Promise<{
         </div>
       )}
 
+      {q3r && (
+        <div className="mt-4">
+          <Card title="Метатеги и состав статьи" description={`Главный ключ: «${txt(q3r.main)}».`}>
+            <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
+              <Metric label="Фото" value={txt(q3r.photos)} />
+              <Metric label="Слов в тексте" value={Number(q3r.words ?? 0).toLocaleString("ru-RU")} />
+              <Metric label="Разделов (H2)" value={txt(q3r.sections)} />
+              <Metric label="Вопросов и ответов" value={txt(q3r.faq)} />
+              <Metric label="Ключ в заголовке H1" value="" ok={!!q3r.inH1} />
+              <Metric label="Блок «Коротко»" value="" ok={!!q3r.summary} />
+              <Metric label="Фактов с источником" value={txt(q3r.facts)} />
+              <Metric label="Ссылок на соседние статьи" value={txt(q3r.links)} />
+            </div>
+            <div className="help mt-3 space-y-1">
+              <p><b>Заголовок для поиска:</b> {txt(q3r.seoTitle) || "—"} <span className="text-muted">({txt(q3r.seoTitle).length} зн.)</span></p>
+              <p><b>Описание для поиска:</b> {txt(q3r.seoDesc) || "—"} <span className="text-muted">({txt(q3r.seoDesc).length} зн.)</span></p>
+              <p><b>Карточка для Discover и соцсетей:</b> {txt(q3r.ogTitle) || "—"} — {txt(q3r.ogDesc)}</p>
+              {Number(q3r.noAlt ?? 0) > 0 ? <p className="text-danger">Фото без alt: {txt(q3r.noAlt)}.</p> : null}
+            </div>
+            {data.keys?.clean?.length ? <p className="help mt-2">Поисковые фразы темы (из подсказок Google): {data.keys.clean.join(" · ")}</p> : null}
+          </Card>
+        </div>
+      )}
+
       {steps.length > 0 && (
         <div className="mt-4">
           <Card title="Шаги и цена">
@@ -138,7 +167,7 @@ export default async function FashionArticlePage({ params }: { params: Promise<{
                 <tbody>
                   {steps.map((s, i) => (
                     <tr key={i}>
-                      <td className="whitespace-nowrap">{STEPS.indexOf(s.step as StepKey) + 1}. {STEP_LABEL[s.step as StepKey] ?? s.step}</td>
+                      <td className="whitespace-nowrap">{stepPos(s.step, steps.map((x) => x.step)).n + 1}. {STEP_LABEL[s.step as StepKey] ?? s.step}</td>
                       <td className="col-md text-muted">{s.model.replace("openai/", "") || "—"}</td>
                       <td className="tabular-nums">${s.cost.toFixed(4)}</td>
                       <td className="col-sm tabular-nums">{s.sec} с</td>

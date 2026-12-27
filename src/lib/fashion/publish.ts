@@ -9,6 +9,10 @@
  * По умолчанию запись создаётся ЧЕРНОВИКОМ; публикация — отдельное действие. Рубрика — только из существующих рубрик сайта.
  * Очередь: FashionArticle.pubState queued → working → draft | published | error; одна выгрузка на сайт за раз (worker/fashion.ts).
  * `uploadPreview` собирает всё, что ушло бы на сайт, без единого запроса к нему.
+ * С 27.12.2026: статьи состава «q3» (data.recipe) выгружаются по своему плану (q3/upload.ts) — содержимое из блоков, ссылки на
+ * соседние статьи появляются, когда цель опубликована. Отложенная публикация: у статьи с датой записи (wpDate) в будущем запись
+ * создаётся со статусом «запланировано» (pubState scheduled), WordPress публикует её сам; `settleScheduled` сверяет, что запись
+ * вышла (и публикует сам, если расписание сайта проспало), после чего соседние записи получают ссылки на неё.
  */
 import sharp from "sharp";
 import { Prisma, type FashionArticle } from "@prisma/client";
@@ -16,7 +20,7 @@ import { prisma } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
 import { toWpJpeg } from "@/lib/articles/storage";
 import { cachedCategories, fetchCategories, type WpCategory } from "@/lib/articles/wp/categories";
-import { articleMarker, createPost, fetchPostRaw, findMediaBySlug, lookupPostSlug, pickFreeSlug, updatePost, type WpPostInput, type WpPostResult } from "@/lib/articles/wp/posts";
+import { articleMarker, createPost, fetchPostRaw, fetchPostState, findMediaBySlug, lookupPostSlug, pickFreeSlug, updatePost, type WpPostInput, type WpPostResult } from "@/lib/articles/wp/posts";
 import { MEDIA_DOWN_STREAK, MediaDownError, PartialUploadError, UPLOAD_CONCURRENCY, UPLOAD_TIMEOUT_MS } from "@/lib/articles/wp/publish";
 import { WpError, mapLimited, normalizeBaseUrl, safeFilename, uploadMedia, type WpCreds } from "@/lib/pins/wp/client";
 import { slugify } from "@/lib/utils";
@@ -28,20 +32,25 @@ import { categoryFor, ensureSite } from "./site";
 import { yoastMeta } from "./meta";
 import { ensureLinks, linksOf } from "./links";
 import { refreshRun } from "./runState";
+import { isQ3 } from "./q3/data";
+import { contentHash, q3LinkUrls, q3UploadPlan } from "./q3/upload";
 
-export const PUB_LABEL: Record<string, string> = { queued: "ждёт выгрузки", working: "выгружается", draft: "черновик на сайте", published: "опубликована", error: "ошибка выгрузки" };
-export const PUB_TONE: Record<string, "neutral" | "ok" | "warn" | "danger" | "brand"> = { queued: "neutral", working: "brand", draft: "warn", published: "ok", error: "danger" };
+export const PUB_LABEL: Record<string, string> = { queued: "ждёт выгрузки", working: "выгружается", draft: "черновик на сайте", scheduled: "запланирована на сайте", published: "опубликована", removed: "снята с сайта", error: "ошибка выгрузки" };
+export const PUB_TONE: Record<string, "neutral" | "ok" | "warn" | "danger" | "brand"> = { queued: "neutral", working: "brand", draft: "warn", scheduled: "brand", published: "ok", removed: "neutral", error: "danger" };
 const LEASE_SECONDS = 20 * 60;
 const MAX_ATTEMPTS = 4;
 const RETRY_MIN = [2, 5, 15];
 const FETCH_TIMEOUT_MS = 30_000;
 const COVER = { width: 1200, height: 675, gap: 3 };
+/** Дата записи считается будущей, если до неё больше двух минут: иначе запись публикуется сразу. */
+const FUTURE_MIN_MS = 2 * 60_000;
 
 type Media = { id: number; url: string };
-export type WpMedia = { cover?: Media; photos: Record<string, Media> };
+/** sent — отпечаток содержимого записи, которое ушло на сайт последним (статьи состава «q3»: второй проход ссылок обновляет запись, только когда содержимое изменилось). */
+export type WpMedia = { cover?: Media; photos: Record<string, Media>; sent?: string };
 export const readWpMedia = (v: Prisma.JsonValue | null | undefined): WpMedia => {
   const m = (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Partial<WpMedia>;
-  return { cover: m.cover, photos: m.photos && typeof m.photos === "object" ? m.photos : {} };
+  return { cover: m.cover, photos: m.photos && typeof m.photos === "object" ? m.photos : {}, ...(typeof m.sent === "string" ? { sent: m.sent } : {}) };
 };
 
 type Sec = { k: number; h2?: string; caption?: string; alt?: string };
@@ -84,14 +93,18 @@ const mediaName = (slug: string, k: number | string, mark: string) => safeFilena
 
 export type UploadPlan = {
   title: string; slug: string; excerpt: string; focus: string; meta: Record<string, string>;
-  files: Array<{ k: number; filename: string; from: string; alt: string; caption: string }>;
+  /** title — заголовок файла в медиатеке; нет — как alt */
+  files: Array<{ k: number; filename: string; from: string; alt: string; caption: string; title?: string }>;
   cover: { filename: string; from: string[]; alt: string };
+  /** номера трёх фото обложки-коллажа */
+  coverKs: number[];
   content: (urlOf?: (k: number) => string | undefined) => string;
 };
 
 /** План выгрузки статьи: заголовок, адрес, файлы и содержимое записи. К сайту не обращается. */
-export function uploadPlan(a: Pick<FashionArticle, "id" | "vertical" | "title" | "ukKey" | "data" | "wpSlug">, site: { themeToc?: boolean } = {}): UploadPlan {
+export function uploadPlan(a: Pick<FashionArticle, "id" | "vertical" | "title" | "ukKey" | "data" | "wpSlug">, site: { themeToc?: boolean; linkUrl?: Record<string, string> } = {}): UploadPlan {
   const data = readData(a.data);
+  if (isQ3(data)) return q3UploadPlan(a, data, site);
   const art = data.art as Art | undefined;
   const photos = (data.photos ?? []) as Ph20[];
   const plan = data.plan as Plan20 | undefined;
@@ -110,7 +123,7 @@ export function uploadPlan(a: Pick<FashionArticle, "id" | "vertical" | "title" |
   const excerpt = data.meta?.seoDesc || clip(String(art.w1.intro ?? "").replace(/\s+/g, " ").trim(), 155);
   const focus = String(data.keys?.main || a.ukKey);
   return {
-    title, slug, excerpt, focus, files, cover, meta: yoastMeta(data.meta, focus, excerpt),
+    title, slug, excerpt, focus, files, cover, coverKs: coverKs(art), meta: yoastMeta(data.meta, focus, excerpt),
     content: (urlOf) => `${articleMarker(a.id)}\n${articleWpBody({ niche: a.vertical, art, photos, plan, urlOf, themeToc: !!site.themeToc, links: linksOf(a) })}`,
   };
 }
@@ -118,7 +131,8 @@ export function uploadPlan(a: Pick<FashionArticle, "id" | "vertical" | "title" |
 /** Предпросмотр выгрузки: всё, что было бы отправлено (фото — по адресам сайта-донора), без запросов к сайту-получателю. */
 export async function uploadPreview(a: FashionArticle): Promise<{ plan: UploadPlan; site: string; status: string; category: string; content: string }> {
   const fs = a.siteId ? await prisma.fashionSite.findUnique({ where: { siteId: a.siteId } }) : null;
-  const plan = uploadPlan(a, { themeToc: fs?.themeToc });
+  const d = readData(a.data);
+  const plan = uploadPlan(a, { themeToc: fs?.themeToc, ...(isQ3(d) ? { linkUrl: await q3LinkUrls(d) } : {}) });
   const mapped = categoryFor(fs, a.vertical, a.core);
   const [site, run] = await Promise.all([
     a.siteId ? prisma.siteAccess.findUnique({ where: { id: a.siteId }, select: { name: true } }) : null,
@@ -174,15 +188,20 @@ export async function publishOne(a0: FashionArticle, signal: AbortSignal, log: (
   if (target === "publish" && a.wpPostId && a.wpStatus === "draft") {
     // Растянутая дата прогона ставится и здесь (аудит 26.12.2026): раньше при пути «сначала черновик, потом публикация»
     // запись получала дату нажатия кнопки, и вся пачка выходила одним днём.
-    const r = await updatePost(creds, a.wpPostId, { status: "publish", ...(a.wpDate && a.wpDate.getTime() < Date.now() ? { date_gmt: a.wpDate.toISOString().slice(0, 19) } : {}) }, { signal });
-    await save({ wpUrl: r.url, wpStatus: r.status || "publish", publishedAt: new Date() });
-    return { postId: r.id, url: r.url, status: r.status || "publish", created: false, uploaded: 0, reused: 0 };
+    // Дата записи в будущем — запись уходит в «запланировано», WordPress опубликует её сам в это время.
+    const later = !!a.wpDate && a.wpDate.getTime() > Date.now() + FUTURE_MIN_MS;
+    const r = await updatePost(creds, a.wpPostId, { status: later ? "future" : "publish", ...(a.wpDate && (later || a.wpDate.getTime() < Date.now()) ? { date_gmt: a.wpDate.toISOString().slice(0, 19) } : {}) }, { signal });
+    const st = r.status || (later ? "future" : "publish");
+    await save({ wpUrl: r.url, wpStatus: st, ...(st === "publish" ? { publishedAt: new Date() } : {}) });
+    return { postId: r.id, url: r.url, status: st, created: false, uploaded: 0, reused: 0 };
   }
 
   // Настройки сайта (рубрики, оглавление темы) и внутренние ссылки: ни то ни другое выгрузку не блокирует.
   const fsite = await ensureSite(a.siteId).catch(() => null);
-  const siteOpts = { themeToc: !!fsite?.themeToc };
-  if (target === "publish" || linksOf(a).length) {
+  const q3 = isQ3(readData(a.data));
+  // Статья состава «q3»: ссылки уже размечены автором в тексте, здесь только адреса опубликованных статей-целей.
+  const siteOpts: { themeToc: boolean; linkUrl?: Record<string, string> } = { themeToc: !!fsite?.themeToc, ...(q3 ? { linkUrl: await q3LinkUrls(readData(a.data)).catch(() => ({})) } : {}) };
+  if (!q3 && (target === "publish" || linksOf(a).length)) {
     // модель может отвечать долго (тариф flex): продлеваем аренду выгрузки
     await save({ pubLeaseUntil: new Date(Date.now() + 50 * 60_000) });
     a = (await ensureLinks(a, log).catch((e) => { log(`перелинковка не выполнена: ${e instanceof Error ? e.message : String(e)}`); return { a }; })).a;
@@ -208,7 +227,7 @@ export async function publishOne(a0: FashionArticle, signal: AbortSignal, log: (
   const media = readWpMedia(a.wpMedia);
   const retrying = a.pubAttempts > 1 || !!a.wpPostId;
   const todo = plan.files.filter((f) => !media.photos[String(f.k)]);
-  const coverSet = new Set(coverKs(readData(a.data).art as Art));
+  const coverSet = new Set(plan.coverKs);
   const bytes = new Map<number, Buffer>();
   let uploaded = 0, reused = 0, failed = 0, serverErrors = 0, down = false;
   let chain: Promise<unknown> = Promise.resolve();
@@ -227,7 +246,7 @@ export async function publishOne(a0: FashionArticle, signal: AbortSignal, log: (
       const src = await download(f.from, signal);
       if (coverSet.has(f.k)) bytes.set(f.k, src);
       const jpeg = await toWpJpeg(src);
-      const r = await uploadMedia(creds, { data: jpeg.bytes, filename: f.filename, mime: "image/jpeg" }, { altText: f.alt, title: f.alt, caption: f.caption }, { signal, timeoutMs: UPLOAD_TIMEOUT_MS, maxRetries: 1 });
+      const r = await uploadMedia(creds, { data: jpeg.bytes, filename: f.filename, mime: "image/jpeg" }, { altText: f.alt, title: f.title || f.alt, caption: f.caption }, { signal, timeoutMs: UPLOAD_TIMEOUT_MS, maxRetries: 1 });
       await remember(f.k, { id: r.id, url: r.url });
       uploaded++; serverErrors = 0;
       if (r.warning) log(`фото ${f.k}: ${r.warning}`);
@@ -263,17 +282,21 @@ export async function publishOne(a0: FashionArticle, signal: AbortSignal, log: (
   const run = a.runId ? await prisma.fashionRun.findUnique({ where: { id: a.runId }, select: { wpCategoryId: true } }) : null;
   // Рубрика: выбранная в прогоне руками → по раскладке сайта «тип статьи → рубрика» → нет (WordPress поставит свою по умолчанию).
   const categoryId = a.wpCategoryId ?? run?.wpCategoryId ?? categoryFor(fsite, a.vertical, a.core)?.id ?? null;
+  // Отложенная публикация: дата записи в будущем — статус «запланировано» (future), WordPress публикует запись сам в это время.
+  const later = target === "publish" && !!a.wpDate && a.wpDate.getTime() > Date.now() + FUTURE_MIN_MS;
+  const content = plan.content((k) => media.photos[String(k)]?.url);
   const body: WpPostInput = {
     title: plan.title,
-    content: plan.content((k) => media.photos[String(k)]?.url),
+    content,
     slug: plan.slug,
-    status: target,
+    status: later ? "future" : target,
     excerpt: plan.excerpt || undefined,
     ...(categoryId ? { categories: [categoryId] } : {}),
     ...(media.cover ? { featured_media: media.cover.id } : {}),
     meta: plan.meta,
-    // Дата записи (растянутые даты публикации прогона): только при публикации и только прошедшая — будущая дата увела бы запись в «запланировано».
-    ...(target === "publish" && a.wpDate && a.wpDate.getTime() < Date.now() ? { date_gmt: a.wpDate.toISOString().slice(0, 19) } : {}),
+    // Дата записи: прошедшая (растянутые даты прогона) или будущая (отложенная публикация) — только при публикации. Дата в
+    // ближайшие две минуты не передаётся: запись выходит сразу с текущим временем.
+    ...(target === "publish" && a.wpDate && (later || a.wpDate.getTime() < Date.now()) ? { date_gmt: a.wpDate.toISOString().slice(0, 19) } : {}),
   };
   let created = false;
   let result: WpPostResult | null = null;
@@ -285,8 +308,9 @@ export async function publishOne(a0: FashionArticle, signal: AbortSignal, log: (
     }
   }
   if (!result) { result = await createPost(creds, body, { signal }); created = true; }
-  const status = result.status || target;
-  await save({ wpPostId: result.id, wpUrl: result.url, wpStatus: status, wpSlug: result.slug || plan.slug, wpCategoryId: categoryId, uploadedAt: a.uploadedAt ?? new Date(), publishedAt: status === "publish" ? a.publishedAt ?? new Date() : a.publishedAt });
+  const status = result.status || (later ? "future" : target);
+  if (q3) media.sent = contentHash(content);
+  await save({ wpPostId: result.id, wpUrl: result.url, wpStatus: status, wpSlug: result.slug || plan.slug, wpCategoryId: categoryId, uploadedAt: a.uploadedAt ?? new Date(), publishedAt: status === "publish" ? a.publishedAt ?? new Date() : a.publishedAt, ...(q3 ? { wpMedia: media as unknown as Prisma.InputJsonValue } : {}) });
   return { postId: result.id, url: result.url, status, created, uploaded, reused };
 }
 
@@ -327,7 +351,7 @@ export async function requeueStalePublish(hostPrefix?: string): Promise<number> 
 export async function processPublish(a: FashionArticle, signal: AbortSignal, log: (m: string) => void = () => {}): Promise<void> {
   try {
     const r = await publishOne(a, signal, log);
-    await prisma.fashionArticle.update({ where: { id: a.id }, data: { pubState: r.status === "publish" ? "published" : "draft", pubError: null, pubWorkerId: null, pubLeaseUntil: null, pubRetryAt: null } });
+    await prisma.fashionArticle.update({ where: { id: a.id }, data: { pubState: r.status === "publish" ? "published" : r.status === "future" ? "scheduled" : "draft", pubError: null, pubWorkerId: null, pubLeaseUntil: null, pubRetryAt: null } });
   } catch (e) {
     const message = (e instanceof Error ? e.message : String(e)).slice(0, 1500);
     if (signal.aborted) {
@@ -355,7 +379,7 @@ export async function processPublish(a: FashionArticle, signal: AbortSignal, log
  * подбираются ссылки, и содержимое записи на сайте обновляется. Запись, которой на сайте больше нет, пропускается.
  */
 export async function relinkSite(siteId: string, signal: AbortSignal, log: (m: string) => void = () => {}): Promise<{ checked: number; updated: number }> {
-  const rows = await prisma.fashionArticle.findMany({ where: { siteId, status: "done", wpPostId: { not: null }, wpStatus: "publish" }, orderBy: { publishedAt: "asc" } });
+  const rows = await prisma.fashionArticle.findMany({ where: { siteId, status: "done", wpPostId: { not: null }, wpStatus: { in: ["publish", "future"] } }, orderBy: { publishedAt: "asc" } });
   if (rows.length < 2) return { checked: rows.length, updated: 0 };
   const creds = await fashionSiteCreds(siteId);
   const fsite = await prisma.fashionSite.findUnique({ where: { siteId } });
@@ -365,6 +389,12 @@ export async function relinkSite(siteId: string, signal: AbortSignal, log: (m: s
   const runIds = new Set<string>();
   for (const row of rows) {
     if (signal.aborted) break;
+    if (isQ3(readData(row.data))) {
+      // Состав «q3»: ссылки размечены в тексте; запись обновляется, когда опубликована ещё одна статья-цель (содержимое изменилось).
+      if (await relinkQ3(row, creds, !!fsite?.themeToc, signal, log)) updated++;
+      continue;
+    }
+    if (row.wpStatus !== "publish") continue;
     // ensureLinks сама решает, нужно ли что-то менять (мало ссылок, цель снята с сайта, далёкая ссылка при появившихся близких);
     // модель вызывается, только когда есть что дописать
     const r = await ensureLinks(row, log).catch(() => null);
@@ -385,4 +415,73 @@ export async function relinkSite(siteId: string, signal: AbortSignal, log: (m: s
   for (const id of runIds) await refreshRun(id).catch(() => undefined);
   if (updated) log(`второй проход перелинковки: обновлено записей ${updated} из ${rows.length}`);
   return { checked: rows.length, updated };
+}
+
+/** Запись статьи состава «q3»: пересобирает содержимое с адресами опубликованных статей-целей и обновляет запись, если оно изменилось. */
+async function relinkQ3(row: FashionArticle, creds: WpCreds, themeToc: boolean, signal: AbortSignal, log: (m: string) => void): Promise<boolean> {
+  if (!row.wpPostId) return false;
+  try {
+    const media = readWpMedia(row.wpMedia);
+    const plan = uploadPlan(row, { themeToc, linkUrl: await q3LinkUrls(readData(row.data)) });
+    const content = plan.content((k) => media.photos[String(k)]?.url);
+    const hash = contentHash(content);
+    if (media.sent === hash) return false;
+    // Правки, сделанные в записи руками на сайте, не затираем: обновляем, только если текст записи всё ещё наш (метка статьи на месте).
+    const raw = await fetchPostRaw(creds, row.wpPostId, { signal });
+    if (!raw.content.includes(articleMarker(row.id))) { log(`запись #${row.wpPostId}: метки статьи нет — запись не трогаем`); return false; }
+    await updatePost(creds, row.wpPostId, { content }, { signal });
+    await prisma.fashionArticle.update({ where: { id: row.id }, data: { wpMedia: { ...media, sent: hash } as unknown as Prisma.InputJsonValue, linkedAt: new Date() } });
+    return true;
+  } catch (e) {
+    log(`запись #${row.wpPostId}: ссылки не записаны — ${e instanceof Error ? e.message : String(e)}`);
+    return false;
+  }
+}
+
+/**
+ * Отложенные записи (pubState scheduled), чьё время вышло. WordPress публикует их сам по своему расписанию (WP-Cron), но на
+ * сайте без посетителей расписание может проспать. Проверка читает запись с сайта: вышла — статья отмечается опубликованной
+ * (с постоянным адресом); всё ещё «запланировано» спустя десять минут — публикуем сами; запись убрали или вернули в черновик
+ * руками — состояние статьи приводится к тому, что на сайте. Сайт не ответил — повтор при следующей проверке (раз в три минуты).
+ * После выхода записи соседние статьи сайта получают ссылки на неё (relinkSite).
+ */
+export async function settleScheduled(log: (m: string) => void = () => {}): Promise<number> {
+  const rows = await prisma.fashionArticle.findMany({
+    where: { pubState: "scheduled", wpPostId: { not: null }, siteId: { not: null }, wpDate: { lt: new Date(Date.now() - 60_000) } },
+    select: { id: true, siteId: true, runId: true, wpPostId: true, wpDate: true }, orderBy: { wpDate: "asc" }, take: 20,
+  });
+  if (!rows.length) return 0;
+  const signal = AbortSignal.timeout(150_000);
+  const sites = new Set<string>();
+  const runs = new Set<string>();
+  let out = 0;
+  for (const siteId of new Set(rows.map((r) => String(r.siteId)))) {
+    const creds = await fashionSiteCreds(siteId).catch(() => null);
+    if (!creds) continue;
+    for (const r of rows.filter((x) => x.siteId === siteId)) {
+      if (signal.aborted || !r.wpPostId) break;
+      try {
+        let st = await fetchPostState(creds, r.wpPostId, { signal });
+        if (st?.status === "future" && r.wpDate && Date.now() - r.wpDate.getTime() > 10 * 60_000) {
+          const p = await updatePost(creds, r.wpPostId, { status: "publish" }, { signal });
+          st = { status: p.status || "publish", url: p.url, slug: p.slug };
+          log(`запись #${r.wpPostId}: расписание сайта не сработало — опубликована порталом`);
+        }
+        if (!st) {
+          await prisma.fashionArticle.update({ where: { id: r.id }, data: { pubState: "removed", wpStatus: "trash", pubError: "Запись удалена на сайте до выхода." } });
+        } else if (st.status === "publish") {
+          await prisma.fashionArticle.update({ where: { id: r.id }, data: { pubState: "published", wpStatus: "publish", wpUrl: st.url || undefined, wpSlug: st.slug || undefined, publishedAt: r.wpDate ?? new Date(), pubError: null } });
+          sites.add(siteId); out++;
+        } else if (st.status !== "future") {
+          await prisma.fashionArticle.update({ where: { id: r.id }, data: { pubState: st.status === "trash" ? "removed" : "draft", wpStatus: st.status.slice(0, 12) } });
+        }
+        if (r.runId) runs.add(r.runId);
+      } catch (e) {
+        log(`запись #${r.wpPostId}: состояние не прочитано — ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+  }
+  for (const id of runs) await refreshRun(id).catch(() => undefined);
+  for (const siteId of sites) await relinkSite(siteId, signal, log).catch((e) => log(`ссылки после выхода отложенных записей: ${e instanceof Error ? e.message : String(e)}`));
+  return out;
 }

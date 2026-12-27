@@ -43,6 +43,8 @@ export default async function FashionRunPage({ params }: { params: Promise<{ id:
   const publishing = rows.some((r) => r.pubState === "queued" || r.pubState === "working");
   const noPost = done.filter((r) => !r.pubState || r.pubState === "error").length;
   const drafts = rows.filter((r) => r.pubState === "draft").length;
+  // Отложенная публикация: запись уже на сайте со статусом «запланировано» и выйдет в свою дату.
+  const scheduled = rows.filter((r) => r.pubState === "scheduled").length;
   const active = run.status === "running" || run.status === "paused";
   const hidden = { id: run.id };
 
@@ -60,7 +62,7 @@ export default async function FashionRunPage({ params }: { params: Promise<{ id:
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[14px]">
           <RunStatus status={run.status} />
           <span>Статей: <b className="tabular-nums">{run.done}</b> готово из {run.total}{writing > 0 && <span className="text-muted"> · пишется и в очереди {writing}</span>}{run.failed > 0 && <span className="text-danger"> · ошибок {run.failed}</span>}</span>
-          <span>На сайте: <b className="tabular-nums">{run.uploaded}</b> <span className="text-muted">(опубликовано {run.published})</span></span>
+          <span>На сайте: <b className="tabular-nums">{run.uploaded}</b> <span className="text-muted">(опубликовано {run.published}{scheduled ? `, запланировано ${scheduled}` : ""})</span></span>
           <span>Расход: <b className="tabular-nums">{usd4(run.costUsd)}</b> <span className="text-muted">из потолка ${run.costCapUsd.toFixed(2)} (оценка ${run.estimateUsd.toFixed(2)})</span></span>
           {run.finishedAt && <span className="text-muted">Закончен {fmtDate(run.finishedAt)}</span>}
         </div>

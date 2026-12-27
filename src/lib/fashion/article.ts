@@ -20,6 +20,9 @@
  * (runState.ts: runGate): остановлен кнопкой — статья снимается; пауза или потолок расхода прогона — статья ждёт в очереди.
  * Отказ ключа (нет денег, ключ отклонён) ставит прогон на паузу, статья не теряет попытку. Знания темы — разовый расход темы:
  * у статьи прогона он ложится на прогон, а не на статью. Выгрузка на сайт — отдельно, кнопкой (publish.ts).
+ * Состав «q3» (27.12.2026, data.recipe = "q3"): статья нового качества со стенда — свои шаги (q3/data.ts: Q3_STEPS) и свой
+ * формат (список блоков вместо 20 секций). Общие с прежним составом только подбор фото и очередь; движок — q3/engine.ts,
+ * переходник — q3/steps.ts. Прежний состав не изменён: статьи без отметки идут по старым шагам.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Prisma, type FashionArticle } from "@prisma/client";
@@ -46,6 +49,9 @@ import { readUrls } from "./site";
 import type { InLink } from "./html";
 import { ALL_TEAMS, PHOTOS_PER_ARTICLE } from "./bank";
 import type { Vertical } from "./vertical";
+import { Q3_STEPS, Q3_STEP_LABEL, isQ3, q3ArtOf, type Q3Cfg, type Q3Data, type Q3OwnStep } from "./q3/data";
+import { q3Preview, q3Report } from "./q3/html";
+import { q3KeysStep, runQ3Step } from "./q3/steps";
 
 /** Жёсткий потолок расхода на одну статью, $ (вместе с подготовкой фото и темы). */
 export const COST_CAP_USD = Number(process.env.FASHION_COST_CAP_USD || 0.15);
@@ -110,8 +116,18 @@ const LEASE_SECONDS = 15 * 60;
 const MAX_ATTEMPTS = 3;
 
 export const STEPS = ["photos", "tags", "know", "plan", "keys", "draft", "check", "tips", "ins", "blocks", "edit", "meta", "render"] as const;
-export type StepKey = (typeof STEPS)[number];
+export type StepKey = (typeof STEPS)[number] | Q3OwnStep;
+/** Порядок шагов статьи: у состава «q3» он свой. */
+export const stepsOf = (data: { recipe?: unknown }): readonly string[] => (isQ3(data) ? Q3_STEPS : STEPS);
+/** Номер шага (с нуля) и число шагов для подписи «шаг N из M». Состав узнаётся по самому шагу или по уже пройденным шагам. */
+export function stepPos(step: string, logged: string[] = []): { n: number; total: number } {
+  const order: readonly string[] = [step, ...logged].some((s) => s in Q3_STEP_LABEL) ? Q3_STEPS : STEPS;
+  return { n: order.indexOf(step), total: order.length };
+}
+/** Потолок расхода статьи не считает справку темы состава «q3»: это разовый расход темы (до $0,12 на тему), а не статьи. */
+const Q3_BRIEF_ROOM_USD = 0.25;
 export const STEP_LABEL: Record<StepKey, string> = {
+  ...Q3_STEP_LABEL,
   photos: "Фото и карточки",
   tags: "Признаки фото",
   know: "Знания по теме",
@@ -131,7 +147,7 @@ export const STATUS_LABEL: Record<string, string> = { pending: "В очеред�
 export type StepLog = { step: StepKey; label: string; note: string; model: string; cost: number; sec: number };
 type LayoutSaved = { tipIdx: number[]; refs: Record<number, any[]>; bt: Record<number, any>; plan: Record<number, NIns>; str: string };
 /** n — число идей (секций) статьи, задаётся прогоном (случайно в его границах); у статей до 25.12.2026 поля нет — 20. */
-export type ArticleData = { n?: number; slugYear?: boolean; meta?: ArtMeta; links?: InLink[]; prepMode?: PrepMode; topic?: TopicConfig; photos?: Ph20[]; tags?: any[]; plan?: Plan20; keys?: Keys; layout?: LayoutSaved; angles?: AnglePlan | null; art?: Art };
+export type ArticleData = { /** состав статьи: "q3" — новый (q3/), нет — прежний */ recipe?: string; q3cfg?: Q3Cfg; q3?: Q3Data; n?: number; slugYear?: boolean; meta?: ArtMeta; links?: InLink[]; prepMode?: PrepMode; topic?: TopicConfig; photos?: Ph20[]; tags?: any[]; plan?: Plan20; keys?: Keys; layout?: LayoutSaved; angles?: AnglePlan | null; art?: Art };
 
 class CostCapError extends Error {
   readonly stop = true;
@@ -279,6 +295,14 @@ async function kbPlan(vertical: string, topic: TopicConfig, data: ArticleData, p
 
 async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
   const { a, data } = c;
+  if (isQ3(data) && step !== "photos" && step !== "render") {
+    if (!(step in Q3_STEP_LABEL)) throw Object.assign(new Error(`Шаг «${step}» не входит в состав статьи.`), { fatal: true });
+    const s = step as Q3OwnStep;
+    if (s === "q3keys") return q3KeysStep(c, await suggestionsOf(c));
+    // Справка темы — одна на тему: пишется один раз, даже если две статьи темы дошли до шага вместе.
+    if (s === "brief") return exclusive(`q3brief:${c.cfgRowId}`, () => runQ3Step("brief", c));
+    return runQ3Step(s, c);
+  }
   const vertical = a.vertical as Vertical;
   const cfg = NCFG[vertical];
   const mode = prepModeOf(data);
@@ -445,17 +469,36 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
     }
     case "render":
       return { note: "", model: "" };
+    default:
+      throw Object.assign(new Error(`Шаг «${step}» не входит в состав статьи.`), { fatal: true });
   }
 }
 
 async function finalize(a: FashionArticle, data: ArticleData): Promise<void> {
-  const art = data.art as Art;
-  const html = articleBody({ niche: a.vertical, art, photos: data.photos ?? [], plan: data.plan as Plan20 });
-  const seo = seoReport(art, data.keys ?? null, a.ukKey);
-  await prisma.fashionArticle.update({
-    where: { id: a.id },
-    data: { status: "done", step: "render", html, seo: json(seo), title: String(art.w2?.h1 ?? a.title).slice(0, 300), finishedAt: new Date(), error: null, workerId: null, leaseUntil: null },
-  });
+  if (isQ3(data)) {
+    // Состав «q3»: предпросмотр собирается из блоков; вместо SEO-отчёта — сводка состава и метатеги.
+    const A = q3ArtOf(a.id, data);
+    if (!A) {
+      await prisma.fashionArticle.update({ where: { id: a.id }, data: { status: "error", error: "Вёрстка: текст статьи не найден в её данных.", finishedAt: new Date(), workerId: null, leaseUntil: null } });
+      await refreshRun(a.runId).catch(() => undefined);
+      return;
+    }
+    const fsite = a.siteId ? await prisma.fashionSite.findUnique({ where: { siteId: a.siteId }, select: { themeToc: true } }).catch(() => null) : null;
+    const creditUrl = new Map((data.photos ?? []).map((p) => [Number(p.k), p.creditUrl]));
+    const html = q3Preview(A, { cover: data.q3?.cover, themeToc: !!fsite?.themeToc, creditUrlOf: (k) => creditUrl.get(k) });
+    await prisma.fashionArticle.update({
+      where: { id: a.id },
+      data: { status: "done", step: "render", html, seo: json(q3Report(A)), title: String(A.h1 || a.title).slice(0, 300), finishedAt: new Date(), error: null, workerId: null, leaseUntil: null },
+    });
+  } else {
+    const art = data.art as Art;
+    const html = articleBody({ niche: a.vertical, art, photos: data.photos ?? [], plan: data.plan as Plan20 });
+    const seo = seoReport(art, data.keys ?? null, a.ukKey);
+    await prisma.fashionArticle.update({
+      where: { id: a.id },
+      data: { status: "done", step: "render", html, seo: json(seo), title: String(art.w2?.h1 ?? a.title).slice(0, 300), finishedAt: new Date(), error: null, workerId: null, leaseUntil: null },
+    });
+  }
   // Прогон с отметкой «публиковать сразу»: готовая статья сама встаёт в очередь выгрузки (рубрика — по раскладке сайта).
   if (a.runId && a.siteId) {
     const run = await prisma.fashionRun.findUnique({ where: { id: a.runId }, select: { autoPublish: true } });
@@ -479,8 +522,9 @@ export async function syncWritten(vertical: string, core: string, teamId: string
 export async function processArticle(first: FashionArticle, shouldStop: () => boolean): Promise<void> {
   let a = first;
   for (;;) {
-    const step = (STEPS as readonly string[]).includes(a.step) ? (a.step as StepKey) : "photos";
     const data = readData(a.data);
+    const order = stepsOf(data);
+    const step = order.includes(a.step) ? (a.step as StepKey) : "photos";
     if (step === "render") {
       await finalize(a, data);
       return;
@@ -520,11 +564,15 @@ export async function processArticle(first: FashionArticle, shouldStop: () => bo
       const topic = data.topic ?? readTopicConfig(cfgRow?.config);
       if (!cfgRow || !topic) throw Object.assign(new Error("У темы нет настройки (украинский ключ не подобран)."), { fatal: true });
       const ctx: AiCtx = { userId: a.createdById, teamId: a.teamId, refId: a.id };
-      const base = a.costUsd;
-      const call: CallJson = async (model, system, user, maxTokens, temperature, _think, slot) => {
-        if (base + meter.cost >= COST_CAP_USD) throw new CostCapError(`Потолок расхода на статью $${COST_CAP_USD.toFixed(2)}: потрачено $${(base + meter.cost).toFixed(4)}, шаг «${STEP_LABEL[step]}» остановлен.`);
+      // Справка темы состава «q3» в потолок статьи не входит: у статьи без прогона её расход лежит в шаге «brief».
+      const briefPaid = isQ3(data) ? readSteps(a.steps).filter((s) => s.step === "brief").reduce((n, s) => n + (Number(s.cost) || 0), 0) : 0;
+      const base = a.costUsd - briefPaid;
+      const cap = COST_CAP_USD + (step === "brief" ? Q3_BRIEF_ROOM_USD : 0);
+      const call: CallJson = async (model, system, user, maxTokens, temperature, think, slot) => {
+        if (base + meter.cost >= cap) throw new CostCapError(`Потолок расхода на статью $${cap.toFixed(2)}: потрачено $${(base + meter.cost).toFixed(4)}, шаг «${STEP_LABEL[step]}» остановлен.`);
         try {
-          const r = await callJson(ctx, model, system, user, maxTokens, temperature, slot ?? "text_main");
+          // think строкой — уровень рассуждений модели (справка темы, план и текст состава «q3»).
+          const r = await callJson(ctx, model, system, user, maxTokens, temperature, slot ?? "text_main", typeof think === "string" ? { effort: think } : {});
           meter.cost += r.cost;
           return r;
         } catch (e) {
@@ -533,7 +581,7 @@ export async function processArticle(first: FashionArticle, shouldStop: () => bo
         }
       };
       const out = await runStep(step, { a, data, topic, call, cfgRowId: cfgRow.id });
-      const next = STEPS[STEPS.indexOf(step) + 1];
+      const next = order[order.indexOf(step) + 1] ?? "render";
       // Разовый расход темы (знания) у статьи прогона уходит на прогон: в шагах статьи остаётся только её собственный расход.
       const topicCost = a.runId ? Math.min(meter.cost, out.topicCost ?? 0) : 0;
       if (a.runId && topicCost > 0) await addRunKnowCost(a.runId, topicCost);
@@ -582,7 +630,7 @@ export async function releaseArticlePhotos(id: string): Promise<number> {
   const a = await prisma.fashionArticle.findUnique({ where: { id }, select: { status: true, data: true, error: true, wpPostId: true } });
   if (!a || !["error", "stopped"].includes(a.status) || a.wpPostId) return 0;
   const d = readData(a.data);
-  const keep: ArticleData = { n: d.n, slugYear: d.slugYear, prepMode: d.prepMode };
+  const keep: ArticleData = { n: d.n, slugYear: d.slugYear, prepMode: d.prepMode, ...(d.recipe ? { recipe: d.recipe, q3cfg: d.q3cfg } : {}) };
   const note = "Фото освобождены: при повторе статья подберёт фото заново.";
   const [gone] = await prisma.$transaction([
     prisma.fashionPhotoUse.deleteMany({ where: { articleId: id } }),

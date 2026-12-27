@@ -1,5 +1,5 @@
 import { claimArticle, processArticle, releaseStalePhotos, requeueStaleArticles } from "@/lib/fashion/article";
-import { claimPublish, processPublish, requeueStalePublish } from "@/lib/fashion/publish";
+import { claimPublish, processPublish, requeueStalePublish, settleScheduled } from "@/lib/fashion/publish";
 import { log } from "./log";
 
 /**
@@ -66,6 +66,9 @@ export async function fashionRequeueStale(hostPrefix?: string): Promise<void> {
   if (n) log.info(`fashion: requeued ${n} stale article(s)`);
   const p = await requeueStalePublish(hostPrefix);
   if (p) log.info(`fashion: requeued ${p} stale upload(s)`);
+  // Отложенные записи, чьё время вышло: сверяем с сайтом, что они опубликованы (и публикуем сами, если расписание сайта проспало).
+  const s = await settleScheduled((m) => log.info(`fashion: scheduled: ${m}`)).catch((e) => { log.warn("fashion: scheduled check failed", e); return 0; });
+  if (s) log.info(`fashion: ${s} scheduled post(s) are out`);
   // Раз в час (проверка зовётся каждые три минуты): недописанные статьи старше суток отдают фото обратно в банк.
   if (Date.now() - lastRelease > 3_600_000) {
     lastRelease = Date.now();

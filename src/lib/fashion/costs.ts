@@ -5,15 +5,16 @@
 export type StepCost = { step: string; cost: number };
 
 export const COST_GROUPS = [
-  { key: "photos", label: "Фото (разбор)", steps: ["photos", "tags"] },
-  { key: "plan", label: "План, ключи и заголовки", steps: ["plan", "keys"] },
-  { key: "draft", label: "Текст автора", steps: ["draft"] },
-  { key: "check", label: "Проверка языка, повторов и ключа", steps: ["check", "blocks"] },
+  // Шаги состава «q3» (27.12.2026) разложены по тем же группам: подписи фото — к фото, справка темы — к знаниям темы.
+  { key: "photos", label: "Фото (разбор и подписи)", steps: ["photos", "tags", "q3cap"] },
+  { key: "plan", label: "План, ключи и заголовки", steps: ["plan", "keys", "q3keys", "q3plan", "q3check"] },
+  { key: "draft", label: "Текст автора", steps: ["draft", "q3write", "q3pick"] },
+  { key: "check", label: "Проверка языка, повторов и ключа", steps: ["check", "blocks", "q3edit", "q3vet"] },
   { key: "tips", label: "Порады", steps: ["tips"] },
   { key: "ins", label: "Вставки", steps: ["ins"] },
-  { key: "meta", label: "Метатеги, адрес и ссылки", steps: ["meta", "links"] },
+  { key: "meta", label: "Метатеги, адрес и ссылки", steps: ["meta", "links", "q3meta"] },
   // У статей без прогона (написаны до 25.12.2026) знания темы лежат в шагах первой статьи темы; у статей прогона — в разовых расходах прогона.
-  { key: "know", label: "Знания темы", steps: ["know"] },
+  { key: "know", label: "Знания темы", steps: ["know", "brief"] },
 ] as const;
 export type CostGroupKey = (typeof COST_GROUPS)[number]["key"];
 export type CostGroups = Record<CostGroupKey, number>;

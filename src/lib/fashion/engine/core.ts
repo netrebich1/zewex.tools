@@ -29,7 +29,8 @@ const NVAR = VARIANT;
 export type ContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail?: "low" | "high" | "auto" } };
 export type CallResult = { json: any; cost: number; sec: number };
 /** Вызов модели: (модель, system, user, max tokens, температура, рассуждения, слот) — та же сигнатура, что callJson в тесте. */
-export type CallJson = (model: string, system: string, user: string | ContentPart[], maxTokens: number, temperature: number, think?: boolean, slot?: "text_main" | "vision") => Promise<CallResult>;
+/** think: строка — уровень рассуждений модели ("low" и т. п., состав статьи «q3»); без неё рассуждения выключены. */
+export type CallJson = (model: string, system: string, user: string | ContentPart[], maxTokens: number, temperature: number, think?: boolean | string, slot?: "text_main" | "vision") => Promise<CallResult>;
 
 export type Ph20 = { k: number; id: string; sha?: string; url: string; sourceDomain: string; creditName?: string; creditUrl?: string; card?: Record<string, unknown>; visionCost?: number; /** расширенная карточка слоя базы знаний (engine/kb.ts) */ kb?: Record<string, unknown> };
 export type Plan20 = {
