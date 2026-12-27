@@ -75,14 +75,16 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Один вызов модели с ответом JSON. `spent` — сколько потрачено на все попытки (в том числе неудачные): его обязан учесть
  * вызывающий, даже если вызов закончился ошибкой (поле `spent` у ошибки).
  */
-export async function callJson(ctx: AiCtx, model: string, system: string, user: string | ContentPart[], maxTokens: number, temperature: number, slot: FashionSlot = "text_main", opts: { effort?: string } = {}): Promise<CallResult> {
+export async function callJson(ctx: AiCtx, model: string, system: string, user: string | ContentPart[], maxTokens: number, temperature: number, slot: FashionSlot = "text_main", opts: { effort?: string; flexWaitMin?: number } = {}): Promise<CallResult> {
   const started = Date.now();
   // Уровень рассуждений модели; пусто или "none" — рассуждения выключены (как было всегда).
   const think = opts.effort && opts.effort !== "none" ? opts.effort : "";
   let spent = 0;
   let last: FashionAiError | null = null;
   const useFlex = FLEX_ON && model.startsWith("openai/");
-  const flexUntil = useFlex && FLEX_WAIT_MS ? started + FLEX_WAIT_MS : 0;
+  // Сколько ждать flex: общая настройка, либо своё число минут у вызова (0 — не ждать: flex первым, обычный тариф в том же запросе).
+  const flexWaitMs = typeof opts.flexWaitMin === "number" ? Math.max(0, opts.flexWaitMin) * 60_000 : FLEX_WAIT_MS;
+  const flexUntil = useFlex && flexWaitMs ? started + flexWaitMs : 0;
   let waits = 0; // сколько раз ждали flex
   let pause = 0; // пауза перед следующей попыткой
   // attempt считает попытки «обычного» счёта (до трёх); ожидание flex в этот счёт не входит.

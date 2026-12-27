@@ -146,8 +146,12 @@ export const STATUS_LABEL: Record<string, string> = { pending: "В очеред�
 
 export type StepLog = { step: StepKey; label: string; note: string; model: string; cost: number; sec: number };
 type LayoutSaved = { tipIdx: number[]; refs: Record<number, any[]>; bt: Record<number, any>; plan: Record<number, NIns>; str: string };
-/** n — число идей (секций) статьи, задаётся прогоном (случайно в его границах); у статей до 25.12.2026 поля нет — 20. */
-export type ArticleData = { /** состав статьи: "q3" — новый (q3/), нет — прежний */ recipe?: string; q3cfg?: Q3Cfg; q3?: Q3Data; n?: number; slugYear?: boolean; meta?: ArtMeta; links?: InLink[]; prepMode?: PrepMode; topic?: TopicConfig; photos?: Ph20[]; tags?: any[]; plan?: Plan20; keys?: Keys; layout?: LayoutSaved; angles?: AnglePlan | null; art?: Art };
+/**
+ * n — число идей (секций) статьи, задаётся прогоном (случайно в его границах); у статей до 25.12.2026 поля нет — 20.
+ * flexWaitMin — сколько минут вызовы этой статьи ждут дешёвый тариф (flex), прежде чем уйти на обычный; поля нет — общая
+ * настройка FASHION_FLEX_WAIT_MIN (30). 0 ставится пробным статьям: они не ждут, а платят обычную цену, когда flex занят.
+ */
+export type ArticleData = { /** состав статьи: "q3" — новый (q3/), нет — прежний */ recipe?: string; q3cfg?: Q3Cfg; q3?: Q3Data; flexWaitMin?: number; n?: number; slugYear?: boolean; meta?: ArtMeta; links?: InLink[]; prepMode?: PrepMode; topic?: TopicConfig; photos?: Ph20[]; tags?: any[]; plan?: Plan20; keys?: Keys; layout?: LayoutSaved; angles?: AnglePlan | null; art?: Art };
 
 class CostCapError extends Error {
   readonly stop = true;
@@ -568,11 +572,12 @@ export async function processArticle(first: FashionArticle, shouldStop: () => bo
       const briefPaid = isQ3(data) ? readSteps(a.steps).filter((s) => s.step === "brief").reduce((n, s) => n + (Number(s.cost) || 0), 0) : 0;
       const base = a.costUsd - briefPaid;
       const cap = COST_CAP_USD + (step === "brief" ? Q3_BRIEF_ROOM_USD : 0);
+      const flexWaitMin = typeof data.flexWaitMin === "number" && data.flexWaitMin >= 0 ? data.flexWaitMin : null;
       const call: CallJson = async (model, system, user, maxTokens, temperature, think, slot) => {
         if (base + meter.cost >= cap) throw new CostCapError(`Потолок расхода на статью $${cap.toFixed(2)}: потрачено $${(base + meter.cost).toFixed(4)}, шаг «${STEP_LABEL[step]}» остановлен.`);
         try {
           // think строкой — уровень рассуждений модели (справка темы, план и текст состава «q3»).
-          const r = await callJson(ctx, model, system, user, maxTokens, temperature, slot ?? "text_main", typeof think === "string" ? { effort: think } : {});
+          const r = await callJson(ctx, model, system, user, maxTokens, temperature, slot ?? "text_main", { ...(typeof think === "string" ? { effort: think } : {}), ...(flexWaitMin == null ? {} : { flexWaitMin }) });
           meter.cost += r.cost;
           return r;
         } catch (e) {
@@ -580,7 +585,21 @@ export async function processArticle(first: FashionArticle, shouldStop: () => bo
           throw e;
         }
       };
-      const out = await runStep(step, { a, data, topic, call, cfgRowId: cfgRow.id });
+      // Пока шаг идёт, аренда статьи продлевается раз в минуту. Без этого статья, которая дольше 15 минут ждала своей очереди на
+      // подбор фото (он идёт по одной статье на команду) или ответа дешёвого тарифа, считалась зависшей и возвращалась в очередь,
+      // хотя её шаг ещё выполнялся: её могли взять второй раз и оплатить шаги дважды (27.12.2026, вечерний отказ flex).
+      const beat = setInterval(() => {
+        void prisma.fashionArticle.updateMany({ where: { id: a.id, status: "processing" }, data: { leaseUntil: new Date(Date.now() + LEASE_SECONDS * 1000) } }).catch(() => undefined);
+      }, 60_000);
+      let out: Awaited<ReturnType<typeof runStep>>;
+      try {
+        out = await runStep(step, { a, data, topic, call, cfgRowId: cfgRow.id });
+      } finally {
+        clearInterval(beat);
+      }
+      // Статью за время шага вернули в очередь (аренда истекла при сбое базы) или остановили: результат шага сохраняем, но дальше
+      // её ведёт тот, кто возьмёт её из очереди, — иначе одну статью вели бы двое.
+      const mine = await prisma.fashionArticle.findUnique({ where: { id: a.id }, select: { status: true } });
       const next = order[order.indexOf(step) + 1] ?? "render";
       // Разовый расход темы (знания) у статьи прогона уходит на прогон: в шагах статьи остаётся только её собственный расход.
       const topicCost = a.runId ? Math.min(meter.cost, out.topicCost ?? 0) : 0;
@@ -599,6 +618,7 @@ export async function processArticle(first: FashionArticle, shouldStop: () => bo
         },
       });
       await refreshRun(a.runId).catch(() => undefined);
+      if (mine && mine.status !== "processing") return;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (a.runId && e instanceof FashionAiError && e.fatal) {
@@ -630,7 +650,7 @@ export async function releaseArticlePhotos(id: string): Promise<number> {
   const a = await prisma.fashionArticle.findUnique({ where: { id }, select: { status: true, data: true, error: true, wpPostId: true } });
   if (!a || !["error", "stopped"].includes(a.status) || a.wpPostId) return 0;
   const d = readData(a.data);
-  const keep: ArticleData = { n: d.n, slugYear: d.slugYear, prepMode: d.prepMode, ...(d.recipe ? { recipe: d.recipe, q3cfg: d.q3cfg } : {}) };
+  const keep: ArticleData = { n: d.n, slugYear: d.slugYear, prepMode: d.prepMode, ...(d.recipe ? { recipe: d.recipe, q3cfg: d.q3cfg } : {}), ...(typeof d.flexWaitMin === "number" ? { flexWaitMin: d.flexWaitMin } : {}) };
   const note = "Фото освобождены: при повторе статья подберёт фото заново.";
   const [gone] = await prisma.$transaction([
     prisma.fashionPhotoUse.deleteMany({ where: { articleId: id } }),
