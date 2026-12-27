@@ -131,6 +131,15 @@ const nForm = (vertical: string, n: number, key = "") => `${n} ${plural(n, /^о�
 /** Не вещи (27.12.2026): стили, поводы, подборки образов, гардероб — у них спрос не «з чим носити». Проверено на 191 ключе одежды запуска: 180 вещей, 11 не вещей. */
 const NOT_THING = /^(образ|стиль|що (одягнути|вдягнути|одягти|вдягти)|як (одягатися|вдягатися|носити)|з чим носити|капсул|стрітстайл|street|бізнес|діловий|ділові|вінтаж|смарт|базов|мода|тренд|аутфіт)|(^|\s)(стиль|стилі|гардероб|кежуал|casual|образи|образ|лук|луки|дрес-?код)(\s|$)/i;
 const isThing = (vertical: string, key: string) => vertical === "outfits" && !NOT_THING.test(key.trim());
+/** Хвост угла для заголовка темы-вещи (28.12.2026). Хвост в справке написан так, чтобы идти сразу за ключом («Футболка: яка модель вам пасує»), а в заголовке темы-вещи он встаёт после «N образів». Годится только предложная группа («для офісу та виходу», «на щодень») или «як …» через «і» («і як обрати довжину»); перечни, вопросы с «чи» и «що», повтор «носити» и «образ» и цифры в заголовок не идут: тогда заголовок без хвоста. */
+const thingTail = (t: string): string => {
+  const s = t.replace(/\s+/g, " ").trim().replace(/^./, (ch) => ch.toLowerCase());
+  if (!s || /[,:;.!?–—\d]/.test(s) || /носи|образ/i.test(s) || /(^|\s)(чи|або|що|щоб|коли|де|чому|чим|чого|кому|кого|ким|хто|скільки|навіщо|куди)(\s|$)/i.test(s)) return "";
+  if (/^як\s/i.test(s)) return ` і ${s}`;
+  /* предложная группа без вопросительных слов и без глагола в неопределённой форме («з чим поєднувати» не годится) */
+  if (/^(для|на|до|під|від|без|за|з|із|зі|у|в)\s/i.test(s) && !/(^|\s)як\S*(\s|$)/i.test(s) && !/\S{3,}(ати|яти|ити|іти|їти|ути|ти(ся|сь))(\s|$)/i.test(s)) return ` ${s}`;
+  return "";
+};
 
 /* ---------- Справка темы: знания, углы, словарь; проверка второй моделью ---------- */
 const BRIEF_SYS = (key: string, en: string, niche: string, nIdeas: number) => `You are a senior ${niche === "outfits" ? "fashion stylist and editor" : niche === "nails" ? "nail technician turned beauty editor" : niche === "hair-color" ? "hair colourist turned beauty editor" : "hairdresser and hair stylist turned beauty editor"} preparing a knowledge brief for the writers of a Ukrainian women's magazine.
@@ -380,8 +389,8 @@ async function plan(job: Job, say: (s: string) => void, carry = 0, tries = 0): P
   let h1 = String(raw.h1 ?? "").trim(); const n = Lx.photos.length; const cap = Lx.key.charAt(0).toUpperCase() + Lx.key.slice(1);
   const tailA = String(angle?.h1_tail_uk ?? "").replace(/[:–—-]\s*$/, "").trim();
   if (isThing(Lx.vertical, Lx.key)) {
-    /* правило владельца 25.12.2026: вещь первой, сразу за ней спрос «з чим носити» и число образов; хвост из угла — если помещается */
-    const a = yearOn() ? `${cap}: з чим носити у 2027 – ${nForm(Lx.vertical, n)}` : `${cap}: з чим носити – ${nForm(Lx.vertical, n)}`, b = yearOn() ? `${cap} 2027: з чим носити – ${nForm(Lx.vertical, n)} ${tailA}`.trim() : `${a} ${tailA}`.trim(), c = `${a} ${tailA}`.trim();
+    /* правило владельца 25.12.2026: вещь первой, сразу за ней спрос «з чим носити» и число образов; хвост из угла — если помещается и по падежу продолжает «N образів» (thingTail) */
+    const tT = thingTail(tailA); const a = yearOn() ? `${cap}: з чим носити у 2027 – ${nForm(Lx.vertical, n)}` : `${cap}: з чим носити – ${nForm(Lx.vertical, n)}`, b = yearOn() ? `${cap} 2027: з чим носити – ${nForm(Lx.vertical, n)}${tT}` : `${a}${tT}`, c = `${a}${tT}`;
     h1 = [h1p % 2 ? b : c, a].find((x) => x.length <= 95) ?? a; log.push("заголовок темы-вещи собран кодом");
   } else if (!(h1.toLowerCase().startsWith(Lx.key.toLowerCase()) && h1.includes(String(n)) && (yearOn() ? h1.includes("2027") : !/20\d\d/.test(h1)) && h1.length <= 95)) {
     const noun = h1.match(new RegExp(`${n}\\s+([^\\s\\d.,:;–]+)`))?.[1] ?? "ідей";
