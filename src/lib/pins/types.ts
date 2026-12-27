@@ -172,7 +172,8 @@ export type Recipe = {
   };
   /** minBoards (03.12, владелец): > 0 — статья обязательно в N разных досках, пины статьи раздаются по ним по кругу. 0 — как раньше (все пины в первую доску). */
   /** match (25.12) — прогон выбирает только из досок, в названии которых есть это слово (сезонные доски: «spring»). */
-  boards: { multiBoard: boolean; minBoards?: number; match?: string };
+  /** upTo (27.12, владелец: «не все доски релевантные»): minBoards становится верхней границей — модель даёт от 1 до N только подходящих досок, добора по словам нет. */
+  boards: { multiBoard: boolean; minBoards?: number; match?: string; upTo?: boolean };
 };
 
 export const DEFAULT_RECIPE: Recipe = {

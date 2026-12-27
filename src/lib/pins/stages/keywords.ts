@@ -19,6 +19,8 @@ export type KeywordInput = {
   multiBoard: boolean;
   /** > 0 — ровно столько разных досок на страницу (Recipe.boards.minBoards). */
   minBoards?: number;
+  /** minBoards — верхняя граница: «до N досок, только подходящие» (Recipe.boards.upTo). */
+  boardsUpTo?: boolean;
 };
 
 export type KeywordResult = {
@@ -56,10 +58,27 @@ export function fallbackKeyword(p: { url: string; h1?: string; title?: string })
 }
 
 /** Системный промт классификации (текст правил сохранён из legacy; формат ответа — объект {"results":[...]}). */
-export function buildSystemPrompt(boardList: string[], multiBoard: boolean, minBoards = 0): string {
+export function buildSystemPrompt(boardList: string[], multiBoard: boolean, minBoards = 0, upTo = false): string {
   const need = Math.min(minBoards, boardList.length);
   const boardsRule = boardList.length
-    ? need >= 2
+    ? need >= 2 && upTo
+      ? `   MULTI-BOARD MODE: return FROM 1 TO ${need} DIFFERENT boards for every page. Relevance is more important than the count:
+   a wrong board is worse than a missing one, so NEVER pad the list to reach ${need}.
+   A board qualifies ONLY if a Pinterest user who follows that board would expect exactly this article in it:
+     - a SPECIFIC board (it names a color, shape, length, technique, item, occasion, age, body type, hair type, place)
+       qualifies only when that very attribute is stated in the article title/h1 or is the article's subject.
+       "Pink ... Nails" needs pink in the title; "Short ... Nails" needs short; "... Over 50" needs that age;
+       "... Almond Nails" needs almond; "... Dresses" needs a dress article; "... Balayage" needs balayage.
+       Synonyms and members of the group count (lilac/lavender -> purple board, sage/mint/emerald -> green board,
+       bob/pixie -> short haircuts board, church/graduation/brunch -> occasion board, Italy/Japan/London -> travel board).
+     - a GENERAL board of the same category (the yearly / "ideas" / "designs" board for nails, hair color, haircuts,
+       hairstyles or outfits) always qualifies, but use at most 2 general boards per page.
+   Never pick a board from another category (nails / hair color / haircuts and hairstyles / outfits) or another gender.
+   Hair COLOR articles go only to hair color boards, haircut articles only to haircut boards, hairstyle articles
+   (braids, updos, curls) only to hairstyle boards.
+   Typical result: 2-4 boards. Return ${need} only when ${need} boards truly fit.
+   Rank the array by relevance: boards[0] must always be the strongest, most specific match.`
+      : need >= 2
       ? `   MULTI-BOARD MODE: return EXACTLY ${need} DIFFERENT boards for every page (never fewer).
    Each board must be one a Pinterest user would happily find this article on, and each should add a different angle:
    the exact item/cut/style board first, then e.g. the occasion, season, aesthetic, length/texture, or broader group board.
@@ -237,7 +256,7 @@ export async function detectKeywords(
   const boardList = input.boards.map((b) => String(b || "").trim()).filter(Boolean);
   const siteNiche = input.siteNiche.trim().toLowerCase();
   const fallbackNiche: NicheId = (NICHE_IDS as string[]).includes(siteNiche) ? (siteNiche as NicheId) : "decor";
-  const system = buildSystemPrompt(boardList, input.multiBoard, input.minBoards ?? 0);
+  const system = buildSystemPrompt(boardList, input.multiBoard, input.minBoards ?? 0, !!input.boardsUpTo);
 
   const chunks: KeywordPage[][] = [];
   for (let i = 0; i < input.pages.length; i += CHUNK) chunks.push(input.pages.slice(i, i + CHUNK));
