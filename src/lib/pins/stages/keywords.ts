@@ -71,6 +71,9 @@ export function buildSystemPrompt(boardList: string[], multiBoard: boolean, minB
        "... Almond Nails" needs almond; "... Dresses" needs a dress article; "... Balayage" needs balayage.
        Synonyms and members of the group count (lilac/lavender -> purple board, sage/mint/emerald -> green board,
        bob/pixie -> short haircuts board, church/graduation/brunch -> occasion board, Italy/Japan/London -> travel board).
+       Do NOT infer attributes that are not written there: no French tip, floral, chrome, glitter, short, almond,
+       pastel, casual, work etc. board unless that word or its direct synonym is in the title/h1.
+       When in doubt about a specific board, leave it out.
      - a GENERAL board of the same category (the yearly / "ideas" / "designs" board for nails, hair color, haircuts,
        hairstyles or outfits) always qualifies, but use at most 2 general boards per page.
    Never pick a board from another category (nails / hair color / haircuts and hairstyles / outfits) or another gender.
@@ -226,8 +229,13 @@ export function normalizeRow(hit: Row | undefined, page: KeywordPage, boardList:
     .map((b) => boardList.find((x) => x.toLowerCase() === b.toLowerCase()))
     .filter((b): b is string => typeof b === "string");
   const rawSeason = str(hit?.season).toLowerCase();
-  const season = SEASONS.includes(rawSeason) ? rawSeason : "";
-  const seasonWord = season ? str(hit?.seasonWord) : "";
+  // Сезон — только если его слово реально стоит в заголовке/H1 (27.12, владелец: Spring на пине только у статей под ключ
+  // со словом Spring). Модель иногда «догадывалась» о сезоне по названиям сезонных досок.
+  const srcText = `${page.title} ${page.h1}`.toLowerCase();
+  const rawWord = str(hit?.seasonWord);
+  const seasonSeen = (rawWord.length >= 3 && srcText.includes(rawWord.toLowerCase().slice(0, Math.max(3, rawWord.length - 2)))) || srcText.includes(rawSeason) || (rawSeason === "autumn" && /\bfall\b/.test(srcText));
+  const season = SEASONS.includes(rawSeason) && seasonSeen ? rawSeason : "";
+  const seasonWord = season ? rawWord : "";
   const keyword = str(hit?.keyword);
   const rawTopic = str(hit?.topic);
   const topic = TOPIC_IDS.includes(rawTopic) ? rawTopic : "";
