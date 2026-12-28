@@ -392,6 +392,9 @@ export async function buildCopyArticle(site: Site, st: CopySettings, coreRow: { 
   const pubQ: Cand[] = [];
   const lists = shuffle([...byDonor.values()]);
   for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length) pubQ.push(l[i]);
+  // pubOnly (28.12, владелец: максимум разных фото между сайтами): сначала кадры, стоящие в наименьшем числе статей,
+  // по всей теме сразу, а не внутри каждого донора; круг между донорами остаётся порядком среди равных.
+  if (opts.pubOnly) pubQ.sort((a, b) => a.used - b.used);
 
   const n = Math.max(1, opts.photos ?? st.photosPerArticle);
   const cap = Math.max(1, Math.floor((n * st.maxOverlapPct) / 100));
