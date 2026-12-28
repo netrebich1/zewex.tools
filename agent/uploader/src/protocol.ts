@@ -1,6 +1,6 @@
 /** Копия протокола портала (src/lib/uploader/types.ts) — ровно то, что нужно агенту. При изменении протокола править оба файла. */
 
-export const AGENT_VERSION = "0.1.18";
+export const AGENT_VERSION = "0.1.19";
 export const PROTOCOL = 1;
 
 export type StepKind = "upload_csv" | "check_history" | "analytics";
@@ -43,6 +43,8 @@ export type AgentTask = {
   phase: "upload" | "verify" | "stats";
   /** После заливки в этот же визит снять аналитику аккаунта (0.1.8+) */
   stats?: boolean;
+  /** Перед повторной заливкой посмотреть «Scheduled Pins» и спросить портал, нужна ли она (агент 0.1.19+) */
+  precheck?: boolean;
   steps: Step[];
   site: { id: string; name: string };
   profileId: string;

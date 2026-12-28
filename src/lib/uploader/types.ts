@@ -155,6 +155,8 @@ export type AgentTask = {
   stats?: boolean;
   /** После аналитики снять «Top Pins» по срезам (агент 0.1.17+, тест: UplAccount.topPins) */
   topPins?: boolean;
+  /** Перед повторной заливкой посмотреть «Scheduled Pins» и спросить портал, нужна ли она (агент 0.1.19+) */
+  precheck?: boolean;
   steps: Step[];
   site: { id: string; name: string };
   profileId: string;

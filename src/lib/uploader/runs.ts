@@ -148,7 +148,9 @@ export async function settleRun(runId: string): Promise<void> {
   // Владелец 30.11: «повторно через 30 минут, и так до 2 часов; не появились — большое предупреждение». Окно — от последней заливки.
   const lastUpload = Math.max(0, ...uploads.map((t) => t.finishedAt?.getTime() ?? 0));
   const windowEnd = lastUpload + VERIFY_WINDOW_MIN * 60_000;
-  if (pendingTasks.length && Date.now() < windowEnd - 60_000) {
+  // Проверили слишком рано и пинов мало — судить об обрыве нельзя, смотрим ещё раз (nestmood.com 27–28.12: 1 из 100 через 17 минут, и никто не вернулся).
+  const early = uploads.some((t) => !pendingTasks.includes(t) && checkedEarly(t));
+  if ((pendingTasks.length || early) && Date.now() < windowEnd - 60_000) {
     const next = Math.min(Date.now() + s.verifyRetryMin * 60_000, Math.max(windowEnd, Date.now() + 60_000));
     await prisma.uplRun.update({ where: { id: runId }, data: { ...base, status: "VERIFY_WAIT", verifyAt: new Date(next) } });
     return;
@@ -215,6 +217,14 @@ export async function settleRun(runId: string): Promise<void> {
 const PARTIAL_MIN_AGE_MIN = 30;
 const PARTIAL_MARGIN = 2;
 
+/** Последняя проверка была раньше PARTIAL_MIN_AGE_MIN после заливки и нашла меньше 90% файла — нужна ещё одна. */
+function checkedEarly(t: Pick<UplTask, "finishedAt" | "pinIds" | "result">): boolean {
+  const v = (t.result as TaskResult | null)?.verify;
+  const rows = Array.isArray(t.pinIds) ? t.pinIds.length : 0;
+  if (!v || v.processing || v.scheduled == null || !v.checkedAt || !t.finishedAt || rows < 10) return false;
+  return v.scheduled < rows * 0.9 && Date.parse(v.checkedAt) - t.finishedAt.getTime() < PARTIAL_MIN_AGE_MIN * 60_000;
+}
+
 /** Сколько раз за день заливаем файл сайта: первая заливка + одна автоперезаливка, если пины не появились. */
 const MAX_UPLOADS_PER_DAY = 2;
 
@@ -236,7 +246,7 @@ async function startVerify(run: UplRun): Promise<void> {
   const uploads = await prisma.uplTask.findMany({ where: { runId: run.id, phase: "upload", status: "DONE" }, orderBy: { order: "asc" } });
   // Одна проверка на сайт: при заливке по частям (reject.ts) у сайта в запуске несколько файлов.
   const seenSite = new Set<string>();
-  const todo = uploads.filter((t) => { const v = (t.result as TaskResult | null)?.verify; return !v || v.processing; }).filter((t) => !seenSite.has(t.pinSiteId) && !!seenSite.add(t.pinSiteId));
+  const todo = uploads.filter((t) => { const v = (t.result as TaskResult | null)?.verify; return !v || v.processing || checkedEarly(t); }).filter((t) => !seenSite.has(t.pinSiteId) && !!seenSite.add(t.pinSiteId));
   if (!todo.length) { await prisma.uplRun.update({ where: { id: run.id }, data: { status: "DONE", phase: "verify", finishedAt: new Date() } }); return; }
   await prisma.$transaction([
     prisma.uplTask.createMany({ data: todo.map((t, i) => ({ runId: run.id, pinSiteId: t.pinSiteId, profileId: t.profileId, day: t.day, phase: "verify", steps: [{ kind: "check_history" }], status: "QUEUED", order: 1000 * (run.verifyAttempts + 1) + i, fileName: t.fileName, rows: t.rows })) }),

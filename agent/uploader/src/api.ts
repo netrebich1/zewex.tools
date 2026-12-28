@@ -30,6 +30,8 @@ export class PortalClient {
   progress(taskId: string, step: string, extra: { screenshot?: string | null; username?: string | null } = {}) { return this.call<{ ok: boolean }>("progress", { taskId, step, state: step, ...extra }); }
   finishUpload(taskId: string, result: { rowsSeen?: number | null; message?: string | null; screenshot?: string | null; timings?: Record<string, number> }) { return this.call<{ ok: boolean }>("finish", { taskId, result }); }
   finishVerify(taskId: string, verify: VerifyResult, screenshot: string | null) { return this.call<{ ok: boolean }>("finish", { taskId, result: { verify, screenshot } }); }
+  /** Перед повторной заливкой: сколько пинов уже в расписании. skip — пины появились, файл не нужен (задание портал закрыл). */
+  precheck(taskId: string, verify: VerifyResult, screenshot: string | null) { return this.call<{ ok: boolean; skip: boolean }>("precheck", { taskId, verify, screenshot }); }
   /** Аналитика аккаунта, снятая в том же визите после заливки (задание к этому моменту уже закрыто). */
   stats(taskId: string, stats: PinStats) { return this.call<{ ok: boolean; saved: number }>("stats", { taskId, stats }); }
   /** Сырой кусок страницы аналитики («Top Pins») — разбирает портал. */

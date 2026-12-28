@@ -33,11 +33,14 @@ export async function runTask(task: AgentTask, env: TaskEnv): Promise<void> {
   try {
     if (env.stopped()) throw new AgentError("stopped", "остановлено до начала");
     let file: { path: string; fileName: string; rows: number } | null = null;
-    if (task.phase === "upload") {
+    const download = async () => {
       await step("скачиваю файл");
       file = await api.downloadFile(task);
       log.info(`${label}: файл ${file.fileName}, строк ${file.rows}`);
-    }
+      return file;
+    };
+    // При повторной заливке файл качаем после проверки: портал при выдаче файла пересчитывает время пинов.
+    if (task.phase === "upload" && !task.precheck) await download();
     await step("открываю профиль Dolphin");
     const cdp = await dolphin.start(task.profileId);
     started = true;
@@ -58,6 +61,14 @@ export async function runTask(task: AgentTask, env: TaskEnv): Promise<void> {
       }
     }
     await assertLoggedIn(page);
+    if (task.phase === "upload" && task.precheck) {
+      const { result: v, shot } = await readScheduled(page, username ?? task.pinUsername, h, step);
+      const { skip } = await api.precheck(task.id, v, shot);
+      log.info(`${label}: перед повторной заливкой в расписании ${v.scheduled ?? "?"} пинов — ${skip ? "пины уже есть, файл не заливаю" : "заливаю"}`);
+      if (skip) return;
+      if (env.stopped()) throw new AgentError("stopped", "остановлено");
+      file = await download();
+    }
     if (task.phase === "upload" && file) {
       const r = await bulkUpload(page, file.path, env.bulkUrl, h, step);
       timings.upload = Date.now() - t0 - timings.dolphin;

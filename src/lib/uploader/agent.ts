@@ -110,6 +110,12 @@ export async function profiles(ctx: Ctx, b: Body) {
   return { ok: true, saved: n, foreign: foreign.size };
 }
 
+/** Принятые Pinterest файлы сайта за тот же день, по которым проверка решила «пины не появились» или «файл оборван» — ради них и идёт перезаливка. */
+async function priorUploads(t: UplTask): Promise<UplTask[]> {
+  const done = await prisma.uplTask.findMany({ where: { pinSiteId: t.pinSiteId, day: t.day, phase: "upload", status: "DONE", id: { not: t.id } }, orderBy: { finishedAt: "desc" } });
+  return done.filter((x) => { const v = (x.result as TaskResult | null)?.verify; return !!v && (v.missing || !!v.partial); });
+}
+
 async function toAgentTask(t: UplTask): Promise<AgentTask> {
   const [site, acc] = await Promise.all([
     prisma.pinSite.findUnique({ where: { id: t.pinSiteId }, select: { id: true, name: true } }),
@@ -121,6 +127,7 @@ async function toAgentTask(t: UplTask): Promise<AgentTask> {
     site: { id: t.pinSiteId, name: site?.name ?? "сайт" }, profileId: t.profileId, profileName: acc?.profileName ?? null, day: t.day,
     fileName: t.fileName, rows: t.rows, fileUrl: t.phase === "upload" ? `/api/uploader/file?task=${t.id}` : null,
     pinUsername: acc?.pinUsername ?? null, expectFileName: t.fileName,
+    precheck: t.phase === "upload" && !partStep(t) && (await priorUploads(t)).length > 0,
   };
 }
 
@@ -209,6 +216,45 @@ export async function progress(ctx: Ctx, b: Body) {
   }
   await prisma.uplTask.update({ where: { id: t.id }, data });
   return { ok: true };
+}
+
+/** На столько пинов расписание должно вырасти с прошлой проверки, чтобы считать первый файл ожившим (1–4 пина висят на некоторых аккаунтах постоянно). */
+const PRECHECK_GROWN = 5;
+
+/**
+ * Перед повторной заливкой (28.12.2026): Pinterest стал создавать пины через 2–6 ч, а между последней проверкой и перезаливкой
+ * проходит больше часа — пины первого файла успевали появиться, и второй файл давал дубли. Агент смотрит «Scheduled Pins»
+ * в том же визите: пинов прибавилось → файл не нужен, задание закрывается, пинам и дню возвращается «залито».
+ * Недосозданные пины вернёт сверка факта через сутки (fact.ts → requeue.ts).
+ */
+export async function precheck(ctx: Ctx, b: Body) {
+  await touch(ctx, b, "busy");
+  const t = await leasedTask(b.taskId);
+  const vr = (b.verify && typeof b.verify === "object" ? b.verify : {}) as Record<string, unknown>;
+  const shot = await saveShot(t.id, b.screenshot, "precheck");
+  const v: VerifyResult = { published: null, failed: null, processing: vr.processing === true, scheduled: num(vr.scheduled), text: str(vr.text, 2000), screenshot: shot, checkedAt: new Date().toISOString() };
+  const prior = await priorUploads(t);
+  const before = (prior[0]?.result as TaskResult | null)?.verify?.scheduled ?? 0;
+  if (!prior.length || v.scheduled == null || v.scheduled - before < PRECHECK_GROWN) {
+    await prisma.uplTask.update({ where: { id: t.id }, data: { leaseUntil: leaseUntil(), step: `в расписании ${v.scheduled ?? "?"} — заливаю повторно` } });
+    return { ok: true, skip: false };
+  }
+  const now = new Date();
+  const last = prior[0].finishedAt ?? now;
+  const reason = `пины первого файла уже появились (в расписании ${v.scheduled}) — повторная заливка не нужна`;
+  await prisma.uplTask.update({ where: { id: t.id }, data: { status: "SKIPPED", leaseUntil: null, finishedAt: now, step: null, error: reason, errorKind: null, result: { ...((t.result as TaskResult | null) ?? {}), verify: v, screenshot: shot } as Prisma.InputJsonValue } });
+  for (const p of prior) {
+    const ids = Array.isArray(p.pinIds) ? (p.pinIds as unknown[]).filter((x): x is string => typeof x === "string") : [];
+    if (ids.length) await markPinsUploaded(ids, p.finishedAt ?? now); else await markDayUploaded(t.pinSiteId, t.day, p.finishedAt ?? now);
+    await prisma.uplTask.update({ where: { id: p.id }, data: { result: { ...((p.result as TaskResult | null) ?? {}), verify: v } as Prisma.InputJsonValue } });
+  }
+  const note = `авто · агент ${ctx.agent.name} · проверка: ${verifyText(v)}${shot ? ` · ${shot}` : ""}`;
+  await prisma.prjUpload.upsert({ where: { pinSiteId_day: { pinSiteId: t.pinSiteId, day: t.day } }, update: { note }, create: { pinSiteId: t.pinSiteId, day: t.day, uploadedAt: last, uploadedById: null, source: "auto", note } });
+  await prisma.uplAccount.updateMany({ where: { pinSiteId: t.pinSiteId }, data: { lastCheckAt: now } });
+  void logEventByPinSite(t.pinSiteId, { kind: "export_verified", refId: `${t.pinSiteId}|${t.day}`, summary: `✓ За ${t.day}: ${reason}`, payload: { scheduled: v.scheduled, before, screenshot: shot } });
+  await event(t.pinSiteId, t.id, "check", "ok", `${t.day}: ${reason}`);
+  await settleRun(t.runId);
+  return { ok: true, skip: true };
 }
 
 /** Задание выполнено. upload: отметка в CRM и событие; verify: результат проверки в исходное задание. */
