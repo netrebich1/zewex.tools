@@ -15,9 +15,9 @@ import type { SiteRow } from "./sites";
 export type DayDigest = {
   withFile: number; uploaded: number; queued: number; notStarted: number;
   failed: Array<{ kind: string; label: string; sites: string[] }>;
-  /** Пинов в расписании пока нет, перепроверки идут (каждые 30 мин до 2 ч после заливки). */
+  /** Пинов в расписании пока нет, перепроверки идут (через 2 и 3,5 ч после заливки). */
   checking: string[];
-  /** Через 2 ч после заливки пинов в расписании так и нет — большое предупреждение. */
+  /** Через 4 ч после заливки пинов в расписании так и нет. */
   missing: string[];
   /** Появились ли пины в Pinterest после заливки (владелец 30.11: «ярко показывать, что не залилось и что ждёт проверки»). */
   pins: PinsCheck;
@@ -30,15 +30,17 @@ export type PinsCheck = {
   recovered: string[];
   /** Пинов пока нет, проверки идут; until — до какого времени ждём, retry — это уже перезаливка. */
   waiting: Array<{ site: string; until: Date | null; retry: boolean }>;
-  /** Пинов за 2 ч не было — файл заливается заново (в очереди или идёт). */
+  /** Пинов за 4 ч не было — файл заливается заново (в очереди или идёт). */
   reuploading: string[];
-  /** Нужно залить руками: пинов нет и после перезаливки, перезаливка не удалась, или перезаливать нельзя (не сегодня). */
+  /** Файл принят (и перезалит), а пинов ещё нет: третий раз не заливаем, ждём Pinterest. Делать ничего не нужно. */
+  late: string[];
+  /** Нужен человек: перезаливка не удалась. */
   manual: Array<{ site: string; why: string; csv: string }>;
 };
 
 /** Сводка «Пины в Pinterest» по строкам «Сегодня». */
 export function pinsCheck(rows: TodayRow[]): PinsCheck {
-  const out: PinsCheck = { ok: [], recovered: [], waiting: [], reuploading: [], manual: [] };
+  const out: PinsCheck = { ok: [], recovered: [], waiting: [], reuploading: [], late: [], manual: [] };
   for (const r of rows) {
     const t = r.lastTask;
     if (!t) continue;
@@ -49,7 +51,7 @@ export function pinsCheck(rows: TodayRow[]): PinsCheck {
     if (t.status !== "DONE") continue;
     if (t.missing) {
       if (t.reupload) out.reuploading.push(name);
-      else out.manual.push({ site: name, why: t.retry ? "пинов нет и после автоперезаливки" : "пинов нет через 2 ч после заливки", csv });
+      else out.late.push(name);
       continue;
     }
     if (t.scheduled != null && t.scheduled > 0) { (t.retry ? out.recovered : out.ok).push(name); continue; }

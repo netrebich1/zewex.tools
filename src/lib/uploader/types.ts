@@ -120,18 +120,17 @@ export function parseHumanize(v: unknown): UplHumanize {
 /** Результат проверки истории загрузок Pinterest. */
 /** scheduled — пинов в блоке «Scheduled Pins» на вкладке Created профиля (null — не прочитано), screenshot — снимок этой вкладки. */
 export type VerifyResult = { published: number | null; failed: number | null; processing: boolean; scheduled?: number | null; text?: string | null; screenshot?: string | null; checkedAt?: string;
-  /** Проверки за VERIFY_WINDOW_MIN после заливки так и не нашли пинов в «Scheduled Pins» — большое предупреждение. */
+  /** Обе проверки после заливки (verifyPlan.ts) не нашли пинов в «Scheduled Pins». */
   missing?: boolean;
-  /** При missing: файл поставлен на автоперезаливку (раз в день на сайт); false — перезаливки не будет, нужно руками. */
+  /** При missing: файл поставлен на автоперезаливку (раз в день на сайт); false — перезаливки не будет. */
   reupload?: boolean;
   /** Обрыв файла: Pinterest создал только начало (scheduled из rows); tail пинов поставлено на доливку (reupload) или нет. */
   partial?: { scheduled: number; rows: number; tail: number; reupload: boolean } };
 
-/** Сколько после заливки ждём пинов в расписании; повторы — через UplSettings.verifyRetryMin (30 мин). Владелец 30.11.2026. */
-export const VERIFY_WINDOW_MIN = 120;
-
 /** Результат задания от агента (UplTask.result). */
 export type TaskResult = {
+  /** Когда по файлу решено: перезалить, долить или только отметить (runs.ts, judge) — решаем один раз. */
+  judgedAt?: string;
   accepted?: boolean;
   rowsSeen?: number | null;
   screenshot?: string | null;

@@ -5,7 +5,8 @@ import { TZ } from "@/lib/pins/runs/stats";
 import { todayKey } from "@/lib/pins/schedule/math";
 import { previewDay } from "./csv";
 import { visiblePinSites } from "./sites";
-import { ERROR_LABELS, VERIFY_WINDOW_MIN, parseAgentSettings, parseSchedule, type AgentSchedule, type AgentSettings, type ErrorKind, type TaskResult } from "./types";
+import { ERROR_LABELS, parseAgentSettings, parseSchedule, type AgentSchedule, type AgentSettings, type ErrorKind, type TaskResult } from "./types";
+import { REUPLOAD_AT_MIN } from "./verifyPlan";
 
 export type TodayRow = {
   site: { id: string; name: string; accessId: string | null };
@@ -14,7 +15,7 @@ export type TodayRow = {
   account: { profileId: string | null; profileName: string | null; status: string; pausedUntil: Date | null; lastUploadAt: Date | null; lastError: string | null; pinUsername: string | null } | null;
   uploaded: { at: Date; source: string; note: string | null } | null;
   lastTask: { id: string; runId: string; status: string; errorKind: string | null; error: string | null; finishedAt: Date | null; scheduled: number | null; createdShot: string | null;
-    /** checking — пинов в расписании пока нет, перепроверки ещё идут (до checkUntil); missing — 2 ч прошло, пинов нет;
+    /** checking — пинов в расписании пока нет, перепроверки ещё идут (до checkUntil); missing — 4 ч прошло, пинов нет;
      *  reupload — при missing файл поставлен на автоперезаливку; retry — это задание и есть перезаливка (первая заливка за день пинов не дала). */
     checking: boolean; missing: boolean; reupload: boolean; retry: boolean; checkUntil: Date | null } | null;
 };
@@ -48,7 +49,7 @@ export async function todayRows(me: CurrentUser, day = todayKey(new Date(), TZ))
       account: a ? { profileId: a.profileId, profileName: a.profileName, status: a.status, pausedUntil: a.pausedUntil, lastUploadAt: a.lastUploadAt, lastError: a.lastError, pinUsername: a.pinUsername } : null,
       uploaded: u ? { at: u.uploadedAt, source: u.source, note: u.note } : null,
       lastTask: t ? { id: t.id, runId: t.runId, status: t.status, errorKind: t.errorKind, error: t.error, finishedAt: t.finishedAt, scheduled: v?.scheduled ?? null, createdShot: v?.screenshot ?? null,
-        missing: !!v?.missing, reupload: !!v?.reupload, retry, checkUntil: t.status === "DONE" && t.finishedAt ? new Date(t.finishedAt.getTime() + VERIFY_WINDOW_MIN * 60_000) : null,
+        missing: !!v?.missing, reupload: !!v?.reupload, retry, checkUntil: t.status === "DONE" && t.finishedAt ? new Date(t.finishedAt.getTime() + REUPLOAD_AT_MIN * 60_000) : null,
         checking: t.status === "DONE" && !v?.missing && (!v || v.processing) && liveRuns.has(t.runId) } : null,
     });
   }

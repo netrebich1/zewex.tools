@@ -147,8 +147,8 @@ export function RunView({ initial }: { initial: RunViewT }) {
     <div className="space-y-4">
       {missing.length > 0 && (
         <div className="rounded-xl border-2 border-danger bg-danger-soft px-4 py-3">
-          <div className="text-[17px] font-bold text-danger">⚠ ПИНОВ НЕТ: {missing.join(", ")}</div>
-          <div className="mt-1 text-[14px]">Через 2 часа после заливки (проверки каждые 30 минут) в «Scheduled Pins» пусто. Откройте профиль в Dolphin → Created и уведомления Pinterest; пинов нет — залейте CSV вручную или запустите снова.</div>
+          <div className="text-[17px] font-bold text-danger">Пинов пока нет: {missing.join(", ")}</div>
+          <div className="mt-1 text-[14px]">Через 4 часа после заливки (проверки через 2 и 3,5 часа) в «Scheduled Pins» пусто. Первый раз за день файл заливается заново сам; второй раз — ждём Pinterest, невышедшие пины через сутки вернутся в очередь.</div>
         </div>
       )}
       <Card>
@@ -156,7 +156,7 @@ export function RunView({ initial }: { initial: RunViewT }) {
           <RunBadge status={run.status} />
           <span>Агент: <b>{run.agent.name}</b> <AgentBadge status={run.agent.status} />{run.agent.state ? <span className="help"> · {run.agent.state}</span> : null}</span>
           <span className="help">профилей одновременно: {run.parallel}</span>
-          {run.status === "VERIFY_WAIT" && run.verifyAt ? <span className="text-warn">следующая проверка Created в {dt(run.verifyAt)} <span className="help">(каждые 30 мин, до 2 ч после заливки)</span></span> : null}
+          {run.status === "VERIFY_WAIT" && run.verifyAt ? <span className="text-warn">следующая проверка Created в {dt(run.verifyAt)} <span className="help">(через 2 и 3,5 ч после заливки; пусто — через 4 ч файл заливается заново)</span></span> : null}
           {run.verifyAttempts ? <span className="help">проверок: {run.verifyAttempts}</span> : null}
           {run.error ? <span className="text-danger">{run.error}</span> : null}
         </div>

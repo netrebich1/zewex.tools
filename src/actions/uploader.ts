@@ -519,13 +519,12 @@ export async function saveSettingsAction(_p: FormState, f: FormData): Promise<Fo
       if (Number.isFinite(a) && Number.isFinite(b) && a >= 0 && b >= a) h[key] = [a, b];
       else h[key] = DEFAULT_HUMANIZE[key];
     }
-    const int = (k: string, d: number, min: number, max: number) => { const v = Number(str(f, k)); return Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : d; };
     const bulkUrl = str(f, "bulkUrl").slice(0, 255) || null;
     if (bulkUrl && !/^https:\/\/([a-z0-9-]+\.)*pinterest\.com\//i.test(bulkUrl)) return { error: "Адрес массовой загрузки должен быть на pinterest.com" };
     await prisma.uplSettings.upsert({
       where: { id: "main" },
-      update: { humanize: h as unknown as Prisma.InputJsonValue, verifyDelayMin: int("verifyDelayMin", 10, 1, 240), verifyRetryMin: int("verifyRetryMin", 30, 5, 720), verifyRetries: int("verifyRetries", 3, 0, 10), bulkUrl },
-      create: { id: "main", humanize: h as unknown as Prisma.InputJsonValue, verifyDelayMin: int("verifyDelayMin", 10, 1, 240), verifyRetryMin: int("verifyRetryMin", 30, 5, 720), verifyRetries: int("verifyRetries", 3, 0, 10), bulkUrl },
+      update: { humanize: h as unknown as Prisma.InputJsonValue, bulkUrl },
+      create: { id: "main", humanize: h as unknown as Prisma.InputJsonValue, bulkUrl },
     });
     refresh(`${BASE}/settings`);
     return { ok: "Настройки сохранены" };

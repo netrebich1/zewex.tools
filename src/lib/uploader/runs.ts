@@ -14,7 +14,8 @@ import { userAsCurrent, visiblePinSites } from "./sites";
 import { setSiteIds } from "./sets";
 import { agentTeamId } from "./teams";
 import { statsRunsTick } from "./stats";
-import { ERROR_LABELS, LEASE_SEC, MAX_ATTEMPTS, OFFLINE_SEC, VERIFY_WINDOW_MIN, parseAgentSettings, parseSchedule, type ErrorKind, type TaskResult, type VerifyResult } from "./types";
+import { ERROR_LABELS, LEASE_SEC, MAX_ATTEMPTS, OFFLINE_SEC, parseAgentSettings, parseSchedule, type ErrorKind, type TaskResult, type VerifyResult } from "./types";
+import { REUPLOAD_AT_MIN, isDue, verifyStep, type VerifyStep } from "./verifyPlan";
 
 export type CreateRunInput = { agentId: string; day: string; siteIds: string[]; parallel?: number; source?: "manual" | "schedule" | "retry"; force?: boolean; userId?: string | null };
 export type CreateRunResult = { runId: string | null; queued: number; skipped: Array<{ siteName: string; reason: string }> };
@@ -111,9 +112,8 @@ async function counters(runId: string, phase = "upload") {
 
 /**
  * После закрытия любого задания: пересчёт счётчиков и переходы фаз.
- * upload: все закрыты → есть успешные → VERIFY_WAIT (через verifyDelayMin), иначе FAILED/STOPPED/DONE.
- * verify: все закрыты → где-то пинов в расписании ещё нет и с заливки не прошло VERIFY_WINDOW_MIN (2 ч) → VERIFY_WAIT
- *   через verifyRetryMin (30 мин); окно вышло — таким сайтам verify.missing (большое предупреждение), запуск DONE.
+ * upload: все закрыты → есть успешные → ждём срока проверок (advanceVerify), иначе FAILED/STOPPED/DONE.
+ * verify: все закрыты → advanceVerify: проверки через 2 и 3,5 ч после заливки каждого сайта, через 4 ч — перезаливка.
  */
 export async function settleRun(runId: string): Promise<void> {
   const run = await prisma.uplRun.findUnique({ where: { id: runId } });
@@ -134,33 +134,87 @@ export async function settleRun(runId: string): Promise<void> {
     }
     if (run.stopRequested) { await prisma.uplRun.update({ where: { id: runId }, data: { ...base, status: "STOPPED", finishedAt: new Date() } }); return; }
     if (c.done === 0) { await prisma.uplRun.update({ where: { id: runId }, data: { ...base, status: c.failed ? "FAILED" : "DONE", finishedAt: new Date(), error: c.failed ? "ни один файл не загружен" : null } }); return; }
-    const s = await uplSettings();
-    await prisma.uplRun.update({ where: { id: runId }, data: { ...base, status: "VERIFY_WAIT", verifyAt: new Date(Date.now() + s.verifyDelayMin * 60_000) } });
+    await prisma.uplRun.update({ where: { id: runId }, data: base });
+    await advanceVerify(run);
     return;
   }
   // verify
   const open = await prisma.uplTask.count({ where: { runId, phase: "verify", status: { in: ["QUEUED", "LEASED"] } } });
   if (open > 0) { await prisma.uplRun.update({ where: { id: runId }, data: { ...base, status: run.stopRequested ? run.status : "VERIFYING" } }); return; }
   if (run.stopRequested) { await prisma.uplRun.update({ where: { id: runId }, data: { ...base, status: "STOPPED", finishedAt: new Date() } }); return; }
-  const s = await uplSettings();
-  const uploads = await prisma.uplTask.findMany({ where: { runId, phase: "upload", status: "DONE" }, select: { id: true, pinSiteId: true, day: true, finishedAt: true, result: true, pinIds: true } });
-  const pendingTasks = uploads.filter((t) => { const v = (t.result as TaskResult | null)?.verify; return !v || v.processing; });
-  // Владелец 30.11: «повторно через 30 минут, и так до 2 часов; не появились — большое предупреждение». Окно — от последней заливки.
-  const lastUpload = Math.max(0, ...uploads.map((t) => t.finishedAt?.getTime() ?? 0));
-  const windowEnd = lastUpload + VERIFY_WINDOW_MIN * 60_000;
-  // Проверили слишком рано и пинов мало — судить об обрыве нельзя, смотрим ещё раз (nestmood.com 27–28.12: 1 из 100 через 17 минут, и никто не вернулся).
-  const early = uploads.some((t) => !pendingTasks.includes(t) && checkedEarly(t));
-  if ((pendingTasks.length || early) && Date.now() < windowEnd - 60_000) {
-    const next = Math.min(Date.now() + s.verifyRetryMin * 60_000, Math.max(windowEnd, Date.now() + 60_000));
-    await prisma.uplRun.update({ where: { id: runId }, data: { ...base, status: "VERIFY_WAIT", verifyAt: new Date(next) } });
+  await prisma.uplRun.update({ where: { id: runId }, data: base });
+  await advanceVerify(run);
+}
+
+const pinIdsOf = (t: Pick<UplTask, "pinIds">) => (Array.isArray(t.pinIds) ? (t.pinIds as unknown[]).filter((x): x is string => typeof x === "string") : []);
+
+/** Пинов в расписании нет, проверка не удалась или создано меньше 90% файла. */
+function unsettled(t: Pick<UplTask, "pinIds" | "result">): boolean {
+  const v = (t.result as TaskResult | null)?.verify;
+  if (!v || v.processing) return true;
+  const rows = pinIdsOf(t).length;
+  return v.scheduled != null && rows >= 10 && v.scheduled < rows * 0.9;
+}
+
+/**
+ * Следующий шаг запуска после заливки: решить по сайтам, чьи 4 ч вышли (judge) → поставить проверки, чей срок подошёл →
+ * уснуть до ближайшего срока → закрыть запуск. Вызывается после закрытия заданий (settleRun) и по будильнику (uploaderTick).
+ */
+async function advanceVerify(run: UplRun, now = Date.now()): Promise<void> {
+  // Два задания могут закрыться одновременно — дальше идёт один вызов. Упадём посередине — будильник через 10 минут повторит.
+  const claim = await prisma.uplRun.updateMany({ where: { id: run.id, stopRequested: false, verifyAt: run.verifyAt, status: { in: ["QUEUED", "RUNNING", "VERIFY_WAIT", "VERIFYING"] } }, data: { status: "VERIFY_WAIT", verifyAt: new Date(now + 10 * 60_000) } });
+  if (!claim.count) return;
+  const [uploads, visits] = await Promise.all([
+    prisma.uplTask.findMany({ where: { runId: run.id, phase: "upload", status: "DONE" }, orderBy: { order: "asc" } }),
+    prisma.uplTask.findMany({ where: { runId: run.id, phase: "verify", finishedAt: { not: null } }, select: { pinSiteId: true, finishedAt: true } }),
+  ]);
+  const sites = [...new Set(uploads.map((t) => t.pinSiteId))];
+  const stepOf = (site: string): VerifyStep => {
+    const mine = uploads.filter((t) => t.pinSiteId === site);
+    return verifyStep({
+      uploadedAt: Math.max(...mine.map((t) => (t.finishedAt ?? t.updatedAt).getTime())),
+      checks: visits.filter((v) => v.pinSiteId === site).map((v) => v.finishedAt!.getTime()),
+      ok: !mine.some(unsettled),
+      judged: mine.every((t) => !!(t.result as TaskResult | null)?.judgedAt),
+    });
+  };
+  const steps = new Map(sites.map((s) => [s, stepOf(s)]));
+  const ripe = sites.filter((s) => { const x = steps.get(s)!; return x?.kind === "judge" && isDue(x, now); });
+  if (ripe.length) {
+    await judge(run, uploads.filter((t) => ripe.includes(t.pinSiteId)));
+    for (const s of ripe) steps.set(s, null);
+  }
+  const due = sites.filter((s) => { const x = steps.get(s)!; return x?.kind === "check" && isDue(x, now); });
+  if (due.length) {
+    // Одна проверка на сайт: при заливке по частям (reject.ts) у сайта в запуске несколько файлов.
+    const todo = due.map((s) => uploads.find((t) => t.pinSiteId === s)!);
+    await prisma.$transaction([
+      prisma.uplTask.createMany({ data: todo.map((t, i) => ({ runId: run.id, pinSiteId: t.pinSiteId, profileId: t.profileId, day: t.day, phase: "verify", steps: [{ kind: "check_history" }], status: "QUEUED", order: 1000 * (run.verifyAttempts + 1) + i, fileName: t.fileName, rows: t.rows })) }),
+      prisma.uplRun.update({ where: { id: run.id }, data: { status: "VERIFYING", phase: "verify", verifyAt: null, verifyAttempts: { increment: 1 } } }),
+    ]);
     return;
+  }
+  const wake = Math.min(...[...steps.values()].flatMap((x) => (x ? [x.at] : [])));
+  if (Number.isFinite(wake)) { await prisma.uplRun.update({ where: { id: run.id }, data: { status: "VERIFY_WAIT", phase: "verify", verifyAt: new Date(Math.max(wake, now + 60_000)) } }); return; }
+  await prisma.uplRun.update({ where: { id: run.id }, data: { status: "DONE", phase: "verify", verifyAt: null, finishedAt: new Date() } });
+}
+
+/** 4 ч после заливки прошли: пинов нет — файл заново (раз в день), файл оборван — доливаем хвост, уже перезаливали — только отметка. */
+async function judge(run: UplRun, uploads: UplTask[]): Promise<void> {
+  const hours = REUPLOAD_AT_MIN / 60;
+  const pendingTasks = uploads.filter((t) => { const v = (t.result as TaskResult | null)?.verify; return !v || v.processing; });
+  // Решение по файлу — один раз, что бы дальше ни показали проверки.
+  const judgedAt = new Date().toISOString();
+  for (const t of uploads) {
+    t.result = { ...((t.result as TaskResult | null) ?? {}), judgedAt } as Prisma.JsonObject;
+    await prisma.uplTask.update({ where: { id: t.id }, data: { result: t.result as Prisma.InputJsonValue } });
   }
   const retrySites: string[] = [];
   const today = todayKey(new Date(), TZ);
   for (const t of pendingTasks) {
     const prev = (t.result as TaskResult | null) ?? {};
-    // Владелец 30.11: «пины за 2 часа не появились — заливаем файл заново». Один раз за день на сайт и только за сегодня;
-    // после перезаливки пинов снова нет — большое предупреждение «залейте руками».
+    // Один раз за день на сайт и только за сегодня; после перезаливки пинов снова нет — третий раз не заливаем (дубли):
+    // невышедшие пины через сутки сами вернутся в очередь (requeue.ts).
     const uploadsOfDay = await prisma.uplTask.count({ where: { pinSiteId: t.pinSiteId, day: t.day, phase: "upload", status: "DONE" } });
     const retry = t.day === today && uploadsOfDay < MAX_UPLOADS_PER_DAY;
     const v: VerifyResult = { ...(prev.verify ?? { published: null, failed: null, processing: true }), missing: true, reupload: retry };
@@ -172,10 +226,10 @@ export async function settleRun(runId: string): Promise<void> {
       else await unmarkDayUploaded(t.pinSiteId, t.day);
       await prisma.prjUpload.deleteMany({ where: { pinSiteId: t.pinSiteId, day: t.day } });
       retrySites.push(t.pinSiteId);
-      void logEventByPinSite(t.pinSiteId, { kind: "export_verified", refId: `${t.pinSiteId}|${t.day}`, summary: `↻ Через ${VERIFY_WINDOW_MIN / 60} ч после заливки за ${t.day} пинов в расписании Pinterest нет — файл заливается заново автоматически`, payload: { scheduled: v.scheduled ?? null, screenshot: v.screenshot ?? null, missing: true, reupload: true } });
+      void logEventByPinSite(t.pinSiteId, { kind: "export_verified", refId: `${t.pinSiteId}|${t.day}`, summary: `↻ Через ${hours} ч после заливки за ${t.day} пинов в расписании Pinterest нет — файл заливается заново автоматически`, payload: { scheduled: v.scheduled ?? null, screenshot: v.screenshot ?? null, missing: true, reupload: true } });
     } else {
-      await prisma.prjUpload.updateMany({ where: { pinSiteId: t.pinSiteId, day: t.day }, data: { note: `⚠ через ${VERIFY_WINDOW_MIN / 60} ч после заливки пинов в расписании нет${uploadsOfDay > 1 ? " (и после перезаливки)" : ""} — залейте руками${v.screenshot ? ` · ${v.screenshot}` : ""}` } });
-      void logEventByPinSite(t.pinSiteId, { kind: "export_verified", refId: `${t.pinSiteId}|${t.day}`, summary: `⚠ Пинов нет: через ${VERIFY_WINDOW_MIN / 60} ч после заливки за ${t.day} в расписании Pinterest пусто${uploadsOfDay > 1 ? " и после автоперезаливки" : ""} — залейте файл руками`, payload: { scheduled: v.scheduled ?? null, screenshot: v.screenshot ?? null, missing: true } });
+      await prisma.prjUpload.updateMany({ where: { pinSiteId: t.pinSiteId, day: t.day }, data: { note: `⏳ через ${hours} ч после заливки пинов в расписании нет${uploadsOfDay > 1 ? " (и после перезаливки)" : ""} — ждём Pinterest, невышедшие вернутся в очередь${v.screenshot ? ` · ${v.screenshot}` : ""}` } });
+      void logEventByPinSite(t.pinSiteId, { kind: "export_verified", refId: `${t.pinSiteId}|${t.day}`, summary: `⏳ Пинов нет: через ${hours} ч после заливки за ${t.day} в расписании Pinterest пусто${uploadsOfDay > 1 ? " и после автоперезаливки" : ""} — больше не заливаем, невышедшие пины через сутки вернутся в очередь`, payload: { scheduled: v.scheduled ?? null, screenshot: v.screenshot ?? null, missing: true } });
     }
   }
   // Обрыв файла (22.12.2026): Pinterest принял файл, создал первые N пинов по порядку и остановился (20–22.12 — 6 сайтов,
@@ -209,21 +263,12 @@ export async function settleRun(runId: string): Promise<void> {
       void logEventByPinSite(t.pinSiteId, { kind: "export_verified", refId: `${t.pinSiteId}|${t.day}`, summary: `⚠ Pinterest оборвал файл за ${t.day}: в расписании ${created} из ${ids.length} пинов${uploadsOfDay > 1 ? ", доливка уже была" : ""}`, payload: { scheduled: v.scheduled, screenshot: v.screenshot ?? null, partial: true } });
     }
   }
-  await prisma.uplRun.update({ where: { id: runId }, data: { ...base, status: c.failed && !c.done ? "FAILED" : "DONE", finishedAt: new Date() } });
   if (retrySites.length) await autoReupload(run, [...new Set(retrySites)]);
 }
 
 /** Обрыв файла: судим не раньше чем через столько минут после заливки и отступаем столько строк от созданных. */
 const PARTIAL_MIN_AGE_MIN = 30;
 const PARTIAL_MARGIN = 2;
-
-/** Последняя проверка была раньше PARTIAL_MIN_AGE_MIN после заливки и нашла меньше 90% файла — нужна ещё одна. */
-function checkedEarly(t: Pick<UplTask, "finishedAt" | "pinIds" | "result">): boolean {
-  const v = (t.result as TaskResult | null)?.verify;
-  const rows = Array.isArray(t.pinIds) ? t.pinIds.length : 0;
-  if (!v || v.processing || v.scheduled == null || !v.checkedAt || !t.finishedAt || rows < 10) return false;
-  return v.scheduled < rows * 0.9 && Date.parse(v.checkedAt) - t.finishedAt.getTime() < PARTIAL_MIN_AGE_MIN * 60_000;
-}
 
 /** Сколько раз за день заливаем файл сайта: первая заливка + одна автоперезаливка, если пины не появились. */
 const MAX_UPLOADS_PER_DAY = 2;
@@ -239,19 +284,6 @@ async function autoReupload(run: UplRun, siteIds: string[]): Promise<void> {
   } catch (e) {
     console.error("[uploader] автоперезаливка не создана", e);
   }
-}
-
-/** Фаза проверки: по заданию check_history на каждый успешно залитый профиль. */
-async function startVerify(run: UplRun): Promise<void> {
-  const uploads = await prisma.uplTask.findMany({ where: { runId: run.id, phase: "upload", status: "DONE" }, orderBy: { order: "asc" } });
-  // Одна проверка на сайт: при заливке по частям (reject.ts) у сайта в запуске несколько файлов.
-  const seenSite = new Set<string>();
-  const todo = uploads.filter((t) => { const v = (t.result as TaskResult | null)?.verify; return !v || v.processing || checkedEarly(t); }).filter((t) => !seenSite.has(t.pinSiteId) && !!seenSite.add(t.pinSiteId));
-  if (!todo.length) { await prisma.uplRun.update({ where: { id: run.id }, data: { status: "DONE", phase: "verify", finishedAt: new Date() } }); return; }
-  await prisma.$transaction([
-    prisma.uplTask.createMany({ data: todo.map((t, i) => ({ runId: run.id, pinSiteId: t.pinSiteId, profileId: t.profileId, day: t.day, phase: "verify", steps: [{ kind: "check_history" }], status: "QUEUED", order: 1000 * (run.verifyAttempts + 1) + i, fileName: t.fileName, rows: t.rows })) }),
-    prisma.uplRun.update({ where: { id: run.id }, data: { status: "VERIFYING", phase: "verify", verifyAt: null, verifyAttempts: { increment: 1 } } }),
-  ]);
 }
 
 /** Итог проверки словами: с 0.1.6 агент считает пины в «Scheduled Pins» на вкладке Created профиля. */
@@ -286,7 +318,7 @@ function localNow(tz: string, now = new Date()): { time: string; day: string } {
 
 /**
  * Сторож и расписание (крон воркера, раз в минуту): агенты офлайн, просроченные аренды — в очередь,
- * VERIFY_WAIT → задания проверки, расписание агентов → запуск на сегодня.
+ * VERIFY_WAIT → следующий шаг проверки, расписание агентов → запуск на сегодня.
  */
 export async function uploaderTick(now = new Date()): Promise<{ stale: number; verify: number; scheduled: number }> {
   await prisma.uplAgent.updateMany({ where: { status: { not: "offline" }, OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: new Date(now.getTime() - OFFLINE_SEC * 1000) } }] }, data: { status: "offline", state: "не на связи" } });
@@ -300,7 +332,10 @@ export async function uploaderTick(now = new Date()): Promise<{ stale: number; v
   }
 
   const waiting = await prisma.uplRun.findMany({ where: { status: "VERIFY_WAIT", verifyAt: { lte: now }, stopRequested: false } });
-  for (const run of waiting) await startVerify(run);
+  for (const run of waiting) await advanceVerify(run, now.getTime());
+  // Запуск «проверяется», а открытых проверок нет (два задания закрылись разом) — подтолкнуть.
+  const stuck = await prisma.uplRun.findMany({ where: { status: "VERIFYING", phase: "verify", updatedAt: { lt: new Date(now.getTime() - 5 * 60_000) }, tasks: { none: { phase: "verify", status: { in: ["QUEUED", "LEASED"] } } } }, select: { id: true } });
+  for (const r of stuck) await settleRun(r.id);
 
   let scheduled = 0;
   const agents = await prisma.uplAgent.findMany({ where: { revokedAt: null, status: { not: "offline" } } });

@@ -130,7 +130,7 @@ export default async function UploaderSettingsPage({ searchParams }: { searchPar
           })}</div>
           <div className="help mt-3">Как получить токен: 1) на oauth.yandex.ru создайте приложение («Для доступа к API или отладки»), в правах отметьте «Яндекс Метрика → Получение статистики, чтение параметров своих и доверенных счётчиков»; 2) откройте в браузере, где вошли в нужный аккаунт Яндекса, адрес <code>https://oauth.yandex.ru/authorize?response_type=token&amp;client_id=ИДЕНТИФИКАТОР_ПРИЛОЖЕНИЯ</code> и разрешите доступ; 3) скопируйте выданный токен сюда.</div>
         </Card>
-        <Card title="Поведение агента («как человек»)" description="Диапазоны «от–до»: агент каждый раз берёт случайное значение. Проверка истории: через сколько минут после конца заливки и как часто повторять, если Pinterest ещё обрабатывает.">
+        <Card title="Поведение агента («как человек»)" description="Диапазоны «от–до»: агент каждый раз берёт случайное значение.">
           <ActionForm action={saveSettingsAction} className="space-y-3">
             <fieldset disabled={!admin} className="space-y-3">
               <div className="grid gap-2 sm:grid-cols-2">
@@ -142,9 +142,7 @@ export default async function UploaderSettingsPage({ searchParams }: { searchPar
               </div>
               <label className="flex items-center gap-1.5 text-[13.5px]"><input type="checkbox" name="browseFeed" defaultChecked={h.browseFeed} /> Перед загрузкой прокрутить ленту Pinterest</label>
               <div className="grid gap-2 sm:grid-cols-3">
-                <Field label="Проверка через, мин"><input name="verifyDelayMin" type="number" min={1} max={240} className="input" defaultValue={s.verifyDelayMin} /></Field>
-                <Field label="Повтор проверки через, мин"><input name="verifyRetryMin" type="number" min={5} max={720} className="input" defaultValue={s.verifyRetryMin} /></Field>
-                <Field label="Окно проверки"><div className="help pt-2">до 2 ч после заливки; пинов нет — большое предупреждение</div></Field>
+                <Field label="Проверка пинов"><div className="help pt-2">через 2 ч и через 3,5 ч после заливки сайта; пусто — через 4 ч файл заливается заново, один раз в день</div></Field>
               </div>
               <Field label="Адрес страницы массовой загрузки Pinterest (если пусто — агент находит сам)" hint="Если Pinterest поменял адрес, впишите новый сюда — агент возьмёт его без обновления.">
                 <input name="bulkUrl" className="input font-mono text-[12.5px]" defaultValue={s.bulkUrl ?? ""} placeholder="https://www.pinterest.com/…" />
