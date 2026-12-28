@@ -327,7 +327,7 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
         },
       });
       if (prep.cards === "db") return { data: { topic: c.topic, photos: saved }, note: `карточки из базы (без зрения): свободных фото темы ${r.pool}, просмотрено ${r.checked}, без разбора ${r.noData}, адрес не открылся ${r.rejected}, взято ${saved.length}`, model: "" };
-      return { data: { topic: c.topic, photos: saved }, note: `свободных фото темы ${r.pool}, показано модели ${r.checked}, отклонено ${r.rejected}${r.judged ? `, контролёр отклонил ${r.judged}` : ""}${r.dupes ? `, повторов кадра ${r.dupes}` : ""}, взято ${saved.length}`, model: L6 };
+      return { data: { topic: c.topic, photos: saved }, note: `свободных фото темы ${r.pool}, показано модели ${r.checked}, отклонено ${r.rejected}${r.judged ? `, контролёр отклонил ${r.judged}` : ""}${r.softUsed ? `, из запаса «частично по теме» взято ${r.softUsed}` : ""}${r.dupes ? `, повторов кадра ${r.dupes}` : ""}, взято ${saved.length}`, model: L6 };
     }
     case "tags": {
       const r = await stepTag({ cfg, ps: data.photos ?? [], call: c.call });

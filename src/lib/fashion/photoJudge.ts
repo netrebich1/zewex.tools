@@ -39,9 +39,15 @@ const MIN_SCORE: Record<string, number> = { nails: 5 };
 export const judgePrompt = (vertical: string, en: string): string => (vertical === "hair-color" ? strictPrompt(vertical, en) : scorePrompt(vertical, en));
 
 /** Вердикт по ответу модели: ok — фото идёт дальше (на карточку); иначе причина для списка отклонённых. */
-export function judgeVerdict(vertical: string, json: unknown): { ok: boolean; reason: string } {
+/**
+ * soft — «частично по теме» (только окрашивание, 28.12.2026, слово владельца): фото не отклоняется, а идёт в запас и берётся,
+ * если фото «точно по теме» на статью не хватило. Замер на 53 фото: с «частично» проходит 20 хороших из 26 против 11, но и
+ * 8 плохих из 21 против 1 — поэтому запас, а не общий допуск. Тема «медовий колір волосся» без запаса не набрала 15 фото.
+ */
+export function judgeVerdict(vertical: string, json: unknown): { ok: boolean; soft: boolean; reason: string } {
   const j = (json && typeof json === "object" ? json : {}) as Record<string, unknown>;
   const ok = vertical === "hair-color" ? String(j.fit ?? "").toLowerCase() === "yes" : Number(j.score) >= (MIN_SCORE[vertical] ?? 4);
   const why = String(j.why ?? "").trim(), see = String(j.see ?? "").trim();
-  return { ok, reason: ok ? "" : `контролёр: ${why || "не по теме"}${see ? ` (на фото: ${see})` : ""}`.slice(0, 300) };
+  const soft = !ok && vertical === "hair-color" && String(j.fit ?? "").toLowerCase() === "partly";
+  return { ok, soft, reason: ok ? "" : `контролёр: ${why || "не по теме"}${see ? ` (на фото: ${see})` : ""}`.slice(0, 300) };
 }
