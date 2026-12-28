@@ -122,7 +122,9 @@ export function uploadPlan(a: Pick<FashionArticle, "id" | "vertical" | "title" |
   });
   const cover = { filename: mediaName(slug, "cover", a.id), from: coverKs(art).map((k) => ph.get(k)?.url ?? "").filter(Boolean), alt: clip(title, 200) };
   const excerpt = data.meta?.seoDesc || clip(String(art.w1.intro ?? "").replace(/\s+/g, " ").trim(), 155);
-  const focus = String(data.keys?.main || a.ukKey);
+  // Ключевая фраза Yoast у статей с годом — с годом (FASHION_DESC_YEAR=on, слово владельца 28.12.2026).
+  const focus0 = String(data.keys?.main || a.ukKey);
+  const focus = process.env.FASHION_DESC_YEAR === "on" && data.q3cfg?.year && focus0 && !/20\d\d/.test(focus0) ? `${focus0} 2027` : focus0;
   return {
     title, slug, excerpt, focus, files, cover, coverKs: coverKs(art), meta: yoastMeta(data.meta, focus, excerpt),
     content: (urlOf) => `${articleMarker(a.id)}\n${articleWpBody({ niche: a.vertical, art, photos, plan, urlOf, themeToc: !!site.themeToc, links: linksOf(a) })}`,
