@@ -11,7 +11,7 @@ export function classifyAiError(status: number, message: string): ClassifiedErro
   const m = (message || "").toLowerCase();
   const msg = (message || `HTTP ${status}`).slice(0, 500);
   // Баланс раньше авторизации: laozhang отвечает на исчерпанную квоту 403 «配额不足».
-  if (status === 402 || /insufficient_quota|insufficient credits|no credits|exceeded your current quota|billing hard limit|payment required|balance is insufficient|not enough balance|配额不足|余额不足/.test(m)) {
+  if (status === 402 || /insufficient_quota|insufficient credits|credit balance is too low|no credits|exceeded your current quota|billing hard limit|payment required|balance is insufficient|not enough balance|配额不足|余额不足/.test(m)) {
     return { code: "no_credits", kind: "fatal_run", message: msg };
   }
   // Отказ по правилам контента — раньше проверки ключа: OpenRouter отдаёт «Gemini blocked the request: PROHIBITED_CONTENT»

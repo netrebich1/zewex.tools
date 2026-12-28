@@ -34,6 +34,8 @@ enum Adapter {
   SERPAPI
   /// Прокси профилей Dolphin (заливка в Pinterest): только баланс и починка прокси, не слоты
   PROXYLINE
+  /// Claude API (Anthropic), родной вход /v1/messages: запрос в формате OpenAI переводится в src/lib/adapters.ts
+  ANTHROPIC
 }
 
 enum Capability {
@@ -245,6 +247,11 @@ model ApiKey {
   /// Текущий остаток = balanceUsd − расход по журналу через этот ключ с balanceAt (src/lib/balances.ts).
   balanceUsd      Float?
   balanceAt       DateTime?
+  /// Бесплатные кредиты подписки (Claude Max/Ultra: $100/$200 в месяц), которые сгорают в creditExpiresAt (28.12.2026).
+  /// Когда срок прошёл, остаток сам вписывается заново суммой creditMonthlyUsd, срок сдвигается на месяц (balances.renewCredits).
+  /// Из нескольких ключей одного уровня портал берёт тот, у кого кредиты сгорают раньше и остаток ещё есть (resolve.ts).
+  creditMonthlyUsd Float?
+  creditExpiresAt  DateTime?
   notes           String?
   lastCheckedAt   DateTime?
   lastCheckOk     Boolean?

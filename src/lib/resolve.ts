@@ -22,7 +22,7 @@ export type ResolvedBinding = {
   binding: (Binding & {
     provider: { id: string; slug: string; name: string; adapter: Adapter; authType: AuthType; baseUrl: string; kind: ProviderKind };
     model: { id: string; modelId: string; name: string; inputPrice: number | null; outputPrice: number | null; unitPrice: number | null } | null;
-    apiKey: { id: string; label: string; secretHint: string; status: KeyStatus; monthlyLimitUsd: number | null; ownerId: string | null };
+    apiKey: { id: string; label: string; secretHint: string; status: KeyStatus; monthlyLimitUsd: number | null; ownerId: string | null; creditExpiresAt: Date | null; balanceUsd: number | null; balanceAt: Date | null };
   }) | null;
   steps: ResolveStep[];
   slot: { id: string; key: string; name: string; capability: Capability; projectId: string };
@@ -34,8 +34,27 @@ export type ResolvedBinding = {
 const include = {
   provider: { select: { id: true, slug: true, name: true, adapter: true, authType: true, baseUrl: true, kind: true } },
   model: { select: { id: true, modelId: true, name: true, inputPrice: true, outputPrice: true, unitPrice: true } },
-  apiKey: { select: { id: true, label: true, secretHint: true, status: true, monthlyLimitUsd: true, ownerId: true } },
+  apiKey: { select: { id: true, label: true, secretHint: true, status: true, monthlyLimitUsd: true, ownerId: true, creditExpiresAt: true, balanceUsd: true, balanceAt: true } },
 } as const;
+
+/**
+ * Несколько ключей с бесплатными кредитами подписки (Claude, 28.12.2026): деньги каждого ключа сгорают в свой срок,
+ * поэтому берётся ключ, у которого кредиты сгорают раньше и остаток ещё больше $0,50. Ключи с пустым остатком
+ * пропускаются (иначе пошли бы купленные деньги организации); если пусты все — правило не берётся.
+ * Остатки кэшируются на 60 с: выбор ключа идёт на каждом вызове.
+ */
+const remainingCache = new Map<string, { at: number; value: number | null }>();
+async function creditPick<T extends { apiKey: { id: string; creditExpiresAt: Date | null; balanceUsd: number | null; balanceAt: Date | null } }>(list: T[]): Promise<T[] | null> {
+  if (!list.some((b) => b.apiKey.creditExpiresAt)) return null;
+  const { manualBalances } = await import("./balances");
+  const stale = list.filter((b) => { const c = remainingCache.get(b.apiKey.id); return !c || Date.now() - c.at > 60_000; });
+  if (stale.length) {
+    const m = await manualBalances(stale.map((b) => ({ id: b.apiKey.id, balanceUsd: b.apiKey.balanceUsd, balanceAt: b.apiKey.balanceAt })));
+    for (const b of stale) remainingCache.set(b.apiKey.id, { at: Date.now(), value: m.get(b.apiKey.id)?.remaining ?? null });
+  }
+  const left = list.filter((b) => { const r = remainingCache.get(b.apiKey.id)?.value; return r == null || r > 0.5; });
+  return left.sort((a, b) => (a.apiKey.creditExpiresAt?.getTime() ?? Infinity) - (b.apiKey.creditExpiresAt?.getTime() ?? Infinity));
+}
 
 /**
  * Правила одного уровня, между которыми делится нагрузка: у командных уровней — только первая команда
@@ -91,6 +110,11 @@ export async function resolveBinding(userId: string, slotId: string, teamId?: st
     }
     steps.push({ scope, label, matched: usable.length > 0 });
     const sameLevel = levelCandidates(usable, scope, teamIds, slot.preferProviders);
+    const byCredit = await creditPick(sameLevel);
+    if (byCredit) {
+      if (!byCredit.length) warnings.push(`${label}: у всех ключей кончились бесплатные кредиты, правило пропущено`);
+      return byCredit[0] ?? null;
+    }
     // Несколько ключей одного провайдера: нагрузка распределяется случайно между ними
     return sameLevel[Math.floor(Math.random() * sameLevel.length)] ?? null;
   };

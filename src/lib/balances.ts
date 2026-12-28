@@ -153,9 +153,46 @@ export type ManualBalance = {
   remaining: number;
 };
 
+/** Тот же день следующего месяца (31 января → 28/29 февраля). */
+function nextMonth(d: Date): Date {
+  const n = new Date(d);
+  const day = n.getUTCDate();
+  n.setUTCDate(1);
+  n.setUTCMonth(n.getUTCMonth() + 1);
+  const last = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth() + 1, 0)).getUTCDate();
+  n.setUTCDate(Math.min(day, last));
+  return n;
+}
+
+/**
+ * Продление бесплатных кредитов подписки (Claude Ultra $200/мес. и т. п.): у ключа прошёл срок creditExpiresAt — старый
+ * остаток сгорел, новый месяц начинается с суммы creditMonthlyUsd. Остаток вписывается заново на дату продления,
+ * срок сдвигается на месяц (и дальше, если портал долго не заглядывал). Вызывается при подсчёте остатков и выборе ключа.
+ */
+export async function renewCredits(keyIds?: string[]): Promise<number> {
+  const now = new Date();
+  const due = await prisma.apiKey.findMany({
+    where: { creditMonthlyUsd: { not: null }, creditExpiresAt: { lt: now }, ...(keyIds ? { id: { in: keyIds } } : {}) },
+    select: { id: true, label: true, creditMonthlyUsd: true, creditExpiresAt: true },
+  });
+  for (const k of due) {
+    let start = k.creditExpiresAt!;
+    let next = nextMonth(start);
+    while (next < now) { start = next; next = nextMonth(next); }
+    await prisma.apiKey.update({ where: { id: k.id }, data: { balanceUsd: k.creditMonthlyUsd!, balanceAt: start, creditExpiresAt: next } });
+    console.log(`[keys] ${k.label}: credits renewed $${k.creditMonthlyUsd} until ${next.toISOString()}`);
+  }
+  return due.length;
+}
+
 /** Ручные остатки ключей: вписанная сумма минус расход по журналу портала с момента ввода. */
 export async function manualBalances(keys: { id: string; balanceUsd: number | null; balanceAt: Date | null }[]): Promise<Map<string, ManualBalance>> {
   const out = new Map<string, ManualBalance>();
+  // Срок кредитов прошёл — сначала продлеваем и перечитываем остаток (иначе показали бы сгоревшие деньги).
+  if (await renewCredits(keys.map((k) => k.id))) {
+    const fresh = new Map((await prisma.apiKey.findMany({ where: { id: { in: keys.map((k) => k.id) } }, select: { id: true, balanceUsd: true, balanceAt: true } })).map((k) => [k.id, k]));
+    keys = keys.map((k) => ({ ...k, ...(fresh.get(k.id) ?? {}) }));
+  }
   await Promise.all(keys.map(async (k) => {
     if (k.balanceUsd == null || !k.balanceAt) return;
     const since = { apiKeyId: k.id, createdAt: { gte: k.balanceAt } };

@@ -15,7 +15,13 @@ import { parseJsonLenient } from "@/lib/pins/ai/json";
 import type { CallResult, ContentPart } from "./engine/core";
 
 export const PROJECT_SLUG = "fashion";
-export type FashionSlot = "text_main" | "vision";
+export type FashionSlot = "text_main" | "vision" | "claude";
+/**
+ * Модель шага «claude:<id>» (28.12.2026) идёт напрямую в Claude API через слот «claude» и ключ Claude (Anthropic) команды —
+ * свой ключ команды или общий, подключённый к ней на странице ключа. Остальные модели — как раньше, через OpenRouter.
+ */
+export const CLAUDE_PREFIX = "claude:";
+export const isClaudeModel = (model: string) => model.startsWith(CLAUDE_PREFIX);
 export type AiCtx = { userId: string; teamId: string; refId?: string };
 
 /**
@@ -56,7 +62,14 @@ export async function resolveFashionSlot(ctx: { userId: string; teamId: string }
   if (!r.ok) throw new FashionAiError(`${r.error} Fashion генератор работает только на ключе OpenRouter своей команды.`, r.status, true);
   const b = r.value.binding;
   const key = await prisma.apiKey.findUnique({ where: { id: b.apiKey.id }, select: { teamId: true } });
-  if (key?.teamId !== ctx.teamId) throw new FashionAiError("Для Fashion генератора у команды нет своего ключа: подключите ключ OpenRouter команды к инструменту на странице ключа.", 409, true);
+  // Свой ключ команды — или общий ключ (без команды), который администратор подключил именно к этой команде.
+  const sharedForTeam = key != null && key.teamId == null && b.teamId === ctx.teamId;
+  if (slot === "claude") {
+    if (b.provider.adapter !== "ANTHROPIC") throw new FashionAiError(`Для шагов на Claude у команды нет ключа Claude: подключите ключ Claude (Anthropic) к команде и к «Fashion генератору» на странице ключа.`, 409, true);
+    if (key?.teamId !== ctx.teamId && !sharedForTeam) throw new FashionAiError("Ключ Claude не подключён к этой команде: отметьте команду на странице ключа.", 409, true);
+    return r.value;
+  }
+  if (key?.teamId !== ctx.teamId && !sharedForTeam) throw new FashionAiError("Для Fashion генератора у команды нет своего ключа: подключите ключ OpenRouter команды к инструменту на странице ключа.", 409, true);
   if (!isOpenRouter(b.provider)) throw new FashionAiError(`Правило слота «${r.value.slot.name}» ведёт на ${b.provider.name}, а генератор работает через OpenRouter: поправьте правило на странице проекта.`, 409, true);
   return r.value;
 }
@@ -81,7 +94,9 @@ export async function callJson(ctx: AiCtx, model: string, system: string, user: 
   const think = opts.effort && opts.effort !== "none" ? opts.effort : "";
   let spent = 0;
   let last: FashionAiError | null = null;
-  const useFlex = FLEX_ON && model.startsWith("openai/");
+  const claude = isClaudeModel(model);
+  if (claude) slot = "claude";
+  const useFlex = !claude && FLEX_ON && model.startsWith("openai/");
   // Сколько ждать flex: общая настройка, либо своё число минут у вызова (0 — не ждать: flex первым, обычный тариф в том же запросе).
   const flexWaitMs = typeof opts.flexWaitMin === "number" ? Math.max(0, opts.flexWaitMin) * 60_000 : FLEX_WAIT_MS;
   const flexUntil = useFlex && flexWaitMs ? started + flexWaitMs : 0;
@@ -110,8 +125,11 @@ export async function callJson(ctx: AiCtx, model: string, system: string, user: 
         userId: ctx.userId,
         projectSlug: PROJECT_SLUG,
         slotKey: slot,
-        payload: { messages, temperature, max_tokens: maxTokens + (think ? 6000 : 0), response_format: { type: "json_object" }, reasoning: { effort: think || "none" }, ...(useFlex ? { provider: patient ? FLEX_ONLY : FLEX_ROUTE } : {}) },
-        model: `openrouter:${model}`,
+        // Claude: рассуждения у моделей 5.x включены всегда и входят в max_tokens — запас 8000 токенов; глубина — effort («none» → low).
+        payload: claude
+          ? { messages, max_tokens: maxTokens + 8000, response_format: { type: "json_object" }, reasoning: { effort: think || "none" } }
+          : { messages, temperature, max_tokens: maxTokens + (think ? 6000 : 0), response_format: { type: "json_object" }, reasoning: { effort: think || "none" }, ...(useFlex ? { provider: patient ? FLEX_ONLY : FLEX_ROUTE } : {}) },
+        model: claude ? `anthropic:${model.slice(CLAUDE_PREFIX.length)}` : `openrouter:${model}`,
         timeoutMs: patient || think ? FLEX_TIMEOUT_MS : TIMEOUT_MS,
         meta: { teamId: ctx.teamId, refId: ctx.refId },
         pre,

@@ -12,10 +12,19 @@ const providers = [
   { slug: "dataforseo", name: "DataForSEO", kind: "DATA", adapter: "DATAFORSEO", authType: "BASIC", baseUrl: "https://api.dataforseo.com/v3", modelsEndpoint: null, docsUrl: "https://docs.dataforseo.com/v3/", order: 5 },
   { slug: "serpapi", name: "SerpAPI", kind: "DATA", adapter: "SERPAPI", authType: "QUERY", baseUrl: "https://serpapi.com", modelsEndpoint: null, docsUrl: "https://serpapi.com/search-api", order: 6 },
   // Прокси профилей Dolphin (заливка в Pinterest): командный ключ → баланс в шапке и автопочинка прокси (src/lib/uploader/proxy.ts).
+  // Claude API напрямую (28.12.2026): ключи из кабинета platform.claude.com, остаток вписывается вручную (у API нет баланса по ключу).
+  { slug: "anthropic", name: "Claude (Anthropic)", kind: "LLM", adapter: "ANTHROPIC", authType: "BEARER", baseUrl: "https://api.anthropic.com/v1", modelsEndpoint: "models", docsUrl: "https://platform.claude.com/docs", order: 8 },
   { slug: "proxyline", name: "Proxyline", kind: "DATA", adapter: "PROXYLINE", authType: "QUERY", baseUrl: "https://panel.proxyline.net/api", modelsEndpoint: null, docsUrl: "https://panel.proxyline.net/dev/", order: 7 },
 ];
 
 const manualModels = {
+  // Цены $ за 1 млн токенов: platform.claude.com/docs/en/about-claude/pricing (28.12.2026).
+  anthropic: [
+    { modelId: "claude-sonnet-5-6", name: "Claude Sonnet 5.6", capabilities: "CHAT", inputPrice: 2, outputPrice: 10, contextLength: 1000000 },
+    { modelId: "claude-opus-5-6", name: "Claude Opus 5.6", capabilities: "CHAT", inputPrice: 4, outputPrice: 20, contextLength: 1000000 },
+    { modelId: "claude-haiku-5-5", name: "Claude Haiku 5.5", capabilities: "CHAT", inputPrice: 0.1, outputPrice: 0.5, contextLength: 200000 },
+    { modelId: "claude-fable-5-2", name: "Claude Fable 5.2", capabilities: "CHAT", inputPrice: 8, outputPrice: 40, contextLength: 1000000 },
+  ],
   perplexity: [
     { modelId: "sonar", name: "Sonar", capabilities: "CHAT", inputPrice: 1, outputPrice: 1, contextLength: 128000 },
     { modelId: "sonar-pro", name: "Sonar Pro", capabilities: "CHAT", inputPrice: 3, outputPrice: 15, contextLength: 200000 },
@@ -60,6 +69,7 @@ const defaults = {
   // gpt-image-2 у OpenAI тарифицируется по токенам: текст запроса $5, готовая картинка $30 за 1M (цена «за картинку» давала неверный расход).
   openai: { chat: ["gpt-4.1-mini", "GPT-4.1 mini", 0.4, 1.6], image: ["gpt-image-2", "GPT Image 2", 5, 30, null] },
   perplexity: { chat: ["sonar", "Sonar", 1, 1] },
+  anthropic: { chat: ["claude-sonnet-5-6", "Claude Sonnet 5.6", 2, 10] },
 };
 for (const [slug, d] of Object.entries(defaults)) {
   const provider = await prisma.provider.findUnique({ where: { slug } });
@@ -557,6 +567,13 @@ if (discoveryFashion) {
     where: { projectId_key: { projectId: fashionProject.id, key: "vision" } },
     update: {},
     create: { projectId: fashionProject.id, key: "vision", name: "Карточки фото (зрение)", capability: "CHAT", description: "Модель смотрит каждое фото статьи и описывает, что на нём видно; фото не по теме отсеиваются (openai/gpt-6-luna)", preferProviders: "openrouter" },
+  });
+  // Шаги на Claude (28.12.2026): модель «claude:<id>» идёт через этот слот, правило — ключ Claude (Anthropic) команды или общий,
+  // подключённый к команде на странице ключа. Правило создаётся там же, при подключении ключа к «Fashion генератору».
+  await prisma.slot.upsert({
+    where: { projectId_key: { projectId: fashionProject.id, key: "claude" } },
+    update: {},
+    create: { projectId: fashionProject.id, key: "claude", name: "Claude (Anthropic)", capability: "CHAT", description: "Шаги генератора на моделях Claude (claude:…): ключ Claude, подключённый к команде", preferProviders: "anthropic" },
   });
   const orFashion = await prisma.provider.findUnique({ where: { slug: "openrouter" } });
   if (orFashion && fashionText) {

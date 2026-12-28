@@ -361,6 +361,37 @@ export async function createKey(_p: FormState, f: FormData): Promise<FormState> 
  * дальше портал вычитает расход через ключ. `mode=set` — вписать остаток заново (сверка; пустое поле убирает учёт),
  * `mode=topup` — прибавить пополнение к текущему остатку.
  */
+/**
+ * Бесплатные кредиты подписки на ключе (Claude Max/Ultra, 28.12.2026): сколько даётся в месяц и когда сгорает текущая порция
+ * (дата из кабинета platform.claude.com → Billing → Promotional credits). Сохранение вписывает остаток = месячная сумма
+ * (или сумма из поля «Сейчас осталось»), дальше портал вычитает расход и сам продлевает кредиты после срока.
+ */
+export async function setKeyCredits(_p: FormState, f: FormData): Promise<FormState> {
+  const me = await requireUser();
+  const id = str(f, "id");
+  const key = await prisma.apiKey.findUnique({ where: { id }, include: { provider: { select: { slug: true, kind: true, name: true } } } });
+  if (!key) return { error: "Ключ не найден" };
+  if (!canManageKey(me, key)) return { error: "Нет прав" };
+  if (!manualBalanceProvider(key.provider)) return { error: `${key.provider.name} сам сообщает остаток` };
+  const monthly = parseNumber(f.get("monthly"));
+  const left = parseNumber(f.get("left"));
+  const until = str(f, "until");
+  if (!str(f, "monthly")) {
+    await prisma.apiKey.update({ where: { id }, data: { creditMonthlyUsd: null, creditExpiresAt: null } });
+    revalidatePath(`/keys/${id}`);
+    return { ok: "Кредиты подписки на этом ключе больше не учитываются" };
+  }
+  if (monthly == null || monthly <= 0) return { error: "Укажите, сколько кредитов даётся в месяц, например 200" };
+  const exp = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(until) ? new Date(`${until}T12:00:00Z`) : null;
+  if (!exp || Number.isNaN(exp.getTime())) return { error: "Укажите дату, когда сгорают кредиты (Expires on в кабинете)" };
+  if (exp < new Date()) return { error: "Эта дата уже прошла: впишите срок текущей порции кредитов" };
+  const now = left != null && left >= 0 ? left : monthly;
+  await prisma.apiKey.update({ where: { id }, data: { creditMonthlyUsd: monthly, creditExpiresAt: exp, balanceUsd: now, balanceAt: new Date() } });
+  revalidatePath(`/keys/${id}`);
+  revalidatePath("/keys");
+  return { ok: `Записано: $${now} до ${until}, дальше по $${monthly} в месяц` };
+}
+
 export async function setKeyBalance(_p: FormState, f: FormData): Promise<FormState> {
   const me = await requireUser();
   const id = str(f, "id");
@@ -482,7 +513,7 @@ export async function testKey(_p: FormState, f: FormData): Promise<FormState> {
   if (!canManageKey(me, key)) return { error: "Нет прав" };
   // Чатовые провайдеры отдают список моделей и при нулевом балансе: проверяем настоящим запросом (как автопроверка),
   // иначе пустой ключ показывается «работает» и включается обратно (ключ alexandrzewex 2026-10-23).
-  const check = key.provider.adapter === "OPENAI_COMPAT"
+  const check = key.provider.adapter === "OPENAI_COMPAT" || key.provider.adapter === "ANTHROPIC"
     ? await probeKey(key.id)
     : await checkKey(key.provider, decryptSecret(key.secretEnc), await probeModelFor(key.providerId));
   // Ключ, который портал выключил сам (нет баланса / отклонён провайдером — `disableKey`), после успешной проверки снова включается.
@@ -493,7 +524,7 @@ export async function testKey(_p: FormState, f: FormData): Promise<FormState> {
     console.log(`[keys] ${key.label} re-enabled after a successful check by ${me.email}`);
     await clearZeroBalanceAfterHeal(key.id);
   }
-  if (!check.ok && /no credits|insufficient_quota|exceeded your current quota|配额不足|insufficient credits/i.test(check.note)) await zeroManualBalance(key.id);
+  if (!check.ok && /no credits|credit balance is too low|insufficient_quota|exceeded your current quota|配额不足|insufficient credits/i.test(check.note)) await zeroManualBalance(key.id);
   revalidatePath(`/keys/${id}`);
   return check.ok ? { ok: reenable ? `${check.note}. Ключ снова включён (его выключал портал автоматически).` : check.note } : { error: check.note };
 }

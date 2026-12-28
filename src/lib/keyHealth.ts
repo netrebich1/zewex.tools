@@ -20,7 +20,7 @@ export async function probeKey(apiKeyId: string): Promise<Probe> {
   if (!key) return { ok: false, note: "Ключ не найден", conclusive: true };
   const p = key.provider;
   const secret = decryptSecret(key.secretEnc);
-  if (p.adapter !== "OPENAI_COMPAT") {
+  if (p.adapter !== "OPENAI_COMPAT" && p.adapter !== "ANTHROPIC") {
     const c = await checkKey(p, secret);
     return { ...c, conclusive: true };
   }

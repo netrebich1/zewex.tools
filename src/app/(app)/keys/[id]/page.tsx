@@ -7,7 +7,7 @@ import type { KeyOwnerOption } from "@/components/KeyOwnerFields";
 import { Alert, Badge, Card, Field, PageHeader } from "@/components/ui";
 import { ActionForm } from "@/components/ActionForm";
 import { SubmitButton } from "@/components/ui/SubmitButton";
-import { assignKeyUsage, deleteKey, enableKey, setKeyBalance, testKey, updateKey } from "@/actions/admin";
+import { assignKeyUsage, deleteKey, enableKey, setKeyBalance, setKeyCredits, testKey, updateKey } from "@/actions/admin";
 import { manualBalanceProvider, manualBalances } from "@/lib/balances";
 import { CAPABILITY_LABELS, SCOPE_LABELS, fmtDate, fmtMoney, monthStart } from "@/lib/utils";
 
@@ -185,6 +185,25 @@ export default async function KeyPage({ params }: { params: Promise<{ id: string
                     </Field>
                   ) : <input type="hidden" name="mode" value="set" />}
                   <SubmitButton className="btn-ghost w-full" pendingText="Сохраняю…">{balance ? "Сохранить" : "Записать остаток"}</SubmitButton>
+                </ActionForm>
+              )}
+            </Card>
+          )}
+          {tracksBalance && (key.creditExpiresAt || (canEdit && key.provider.slug === "anthropic")) && (
+            <Card title="Бесплатные кредиты подписки" description="Claude Max/Ultra дают кредиты на API каждый месяц, остаток сгорает в срок. Из нескольких таких ключей портал берёт тот, у кого кредиты сгорают раньше, а пустые пропускает.">
+              {key.creditExpiresAt && (
+                <dl className="mb-3 space-y-1.5 text-[14px]">
+                  <div className="flex justify-between gap-3"><dt className="text-muted">В месяц</dt><dd>{fmtMoney(key.creditMonthlyUsd ?? 0)}</dd></div>
+                  <div className="flex justify-between gap-3"><dt className="text-muted">Сгорают</dt><dd>{fmtDate(key.creditExpiresAt)}</dd></div>
+                  {balance && <div className="flex justify-between gap-3"><dt className="text-muted">Осталось потратить</dt><dd className="font-semibold">{fmtMoney(Math.max(0, balance.remaining))}</dd></div>}
+                </dl>
+              )}
+              {canEdit && (
+                <ActionForm action={setKeyCredits} hidden={{ id: key.id }} className={key.creditExpiresAt ? "space-y-3 border-t border-line pt-4" : "space-y-3"}>
+                  <Field label="Кредитов в месяц, $" hint="Пустое поле выключает учёт кредитов"><input name="monthly" className="input" inputMode="decimal" defaultValue={key.creditMonthlyUsd ?? 200} /></Field>
+                  <Field label="Сгорают (Expires on)" hint="platform.claude.com → Billing → Promotional credits"><input name="until" type="date" className="input" defaultValue={key.creditExpiresAt ? key.creditExpiresAt.toISOString().slice(0, 10) : ""} /></Field>
+                  <Field label="Сейчас осталось, $ (необязательно)" hint="Пусто — вся месячная сумма"><input name="left" className="input" inputMode="decimal" /></Field>
+                  <SubmitButton className="btn-ghost w-full" pendingText="Сохраняю…">Сохранить</SubmitButton>
                 </ActionForm>
               )}
             </Card>

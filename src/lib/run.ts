@@ -2,7 +2,7 @@ import { prisma } from "./db";
 import { decryptSecret } from "./crypto";
 import { resolveBinding, type ResolvedBinding } from "./resolve";
 import type { Capability } from "@prisma/client";
-import { isOpenRouter, runProvider, type RunInput } from "./adapters";
+import { claudePrice, isOpenRouter, runProvider, type RunInput } from "./adapters";
 import { monthStart } from "./utils";
 
 export type RunRequest = {
@@ -123,6 +123,11 @@ export async function runSlot(req: RunRequest): Promise<RunResponse> {
     modelId = wanted.model;
     const known = await prisma.model.findUnique({ where: { providerId_modelId: { providerId: b.provider.id, modelId } }, select: { id: true, modelId: true, name: true, inputPrice: true, outputPrice: true, unitPrice: true } });
     modelRow = known ?? { id: "", modelId, name: modelId, inputPrice: null, outputPrice: null, unitPrice: null };
+  }
+  // Claude: модели нет в списке провайдера или у неё не вписана цена — берём официальную цену, иначе расход не посчитается.
+  if (b.provider.adapter === "ANTHROPIC" && modelRow && modelRow.inputPrice == null && modelRow.outputPrice == null) {
+    const price = claudePrice(modelId);
+    if (price) modelRow = { ...modelRow, inputPrice: price.input, outputPrice: price.output };
   }
 
   let input: RunInput;
