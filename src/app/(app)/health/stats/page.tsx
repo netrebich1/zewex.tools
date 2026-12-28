@@ -28,6 +28,9 @@ type Day = {
   sleepMin: number | null; deep: number | null; rem: number | null; light: number | null; needMin: number | null; perf: number | null;
   strain: number | null; out: number | null; workoutKcal: number; eaten: number | null; protein: number | null; partial: boolean; weight: number | null;
   minutes: Record<string, number>;
+  /** Расход незавершённых суток на момент последнего сбора (сегодня) */
+  outNow: number | null;
+  wk: { name: string; min: number; kcal: number }[];
 };
 
 /** Дашборд «Здоровья»: Whoop (восстановление, сон, нагрузка, расход), питание и вес за период. Только владелец раздела. */
@@ -48,14 +51,14 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
   const days: Day[] = [];
   const map = new Map<string, Day>();
   for (let d = from; d <= today; d = addDays(d, 1)) {
-    const x: Day = { day: d, worn: false, recovery: null, hrv: null, rhr: null, sleepMin: null, deep: null, rem: null, light: null, needMin: null, perf: null, strain: null, out: null, workoutKcal: 0, eaten: null, protein: null, partial: false, weight: null, minutes: {} };
+    const x: Day = { day: d, worn: false, recovery: null, hrv: null, rhr: null, sleepMin: null, deep: null, rem: null, light: null, needMin: null, perf: null, strain: null, out: null, workoutKcal: 0, eaten: null, protein: null, partial: false, weight: null, minutes: {}, outNow: null, wk: [] };
     days.push(x); map.set(d, x);
   }
   for (const w of whoop) {
     const d = map.get(w.day);
     if (!d) continue;
     if (w.kind === "recovery") { d.recovery = w.recovery; d.hrv = w.hrv; d.rhr = w.rhr; }
-    else if (w.kind === "cycle") { d.worn = true; d.strain = w.strain; if (w.end && (w.kcal ?? 0) > 0) d.out = w.kcal; }
+    else if (w.kind === "cycle") { d.worn = true; d.strain = w.strain; if (w.end && (w.kcal ?? 0) > 0) d.out = w.kcal; else if (!w.end) d.outNow = w.kcal; }
     else if (w.kind === "sleep" && !w.nap && (w.sleepMin ?? 0) >= (d.sleepMin ?? 0)) {
       const sc = obj(obj(w.data).score), st = obj(sc.stage_summary), need = obj(sc.sleep_needed);
       const ms = (v: unknown) => { const x = n0(v); return x == null ? null : x / 60_000; };
@@ -66,6 +69,7 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
       const g = group(w.sport);
       d.minutes[g] = (d.minutes[g] ?? 0) + (w.end ? (w.end.getTime() - w.start.getTime()) / 60_000 : 0);
       d.workoutKcal += w.kcal ?? 0;
+      d.wk.push({ name: SPORT[w.sport ?? ""] ?? w.sport ?? "Тренировка", min: w.end ? Math.round((w.end.getTime() - w.start.getTime()) / 60_000) : 0, kcal: Math.round(w.kcal ?? 0) });
     }
   }
   for (const e of entries) {
@@ -95,6 +99,12 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
   const outAvg = avg(days.map((d) => d.out));
   const workouts = whoop.filter((w) => w.kind === "workout").reverse().slice(0, 40);
 
+  // Баланс по дням: последние 14 дней периода, свежие сверху.
+  const balDays = days.slice(-14).reverse();
+  const bal = (d: Day) => (full(d) != null && d.out != null ? (d.eaten as number) - d.out : null);
+  const bal7 = days.slice(-8, -1).map(bal).filter((x): x is number => x != null);
+  const verdict = (b: number) => (b > 100 ? "профицит" : b > -100 ? "около нуля" : b >= -300 ? "мягкий дефицит" : b >= -700 ? "рабочий дефицит" : "слишком большой дефицит");
+
   // Сводка по неделям — всегда, последние 12.
   const weeks = new Map<string, Day[]>();
   for (const d of days) { const m = monday(d.day); weeks.set(m, [...(weeks.get(m) ?? []), d]); }
@@ -122,6 +132,39 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
         <Tile label="Вариабельность" value={num(avg(days.map((d) => d.hrv)), 1)} sub={`мс · покой ${num(avg(days.map((d) => d.rhr)))}`} />
         <Tile label="Теннис" value={`${tennisDays.length}`} sub={`дн. · ${num(sum(tennisDays.map((d) => d.minutes["Теннис"])) / 60, 1)} ч`} />
         <Tile label="Вес" value={lastWeight ? `${num(lastWeight.weight, 1)}` : "—"} sub={lastWeight ? `кг, ${dm(lastWeight.day)}${s.weightGoal ? ` · цель ${num(s.weightGoal, 1)}` : ""}` : "нет записей"} />
+      </div>
+
+      <div className="mb-4">
+        <Card title="Баланс по дням" description="Расход за сутки по Whoop (тренировки отдельно, остальное — базовый обмен и движение) против съеденного. Минус — дефицит, плюс — профицит. Считается только для завершённых суток с полной записью еды.">
+          {bal7.length > 0 && (
+            <p className="mb-3 text-[13px]">За последние 7 завершённых дней посчитано дней: <b>{bal7.length}</b>. Сумма: <b className={sum(bal7) < 0 ? "text-ok" : "text-danger"}>{sum(bal7) > 0 ? "+" : "−"}{num(Math.abs(sum(bal7)))} ккал</b>, в среднем {sum(bal7) > 0 ? "+" : "−"}{num(Math.abs(sum(bal7) / bal7.length))} в день. По расчёту это около {num(Math.abs(sum(bal7)) / 7700, 2)} кг {sum(bal7) < 0 ? "жира в минус" : "в плюс"}.</p>
+          )}
+          <div className="overflow-x-auto">
+            <table className="w-full text-[13px] tabular-nums">
+              <thead><tr className="help text-left"><th className="py-1 pr-2 font-normal">День</th><th className="py-1 pr-2 text-right font-normal">Восст.</th><th className="py-1 pr-2 font-normal">Тренировки и активности</th><th className="py-1 pr-2 text-right font-normal">Тренировки</th><th className="py-1 pr-2 text-right font-normal">Остальное</th><th className="py-1 pr-2 text-right font-normal">Расход всего</th><th className="py-1 pr-2 text-right font-normal">Съедено</th><th className="py-1 pr-2 text-right font-normal">Баланс</th><th className="py-1 font-normal">Оценка</th></tr></thead>
+              <tbody>
+                {balDays.map((d) => {
+                  const b = bal(d);
+                  const isToday = d.day === today;
+                  const out = d.out ?? (isToday ? d.outNow : null);
+                  return (
+                    <tr key={d.day} className="border-t border-line/50 align-top">
+                      <td className="py-1.5 pr-2 whitespace-nowrap"><Link href={`/health?d=${d.day}`} className="underline decoration-dotted">{dm(d.day)}</Link>{isToday ? " · сегодня" : ""}</td>
+                      <td className={`py-1.5 pr-2 text-right ${d.recovery == null ? "" : d.recovery >= 67 ? "text-ok" : d.recovery >= 34 ? "text-warn" : "text-danger"}`}>{d.recovery == null ? "—" : `${num(d.recovery)}%`}</td>
+                      <td className="py-1.5 pr-2">{d.wk.length ? d.wk.map((w) => `${w.name} ${w.min} мин · ${num(w.kcal)} ккал`).join("; ") : d.worn ? <span className="help">без тренировок</span> : <span className="help">браслет не носился</span>}</td>
+                      <td className="py-1.5 pr-2 text-right">{out == null ? "—" : num(d.workoutKcal)}</td>
+                      <td className="py-1.5 pr-2 text-right">{out == null ? "—" : num(Math.max(0, out - d.workoutKcal))}</td>
+                      <td className="py-1.5 pr-2 text-right font-medium">{out == null ? "—" : num(out)}{isToday && d.out == null && out != null ? <span className="help"> на сейчас</span> : null}</td>
+                      <td className="py-1.5 pr-2 text-right">{d.eaten == null ? "—" : num(d.eaten)}</td>
+                      <td className={`py-1.5 pr-2 text-right font-semibold ${b == null ? "" : b < -700 ? "text-danger" : b < -100 ? "text-ok" : b > 100 ? "text-danger" : ""}`}>{b == null ? "—" : `${b > 0 ? "+" : "−"}${num(Math.abs(b))}`}</td>
+                      <td className="py-1.5">{b != null ? verdict(b) : <span className="help">{isToday ? "день ещё идёт" : d.eaten == null ? "еда не записана" : d.partial ? "еда записана не вся" : d.out == null ? "нет расхода Whoop" : ""}</span>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
