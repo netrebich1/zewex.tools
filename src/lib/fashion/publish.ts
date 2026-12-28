@@ -33,6 +33,7 @@ import { yoastMeta } from "./meta";
 import { ensureLinks, linksOf } from "./links";
 import { refreshRun } from "./runState";
 import { isQ3 } from "./q3/data";
+import { topicAllowed } from "./gate";
 import { contentHash, q3LinkUrls, q3UploadPlan } from "./q3/upload";
 
 export const PUB_LABEL: Record<string, string> = { queued: "ждёт выгрузки", working: "выгружается", draft: "черновик на сайте", scheduled: "запланирована на сайте", published: "опубликована", removed: "снята с сайта", error: "ошибка выгрузки" };
@@ -180,7 +181,14 @@ export async function publishOne(a0: FashionArticle, signal: AbortSignal, log: (
   let a = a0;
   if (a.status !== "done") throw Object.assign(new Error("Статья не дописана."), { fatal: true });
   if (!a.siteId) throw Object.assign(new Error("У статьи нет сайта: она написана до прогонов."), { fatal: true });
-  const target = a.pubTarget === "publish" ? "publish" : "draft";
+  // Допуск темы (gate.ts): пока человек не посмотрел фото темы и не допустил её, статья уходит на сайт только черновиком.
+  // Уже опубликованную или запланированную запись правило не трогает: её повторная выгрузка идёт как раньше.
+  const live = a.wpStatus === "publish" || a.wpStatus === "future";
+  const held = a.pubTarget === "publish" && !live && !(await topicAllowed(a.teamId, a.vertical, a.core));
+  if (held) log("тема не допущена к публикации (фото темы никто не смотрел) — выгружаю черновиком");
+  // Черновик уже лежит на сайте: делать нечего, ждём допуска темы.
+  if (held && a.wpPostId && a.wpStatus === "draft") return { postId: a.wpPostId, url: a.wpUrl ?? "", status: "draft", created: false, uploaded: 0, reused: 0 };
+  const target = a.pubTarget === "publish" && !held ? "publish" : "draft";
   const creds = await fashionSiteCreds(a.siteId).catch((e) => { throw Object.assign(e as Error, { fatal: true }); });
   const save = (data: Prisma.FashionArticleUpdateInput) => prisma.fashionArticle.update({ where: { id: a.id }, data }).then((r) => { a = r; });
 

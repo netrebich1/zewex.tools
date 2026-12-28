@@ -8,6 +8,8 @@ import { AutoRefresh } from "@/components/blog/AutoRefresh";
 import { FashionNav } from "@/components/fashion/FashionNav";
 import { RunStatus } from "@/components/fashion/RunsTable";
 import { UploadButtons } from "@/components/fashion/UploadButtons";
+import { PhotoSheet, type SheetArticle } from "@/components/fashion/PhotoSheet";
+import { GATE_ON } from "@/lib/fashion/gate";
 import { ArticlesTable, ARTICLE_ROW_SELECT } from "@/components/fashion/ArticlesTable";
 import { loadRunCategories, resumeFashionRun, stopFashionRun, uploadFashionRun } from "@/actions/fashion";
 import { PREP_LABEL, isPrepMode, readSteps } from "@/lib/fashion/article";
@@ -34,6 +36,22 @@ export default async function FashionRunPage({ params }: { params: Promise<{ id:
     siteCategories(run.siteId, { cacheOnly: true }),
   ]);
   const topics = readRunTopics(run.topics);
+  // Лист фото: из данных статей берём только адреса фото (сами данные статьи большие).
+  const sheetRows = await prisma.$queryRaw<Array<{ id: string; core: string; title: string; pubState: string | null; urls: unknown }>>`
+    SELECT id, core, title, pubState, JSON_EXTRACT(data, '$.photos[*].url') AS urls FROM FashionArticle
+    WHERE runId = ${run.id} AND JSON_LENGTH(data, '$.photos') > 0 ORDER BY createdAt, seq`;
+  const sheetArticles: SheetArticle[] = sheetRows.map((r) => {
+    let u: unknown = r.urls;
+    if (typeof u === "string") { try { u = JSON.parse(u); } catch { u = []; } }
+    return { id: r.id, core: r.core, title: r.title, pubState: r.pubState, urls: Array.isArray(u) ? u.map(String).filter((x) => /^https?:\/\//.test(x)) : [] };
+  });
+  const gateRows = await prisma.fashionTopicConfig.findMany({ where: { teamId: run.teamId, vertical: run.vertical, core: { in: topics.map((t) => t.core) } }, select: { core: true, photosOkAt: true, photosOkById: true } });
+  const gateUsers = await prisma.user.findMany({ where: { id: { in: gateRows.map((g) => g.photosOkById ?? "").filter(Boolean) } }, select: { id: true, name: true, email: true } });
+  const sheetTopics = topics.map((t) => {
+    const g = gateRows.find((x) => x.core === t.core);
+    const u = gateUsers.find((x) => x.id === g?.photosOkById);
+    return { core: t.core, ukKey: t.ukKey, okAt: g?.photosOkAt ?? null, okBy: u?.name || u?.email || "" };
+  });
   const groups = rows.reduce((g, r) => addGroups(g, groupCosts(readSteps(r.steps))), emptyGroups());
   const articlesUsd = rows.reduce((s, r) => s + r.costUsd, 0);
   const inGroups = groupsTotal(groups);
@@ -105,6 +123,12 @@ export default async function FashionRunPage({ params }: { params: Promise<{ id:
               </tbody>
             </table>
           </div>
+        </Card>
+      </div>
+
+      <div className="mt-4">
+        <Card title="Фото статей и допуск тем" description="Все фото каждой статьи, как они встанут в статью. Посмотрите, по теме ли они, и допустите тему — после этого её статьи публикуются.">
+          <PhotoSheet runId={run.id} topics={sheetTopics} articles={sheetArticles} gateOn={GATE_ON} />
         </Card>
       </div>
 

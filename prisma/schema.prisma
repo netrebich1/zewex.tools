@@ -4422,6 +4422,25 @@ model HlWhoop {
   @@index([day])
 }
 
+/// Разбор дневника сильной моделью: за день, за три дня или за неделю (недельный ставит цели на следующую неделю).
+/// Пишется скриптом scripts/health/report.ts из сессии Claude на компьютере владельца.
+model HlReport {
+  id        String   @id @default(uuid()) @db.Char(36)
+  /// daily | mid | weekly | history
+  kind      String   @db.VarChar(10)
+  /// День, которым разбор датирован (последний день периода), YYYY-MM-DD
+  day       String   @db.Char(10)
+  title     String   @db.VarChar(200)
+  body      String   @db.MediumText
+  /// Цели, которые разбор выставил: { kcal, protein, weight, notes }
+  goals     Json?
+  model     String?  @db.VarChar(60)
+  createdAt DateTime @default(now())
+
+  @@index([day])
+  @@index([kind, day])
+}
+
 /// Запись дневника: продукт, напиток, вес тела, добавка, заметка о самочувствии или тренировка
 model HlEntry {
   id        String   @id @default(uuid()) @db.Char(36)
@@ -5418,6 +5437,10 @@ model FashionTopicConfig {
   costUsd     Float    @default(0)
   /// Сколько из costUsd уже отнесено на прогоны (FashionRun.topicCostUsd). null — запись создана до прогонов: считается отнесённой целиком.
   billedUsd   Float?
+  /// Допуск темы к публикации (lib/fashion/gate.ts): человек посмотрел лист фото статьи темы и нажал «Допустить тему».
+  /// Пока пусто, статьи темы выгружаются на сайты только черновиками.
+  photosOkAt   DateTime?
+  photosOkById String?  @db.VarChar(40)
   createdById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

@@ -10,6 +10,7 @@ import { featureTopicRows, isFeatureCore } from "@/lib/fashion/features";
 import { COST_CAP_USD, isPrepMode, releaseArticlePhotos, retryArticle, type PrepMode } from "@/lib/fashion/article";
 import { MAX_RUN_TOPICS, canTeam, createRun, resumeRun, runFor, stopRun, teamSite, type RunTopic } from "@/lib/fashion/runs";
 import { queuePublish, relinkSite, siteCategories } from "@/lib/fashion/publish";
+import { allowTopic, disallowTopic } from "@/lib/fashion/gate";
 import { ART_TYPES, refreshSite, saveCatMap, readCats, type CatMap } from "@/lib/fashion/site";
 
 export type FormState = { error?: string; ok?: string; link?: { href: string; label: string } };
@@ -186,6 +187,28 @@ export async function uploadFashionRun(_p: FormState, f: FormData): Promise<Form
     revalidatePath(runPath(run.id));
     if (!n) return { error: target === "draft" ? "Нет готовых статей без записи на сайте: все уже выгружены или ещё пишутся." : "Нет готовых статей для публикации: все уже опубликованы или ещё пишутся." };
     return { ok: target === "draft" ? `В очереди на выгрузку черновиками: ${n}. Одна статья — 21 файл и запись, 1–3 минуты; страница обновляется сама.` : `В очереди на публикацию: ${n}. Черновики на сайте станут опубликованными, остальные статьи сначала выгрузятся.` };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Кнопки «Допустить тему» и «Снять допуск» на листе фото прогона (gate.ts): допуск — один на тему у команды. */
+export async function setFashionTopicGate(_p: FormState, f: FormData): Promise<FormState> {
+  const me = await requireUser();
+  const run = await runFor(me, String(f.get("id") ?? ""));
+  if (!run) return { error: "Прогон не найден." };
+  const core = String(f.get("core") ?? "");
+  try {
+    const cfg = await prisma.fashionTopicConfig.findUnique({ where: { teamId_vertical_core: { teamId: run.teamId, vertical: run.vertical, core } }, select: { ukKey: true } });
+    if (!cfg) throw new Error("Настройка темы не найдена.");
+    if (String(f.get("allow") ?? "") === "1") {
+      const n = await allowTopic({ teamId: run.teamId, vertical: run.vertical, core, userId: me.id });
+      revalidatePath(runPath(run.id));
+      return { ok: `Тема «${cfg.ukKey}» допущена к публикации.${n ? ` Статей, ждавших допуска, отправлено на публикацию: ${n}.` : ""}` };
+    }
+    await disallowTopic({ teamId: run.teamId, vertical: run.vertical, core });
+    revalidatePath(runPath(run.id));
+    return { ok: `Допуск темы «${cfg.ukKey}» снят: новые статьи темы будут выходить только черновиками. Уже опубликованные не тронуты.` };
   } catch (e) {
     return fail(e);
   }

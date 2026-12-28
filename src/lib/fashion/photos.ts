@@ -26,11 +26,14 @@ import { SCENARIO_NUMBERS, verticalOf, type Vertical } from "./vertical";
 import type { NCfg, NTopic } from "./engine/cfg";
 import { L6, type CallJson, type Ph20 } from "./engine/core";
 import { SAME_SHOT, shotScore, shotSigOfUrl, type ShotSig } from "./photo-dup";
+import { JUDGE_ON, judgePrompt, judgeVerdict } from "./photoJudge";
 
 /** Сколько кандидатов показываем модели зрения в первой порции и всего на статью. */
 // Запас первой порции: по замеру 24.12.2026 зрение отклонило 2 фото из 224 показанных, поэтому +2 (было +8: восемь карточек на статью писались зря).
 const FIRST_EXTRA = 2;
 const MAX_CHECKED = 70;
+// С контролёром фото (photoJudge.ts) до карточки доходит 40–70 % показанных: показываем больше и порциями крупнее.
+const MAX_CHECKED_JUDGE = 140;
 const VISION_CONCURRENCY = 6;
 
 export type Candidate = { id: string; sha: string; url: string; articleId: string; sourceDomain: string; creditName: string; creditUrl: string; aiScore: number; sig: string; own: boolean; facts: Record<string, unknown>; description: string };
@@ -230,7 +233,7 @@ function exclusive<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-export type PickResult = { photos: Ph20[]; checked: number; rejected: number; pool: number; noData: number; dupes: number };
+export type PickResult = { photos: Ph20[]; checked: number; rejected: number; pool: number; noData: number; dupes: number; /** отклонил контролёр фото */ judged: number };
 
 /** Сколько фото прошлых статей темы сравниваем с новыми кандидатами. */
 const USED_COMPARE = 60;
@@ -283,7 +286,7 @@ export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: 
       if (picked.length < N) throw new Error(`Набралось ${picked.length} фото из ${seen} просмотренных, нужно ${N} (без разбора в базе: ${noData}, адрес не открылся: ${badUrl}).`);
       const photos: Ph20[] = picked.map((g, i) => ({ k: i + 1, id: g.id, sha: g.sha, url: g.url, sourceDomain: g.sourceDomain, creditName: g.creditName, creditUrl: g.creditUrl, card: g.card, visionCost: 0 }));
       await p.commit(photos);
-      return { photos, checked: seen, rejected: badUrl, pool: list.length, noData, dupes: 0 };
+      return { photos, checked: seen, rejected: badUrl, pool: list.length, noData, dupes: 0, judged: 0 };
     }
     const good: Array<Candidate & { card: Record<string, unknown>; visionCost: number }> = [];
     const skips: Array<{ sha256: string; reason: string }> = [];
@@ -291,7 +294,8 @@ export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: 
     // Повтор кадра: отпечатки фото, прошедших зрение, и фото, уже стоящих в других статьях команды по этой теме.
     const sigs = new Map<string, ShotSig | null>();
     const taken: Array<{ url: string; sig: ShotSig }> = [];
-    let dupes = 0;
+    let dupes = 0, judged = 0;
+    const limit = Math.min(list.length, JUDGE_ON ? MAX_CHECKED_JUDGE : MAX_CHECKED);
     if (p.dedupe) {
       try {
         const prev = await prisma.fashionArticle.findMany({ where: { teamId: p.teamId, vertical: p.vertical, core: p.core, lang: p.lang ?? "uk" }, select: { data: true }, orderBy: { createdAt: "desc" }, take: 6 });
@@ -304,9 +308,9 @@ export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: 
         taken.length = 0;
       }
     }
-    while (good.length < N && checked < Math.min(list.length, MAX_CHECKED)) {
+    while (good.length < N && checked < limit) {
       const need = N - good.length;
-      const batch = list.slice(checked, Math.min(list.length, MAX_CHECKED, checked + (checked === 0 ? N + FIRST_EXTRA : need + 4)));
+      const batch = list.slice(checked, Math.min(limit, checked + (JUDGE_ON ? need * 2 + 4 : checked === 0 ? N + FIRST_EXTRA : need + 4)));
       checked += batch.length;
       const cards = new Map<string, { card: Record<string, unknown>; cost: number }>();
       await mapLimit(batch, VISION_CONCURRENCY, async (c) => {
@@ -316,6 +320,12 @@ export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: 
           return;
         }
         try {
+          if (JUDGE_ON) {
+            // Контролёр: отдельный строгий вопрос «по теме ли фото» до карточки; отклонённое на карточку не тратится.
+            const jr = await p.call(L6, "", [{ type: "text", text: judgePrompt(p.vertical, p.t.en) }, { type: "image_url", image_url: { url: c.url, detail: "high" } }], 200, 0.1, false, "vision");
+            const v = judgeVerdict(p.vertical, jr.json);
+            if (!v.ok) { judged++; skips.push({ sha256: c.sha, reason: v.reason }); return; }
+          }
           const r = await p.call(L6, "", [{ type: "text", text: p.cfg.card_prompt(p.t) }, { type: "image_url", image_url: { url: c.url, detail: "high" } }], 900, 0.2, false, "vision");
           cards.set(c.sha, { card: r.json as Record<string, unknown>, cost: r.cost });
           const j = r.json as Record<string, unknown>;
@@ -350,9 +360,9 @@ export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: 
       }
     }
     if (skips.length) await prisma.fashionPhotoSkip.createMany({ data: skips.map((s) => ({ teamId: p.teamId, vertical: p.vertical, core: p.core, ...s })), skipDuplicates: true });
-    if (good.length < N) throw new Error(`Модель зрения подтвердила ${good.length} фото из ${checked} показанных, нужно ${N} (не по теме или с помехой: ${rejected}${dupes ? `, повторов кадра: ${dupes}` : ""}${visionErrors ? `, ошибок зрения: ${visionErrors} — ${lastError.slice(0, 160)}` : ""}).`);
+    if (good.length < N) throw new Error(`Модель зрения подтвердила ${good.length} фото из ${checked} показанных, нужно ${N} (не по теме или с помехой: ${rejected}${judged ? `, отклонил контролёр: ${judged}` : ""}${dupes ? `, повторов кадра: ${dupes}` : ""}${visionErrors ? `, ошибок зрения: ${visionErrors} — ${lastError.slice(0, 160)}` : ""}).`);
     const photos: Ph20[] = good.map((g, i) => ({ k: i + 1, id: g.id, sha: g.sha, url: g.url, sourceDomain: g.sourceDomain, creditName: g.creditName, creditUrl: g.creditUrl, card: g.card, visionCost: g.visionCost }));
     await p.commit(photos);
-    return { photos, checked, rejected, pool: list.length, noData: 0, dupes };
+    return { photos, checked, rejected, pool: list.length, noData: 0, dupes, judged };
   });
 }
