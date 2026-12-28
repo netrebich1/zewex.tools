@@ -70,9 +70,9 @@ type Job = { art: string; v: string; tpl: Tpl | "auto"; brief?: string; track?: 
 /** Шаблон сайта: свой голос, свои структуры, свои блоки. A — «до неї щодня приходять із тими самими питаннями» (главы и пары); B — «практична рубрика» (список и разбор, всегда блок «Коротко» и чек-лист); C — микс всего.
  *  В версии 3 голоса «от первого лица» нет: без названного автора «я» читается как выдуманный опыт (аудит 27.12.2026). */
 const SITES: Record<string, { voice: number[]; tpl: Tpl[]; h1p: number[]; blocks?: Partial<Blocks> }> = {
-  A: { voice: [2], tpl: ["ch", "pr", "ch"], h1p: [0, 2, 3] },
-  B: { voice: [3], tpl: ["fl", "gd"], h1p: [1, 4], blocks: { summary: true, closing: "list" } },
-  C: { voice: [0, 2, 3], tpl: ["ch", "fl", "pr", "gd"], h1p: [0, 1, 2, 3, 4] },
+  A: { voice: [2], tpl: ["ch", "pr", "ch", "ea", "oc", "wh", "tp"], h1p: [0, 2, 3] },
+  B: { voice: [3], tpl: ["fl", "gd", "ea", "oc", "wh", "tp"], h1p: [1, 4], blocks: { summary: true, closing: "list" } },
+  C: { voice: [0, 2, 3], tpl: ["ch", "fl", "pr", "gd", "ea", "oc", "wh", "tp"], h1p: [0, 1, 2, 3, 4] },
 };
 function pickOf<T>(list: T[], seed: string): T { return list[hash(seed) % list.length]; }
 type Res = { json: any; cost: number; sec: number; tin?: number; tout?: number };
