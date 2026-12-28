@@ -57,9 +57,11 @@ export async function saveHealthGoals(_p: TkState, f: FormData): Promise<TkState
     if (!isTz(tz)) throw new Error("Не знаю такой часовой пояс. Пример: Europe/Kyiv или Europe/Malta");
     const kcal = numOrNull(str(f, "kcalGoal"), 800, 6000, "Калории");
     const protein = numOrNull(str(f, "proteinGoal"), 20, 400, "Белок");
+    const fat = numOrNull(str(f, "fatGoal"), 10, 300, "Жиры");
+    const carbs = numOrNull(str(f, "carbsGoal"), 20, 800, "Углеводы");
     await prisma.hlSettings.update({
       where: { id: "main" },
-      data: { tz, kcalGoal: kcal == null ? null : Math.round(kcal), proteinGoal: protein == null ? null : Math.round(protein), weightGoal: numOrNull(str(f, "weightGoal"), 30, 300, "Цель по весу") },
+      data: { tz, kcalGoal: kcal == null ? null : Math.round(kcal), proteinGoal: protein == null ? null : Math.round(protein), fatGoal: fat == null ? null : Math.round(fat), carbsGoal: carbs == null ? null : Math.round(carbs), weightGoal: numOrNull(str(f, "weightGoal"), 30, 300, "Цель по весу") },
     });
     return done("Сохранено");
   } catch (e) { return fail(e); }

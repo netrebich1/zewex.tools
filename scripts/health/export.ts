@@ -78,7 +78,7 @@ async function main() {
 
   const result: Rec = {
     generatedAt: new Date().toISOString(), today, tz: s.tz, period: { from, to: today, days },
-    goals: { kcal: s.kcalGoal, protein: s.proteinGoal, weight: s.weightGoal },
+    goals: { kcal: s.kcalGoal, protein: s.proteinGoal, fat: s.fatGoal, carbs: s.carbsGoal, weight: s.weightGoal },
     whoop: { connected: !!s.whoopRefreshEnc, syncedAt: s.whoopSyncedAt, error: s.whoopError },
     body: body ? { day: body.day, ...obj(body.data) } : null,
     days: out,

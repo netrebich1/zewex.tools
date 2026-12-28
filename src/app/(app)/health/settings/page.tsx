@@ -101,6 +101,8 @@ export default async function HealthSettings({ searchParams }: { searchParams: P
               <div className="flex flex-wrap gap-3">
                 <div><label className="label" htmlFor="hl-kcal">Калории в день</label><input id="hl-kcal" name="kcalGoal" inputMode="numeric" defaultValue={s.kcalGoal ?? ""} className="input !w-32" placeholder="2100" /></div>
                 <div><label className="label" htmlFor="hl-protein">Белок, г</label><input id="hl-protein" name="proteinGoal" inputMode="numeric" defaultValue={s.proteinGoal ?? ""} className="input !w-28" placeholder="150" /></div>
+                <div><label className="label" htmlFor="hl-fat">Жиры, г</label><input id="hl-fat" name="fatGoal" inputMode="numeric" defaultValue={s.fatGoal ?? ""} className="input !w-28" placeholder="65" /></div>
+                <div><label className="label" htmlFor="hl-carbs">Углеводы, г</label><input id="hl-carbs" name="carbsGoal" inputMode="numeric" defaultValue={s.carbsGoal ?? ""} className="input !w-28" placeholder="170" /></div>
                 <div><label className="label" htmlFor="hl-weight">Цель по весу, кг</label><input id="hl-weight" name="weightGoal" inputMode="decimal" defaultValue={s.weightGoal ?? ""} className="input !w-28" placeholder="82" /></div>
               </div>
               <div><label className="label" htmlFor="hl-tz">Часовой пояс</label><input id="hl-tz" name="tz" defaultValue={s.tz} className="input !w-56" placeholder="Europe/Kyiv" /><p className="help mt-1">По нему считается, к какому дню относится запись. Примеры: Europe/Kyiv, Europe/Malta.</p></div>

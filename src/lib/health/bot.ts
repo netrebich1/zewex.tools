@@ -96,12 +96,28 @@ function entryLine(e: Parsed, prevWeight: number | null): string {
   return `${ICON[e.kind] ?? "•"} ${esc(e.title)}${e.kind === "workout" ? portion : ""}`;
 }
 
-async function dayText(day: string, s: { kcalGoal: number | null; proteinGoal: number | null }): Promise<string> {
+type Goals = { kcalGoal: number | null; proteinGoal: number | null; fatGoal: number | null; carbsGoal: number | null };
+
+/** Строка «съедено из цели · остаток»: белок нужно добрать, остальное — сколько ещё можно. */
+function goalLine(label: string, eaten: number, goal: number | null, unit: string, need = false): string {
+  if (!goal) return `${label}: <b>${num(eaten)}</b>${unit}`;
+  const left = Math.round(goal - eaten);
+  const tail = left > 0 ? `${need ? "добрать" : "можно ещё"} <b>${num(left)}</b>` : left < 0 ? `перебор ${num(-left)}` : "ровно в цель";
+  return `${label}: ${num(eaten)} из ${goal}${unit} · ${tail}`;
+}
+
+async function dayText(day: string, s: Goals): Promise<string> {
   const t = await dayTotals(day);
   if (!t.items) return `За ${fmtDay(day)} еды пока нет.`;
-  const kcal = s.kcalGoal ? `${num(t.kcal)} из ${s.kcalGoal} ккал (осталось ${num(Math.max(0, s.kcalGoal - t.kcal))})` : `${num(t.kcal)} ккал`;
-  const protein = s.proteinGoal ? `белок ${num(t.protein)} из ${s.proteinGoal} г` : `белок ${num(t.protein)} г`;
-  return `<b>За ${fmtDay(day)}:</b> ${kcal}, ${protein}, жиры ${num(t.fat)} г, углеводы ${num(t.carbs)} г${t.estimates ? `\n<i>Из них на глаз: ${t.estimates} из ${t.items} записей.</i>` : ""}`;
+  const lines = [
+    `<b>За ${fmtDay(day)}</b>`,
+    goalLine("Калории", t.kcal, s.kcalGoal, ""),
+    goalLine("Белок", t.protein, s.proteinGoal, " г", true),
+    goalLine("Жиры", t.fat, s.fatGoal, " г"),
+    goalLine("Углеводы", t.carbs, s.carbsGoal, " г"),
+  ];
+  if (t.estimates) lines.push(`<i>На глаз: ${t.estimates} из ${t.items} записей.</i>`);
+  return lines.join("\n");
 }
 
 async function handleCallback(token: string, q: NonNullable<TgUpdate["callback_query"]>) {

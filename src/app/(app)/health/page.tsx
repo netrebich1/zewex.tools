@@ -52,8 +52,8 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
           <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Tile label="Калории" value={num(totals.kcal)} goal={s.kcalGoal ? `из ${s.kcalGoal}` : "ккал"} />
             <Tile label="Белок" value={num(totals.protein)} goal={s.proteinGoal ? `из ${s.proteinGoal} г` : "г"} />
-            <Tile label="Жиры" value={num(totals.fat)} goal="г" />
-            <Tile label="Углеводы" value={num(totals.carbs)} goal="г" />
+            <Tile label="Жиры" value={num(totals.fat)} goal={s.fatGoal ? `из ${s.fatGoal} г` : "г"} />
+            <Tile label="Углеводы" value={num(totals.carbs)} goal={s.carbsGoal ? `из ${s.carbsGoal} г` : "г"} />
           </div>
           {w && (
             <div className="mb-4 rounded-lg border border-line/70 p-3 text-[14px]">

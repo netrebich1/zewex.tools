@@ -4370,6 +4370,8 @@ model HlSettings {
   tz          String   @default("Europe/Kyiv") @db.VarChar(40)
   kcalGoal    Int?
   proteinGoal Int?
+  fatGoal     Int?
+  carbsGoal   Int?
   weightGoal  Float?
   lastError   String?  @db.Text
   /// Whoop: своё приложение владельца на developer.whoop.com (Client ID и Secret) и токены после входа
