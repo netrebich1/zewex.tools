@@ -70,6 +70,8 @@ const SEASONS: [string, string, RegExp][] = [
   ["xmas", "CHRISTMAS", /christmas|xmas|new year/i], ["year", "ПОДБОРКИ", /^$/],
 ];
 const BASE_KEYS: ClusterKey[] = ["y2027", "xmas", "blog", "copy"];
+/** Скрытые столбцы (владелец 28.12.2026: Winter и Christmas сейчас не нужны). Статьи в базе остаются, в таблицах и веб-CRM их столбцов нет. */
+export const isHiddenCluster = (k: ClusterKey): boolean => k === "xmas" || k.startsWith("xmas:") || k.startsWith("winter:");
 const BASE_TITLE: Record<string, string> = { y2027: "ПОДБОРКИ 2027", xmas: "CHRISTMAS 2026", blog: "БЛОГ", copy: "МЕШАП (Article Copy)" };
 export const clusterTitle = (k: ClusterKey): string => {
   if (BASE_TITLE[k]) return BASE_TITLE[k];
@@ -91,7 +93,8 @@ const KIND_TABS: [Kind, string][] = [["women", "Женские"], ["decor", "Д�
 type Traffic = { v7: number; p7: number; n: number; young: number; d1: number; pd1: number };
 const TRAFFIC_AGE_DAYS = 3;
 /** lastAt — дата последней опубликованной статьи кластера (YYYY-MM-DD), для карточки сайта в веб-CRM. */
-type Cluster = { total: number; pub: number; pinned: number; pinTo: string | null; traffic: Traffic | null; lastAt?: string | null };
+/** copy — сколько из опубликованных статей кластера пришли из мешапа (в клетке «статьи» помечаются «(М)»). */
+type Cluster = { total: number; pub: number; pinned: number; pinTo: string | null; traffic: Traffic | null; lastAt?: string | null; copy?: number };
 export type GridSite = { domain: string; kind: Kind; clusters: Partial<Record<ClusterKey, Cluster>>; old: { pages: number; pinTo: string; traffic: Traffic | null } | null; until: string | null; uploadLast: string | null };
 type PageRef = { path: string; at: Date | null };
 
@@ -143,7 +146,7 @@ export async function collectGrid(teamSlug: string, today = todayStr(), weeks: M
   const blogDom = new Map(blogSites.map((s) => [s.id, (s.accessId && accDom.get(s.accessId)) || dom(s.name)]));
   const pinDom = new Map(pinSites.map((s) => [s.id, (s.wpConnectionId && accDom.get(s.wpConnectionId)) || dom(s.name)]));
 
-  type Acc = { total: number; pub: number; pinned: number; pinRuns: Set<string>; urls: PageRef[] };
+  type Acc = { total: number; pub: number; pinned: number; pinRuns: Set<string>; urls: PageRef[]; copy: number };
   type Site = { domain: string; niches: Record<string, number>; cl: Partial<Record<ClusterKey, Acc>>; histUrls: Set<string>; pinRunIds: string[]; uploads: string[] };
   const sites = new Map<string, Site>();
   const get = (d: string) => sites.get(d) ?? sites.set(d, { domain: d, niches: {}, cl: {}, histUrls: new Set(), pinRunIds: [], uploads: [] }).get(d)!;
@@ -168,12 +171,13 @@ export async function collectGrid(teamSlug: string, today = todayStr(), weeks: M
 
   const used = new Set<string>();
   const tagPath = (d: string, path: string, key: ClusterKey, at?: Date | null, niche?: string | null) => { if (!tags) return; const m = tags.path.get(d) ?? tags.path.set(d, new Map()).get(d)!; if (!m.has(path)) { m.set(path, key); if (niche && tags.niche) (tags.niche.get(d) ?? tags.niche.set(d, new Map()).get(d)!).set(path, niche); if (at && tags.at) (tags.at.get(d) ?? tags.at.set(d, new Map()).get(d)!).set(path, at.toISOString().slice(0, 10)); } };
-  const add = (s: Site, key: ClusterKey, status: string, wpUrl: string | null, at: Date | null, id?: string, niche?: string | null) => {
-    const c = (s.cl[key] ??= { total: 0, pub: 0, pinned: 0, pinRuns: new Set(), urls: [] });
+  const add = (s: Site, key: ClusterKey, status: string, wpUrl: string | null, at: Date | null, id?: string, niche?: string | null, fromCopy = false) => {
+    const c = (s.cl[key] ??= { total: 0, pub: 0, pinned: 0, pinRuns: new Set(), urls: [], copy: 0 });
     c.total++;
     if (id) tags?.art.set(id, key);
     if (status !== "COMPLETED" || !wpUrl) return;
     c.pub++;
+    if (fromCopy) c.copy++;
     tagPath(s.domain, urlPath(wpUrl), key, at, niche);
     c.urls.push({ path: urlPath(wpUrl), at });
     const u = nurl(wpUrl);
@@ -186,7 +190,7 @@ export async function collectGrid(teamSlug: string, today = todayStr(), weeks: M
   // на общих сценариях (prom на женских причёсках/ногтях в детском прогоне).
   const runGroup = new Map<string, string>();
   for (const a of arts) { const g = a.recipeId ? recGroup.get(a.recipeId) : null; if (g && a.runId && !runGroup.has(a.runId)) runGroup.set(a.runId, g); }
-  const picked: { s: Site; key: ClusterKey; season: ClusterKey | null; status: string; wpUrl: string | null; at: Date | null; id: string; niche: string | null }[] = [];
+  const picked: { s: Site; key: ClusterKey; season: ClusterKey | null; status: string; wpUrl: string | null; at: Date | null; id: string; niche: string | null; copy: boolean }[] = [];
   const seasonCount = new Map<string, number>();
   for (const a of arts) {
     const d = artDom.get(a.siteId); if (!d) continue;
@@ -199,12 +203,14 @@ export async function collectGrid(teamSlug: string, today = todayStr(), weeks: M
     if (grp) { add(s, `${grp}:${year || ""}`, a.status, a.wpUrl, a.publishedAt ?? a.finishedAt ?? a.createdAt, a.id, a.recipeId ? recTopic.get(a.recipeId) : null); continue; }
     // Christmas и всё с годом 2026 — постоянный кластер CHRISTMAS 2026; Christmas 2027 и дальше — уже отдельные кластеры по году.
     const key = isCopy ? "copy" : (XMAS.test(a.keyword) && year < 2027) || year === 2026 ? "xmas" : "y2027";
-    const name = key === "y2027" ? SEASONS.find(([, , re]) => re.test(a.keyword))?.[0] ?? (year >= 2028 ? "year" : null) : null;
+    // Мешап с сезоном в ключе (Spring 2027…) — в столбец сезона с пометкой «(М)» (владелец 28.12.2026), остальной мешап — в МЕШАП.
+    const seasonal = key === "y2027" || (isCopy && year >= 2027 && !XMAS.test(a.keyword));
+    const name = seasonal ? SEASONS.find(([, , re]) => re.test(a.keyword))?.[0] ?? (year >= 2028 ? "year" : null) : null;
     const season = name ? `${name}:${year || ""}` : null;
     if (season) seasonCount.set(d + "|" + season, (seasonCount.get(d + "|" + season) ?? 0) + 1);
-    picked.push({ s, key, season, status: a.status, wpUrl: a.wpUrl, at: a.publishedAt ?? a.finishedAt ?? a.createdAt, id: a.id, niche: (a.recipeId ? recTopic.get(a.recipeId) : null) ?? null });
+    picked.push({ s, key, season, status: a.status, wpUrl: a.wpUrl, at: a.publishedAt ?? a.finishedAt ?? a.createdAt, id: a.id, niche: (a.recipeId ? recTopic.get(a.recipeId) : null) ?? null, copy: isCopy });
   }
-  for (const p of picked) add(p.s, p.season && (seasonCount.get(p.s.domain + "|" + p.season) ?? 0) >= MIN_RUN ? p.season : p.key, p.status, p.wpUrl, p.at, p.id, p.niche);
+  for (const p of picked) add(p.s, p.season && (seasonCount.get(p.s.domain + "|" + p.season) ?? 0) >= MIN_RUN ? p.season : p.key, p.status, p.wpUrl, p.at, p.id, p.niche, p.copy);
   for (const p of posts) { const d = blogDom.get(p.siteId); if (d) add(get(d), "blog", p.status, p.wpUrl, p.publishedAt ?? p.finishedAt ?? p.createdAt, undefined, "blog"); }
 
   const out: GridSite[] = [];
@@ -213,7 +219,7 @@ export async function collectGrid(teamSlug: string, today = todayStr(), weeks: M
     for (const [k, c] of Object.entries(s.cl) as [ClusterKey, Acc | undefined][]) {
       if (!c) continue;
       const tos = [...c.pinRuns].map((id) => schedTo.get(id)).filter((x): x is string => !!x).sort();
-      clusters[k] = { total: c.total, pub: c.pub, pinned: c.pinned, pinTo: tos[tos.length - 1] ?? null, traffic: clusterTraffic(c.urls, weeks.get(s.domain), today), lastAt: c.urls.reduce<string | null>((m, u) => { const d = u.at ? u.at.toISOString().slice(0, 10) : null; return d && (!m || d > m) ? d : m; }, null) };
+      clusters[k] = { total: c.total, pub: c.pub, pinned: c.pinned, pinTo: tos[tos.length - 1] ?? null, traffic: clusterTraffic(c.urls, weeks.get(s.domain), today), lastAt: c.urls.reduce<string | null>((m, u) => { const d = u.at ? u.at.toISOString().slice(0, 10) : null; return d && (!m || d > m) ? d : m; }, null), copy: c.copy };
     }
     const oldRuns = s.pinRunIds.filter((id) => !used.has(id) && (runPages.get(id) ?? 0) >= MIN_RUN && schedTo.get(id));
     const old = oldRuns.length
@@ -237,6 +243,8 @@ type Color = "g" | "r" | "y" | "x" | "b" | "o";
 /** totalRow — строка 2 (сразу под шапкой) это «ИТОГО» по всем сайтам вкладки: выделяется и закрепляется вместе с шапкой. */
 export type Tab = { title: string; values: (string | number)[][]; colors: [number, number, Color][]; merges: number[][]; widths: Record<number, number>; dates: number[]; groups: number[]; cols: number; noteCol: number; frozenCols?: number; totalRow?: boolean };
 
+/** Клетка «статьи»: число, а мешап в сезонном столбце — отдельно с «(М)»: «120 + 300 (М)» или «300 (М)». */
+const artText = (pub: number, copy: number): string | number => (!copy ? pub : copy >= pub ? `${copy} (М)` : `${pub - copy} + ${copy} (М)`);
 /** Клетка «трафик, 7 дн» кластера: визиты людей на статьи кластера за 7 дней и изменение к предыдущим 7 (Метрика, страницы входа). */
 function trafficCell(t: Traffic | null | undefined): { text: string; color: Color | null } {
   if (!t) return { text: "—", color: "x" };
@@ -258,7 +266,7 @@ export function buildGridTab(kind: Kind, title: string, all: GridSite[], today: 
   const mine = all.filter((x) => x.kind === kind);
   // Постоянные кластеры — всегда; сезонные — только те, что уже есть хотя бы у одного сайта вкладки.
   const dyn = [...new Set(mine.flatMap((x) => Object.keys(x.clusters)))].filter((k) => !BASE_KEYS.includes(k)).sort((a, b) => dynOrder(a) - dynOrder(b));
-  const keys: ClusterKey[] = [...BASE_KEYS.slice(0, 2), ...dyn, ...BASE_KEYS.slice(2)];
+  const keys: ClusterKey[] = [...BASE_KEYS.slice(0, 2), ...dyn, ...BASE_KEYS.slice(2)].filter((k) => !isHiddenCluster(k));
   const lag = pinDay ? daysBetween(today, pinDay) : null;
   const h1: string[] = ["КЛИКИ С PINTEREST", "САЙТ"], h2: string[] = [pinDay ? `7 дней к прошлым 7 · Pinterest отдал до ${dm(pinDay)}${lag != null && lag > 2 ? ` (задержка ${lag} дн.)` : ""}` : "7 дней · к прошлым 7", ""], merges: number[][] = [];
   const dayHead = urlDay ? `трафик, день ${dm(urlDay)}` : "трафик, день";
@@ -270,9 +278,9 @@ export function buildGridTab(kind: Kind, title: string, all: GridSite[], today: 
   const values: (string | number)[][] = [h1, h2, []];
   const colors: [number, number, Color][] = [];
   const band = (left: number): Color => (left < 0 ? "r" : left <= 7 ? "y" : "g");
-  type Agg = { pub: number; pinned: number; pages: number; t: Traffic; has: boolean };
+  type Agg = { pub: number; pinned: number; pages: number; t: Traffic; has: boolean; copy: number };
   const agg = new Map<string, Agg>();
-  const ag = (k: string) => agg.get(k) ?? agg.set(k, { pub: 0, pinned: 0, pages: 0, t: { v7: 0, p7: 0, n: 0, young: 0, d1: 0, pd1: 0 }, has: false }).get(k)!;
+  const ag = (k: string) => agg.get(k) ?? agg.set(k, { pub: 0, pinned: 0, pages: 0, t: { v7: 0, p7: 0, n: 0, young: 0, d1: 0, pd1: 0 }, has: false, copy: 0 }).get(k)!;
   const addT = (a: Agg, t: Traffic | null | undefined) => { if (!t) return; a.has = true; a.t.v7 += t.v7; a.t.p7 += t.p7; a.t.n += t.n; a.t.young += t.young; a.t.d1 += t.d1; a.t.pd1 += t.pd1; };
   let wkN = 0, wk7 = 0, wkP = 0, needTodo = 0;
   for (const s of mine) {
@@ -285,8 +293,8 @@ export function buildGridTab(kind: Kind, title: string, all: GridSite[], today: 
       // Нет кластера; блог и мешап с парой пробных статей тоже считаем «не писали».
       if (!c || ((k === "blog" || k === "copy") && c.pub < 5)) { row.push(core ? "нет" : "—", "—", "—", "—"); colors.push([r, ci, core ? "r" : "x"], [r, ci + 1, "x"], [r, ci + 2, "x"], [r, ci + 3, "x"]); continue; }
       if (c.pub === 0) { row.push(`пишется (${c.total})`, "—", "—", "—"); colors.push([r, ci, "y"], [r, ci + 1, "x"], [r, ci + 2, "x"], [r, ci + 3, "x"]); continue; }
-      row.push(c.pub); colors.push([r, ci, "g"]);
-      const a = ag(k); a.pub += c.pub; a.pinned += c.pinned; addT(a, c.traffic);
+      row.push(artText(c.pub, c.copy ?? 0)); colors.push([r, ci, "g"]);
+      const a = ag(k); a.pub += c.pub; a.copy += c.copy ?? 0; a.pinned += c.pinned; addT(a, c.traffic);
       const miss = c.pub - c.pinned;
       if (c.pinned === 0 || !c.pinTo) { row.push("нет"); colors.push([r, ci + 1, "r"]); todo.push(`пины на ${clusterWord(k)}: ${miss} ст.`); }
       else if (miss >= MIN_RUN) { row.push(`нет на ${miss} ст.`); colors.push([r, ci + 1, "y"]); todo.push(`пины на ${clusterWord(k)}: ещё ${miss} ст.`); }
@@ -326,7 +334,7 @@ export function buildGridTab(kind: Kind, title: string, all: GridSite[], today: 
     for (const k of keys) {
       const a = agg.get(k);
       if (!a || !a.pub) { for (let i = 0; i < 4; i++) put("—", "x"); continue; }
-      put(a.pub);
+      put(artText(a.pub, a.copy));
       put(a.pinned >= a.pub ? "на все" : `на ${a.pinned} из ${a.pub} ст.`, a.pinned >= a.pub ? "g" : a.pinned ? "y" : "r");
       tr(a);
     }
@@ -345,7 +353,7 @@ export function buildGridTab(kind: Kind, title: string, all: GridSite[], today: 
 const LEGEND: string[][] = [
   ["Как читать"], [""],
   ["Одна строка", "Один сайт. Всё, что по нему сделано и не сделано, — в этой одной строке. Женские, декор и кулинария — на разных вкладках."],
-  ["Столбцы", "Кластеры: ПОДБОРКИ 2027, CHRISTMAS 2026, сезонные (если есть), БЛОГ, МЕШАП. У каждого две клетки: «статьи» и «пины»."],
+  ["Столбцы", "Кластеры: ПОДБОРКИ 2027, сезонные (если есть), БЛОГ, МЕШАП. У каждого две клетки: «статьи» и «пины». WINTER и CHRISTMAS скрыты (сейчас не нужны)."],
   ["Клетка «статьи»", "Число = сколько статей этого кластера опубликовано. «нет» = кластер на этот сайт не писали."],
   ["Клетка «пины»", "«до 27.04.27» = пины на эти статьи сделаны и расписаны до этой даты. «нет» = статьи есть, а пинов на них нет."],
   ["Клетка «трафик, 7 дн»", "Визиты людей (без роботов) на статьи этого кластера за последние 7 дней по Яндекс Метрике (страницы входа) и изменение к предыдущим 7 дням: зелёное — рост от 5%, красное — падение от 5%, «≈» — без изменений. Статьи моложе 3 дней не считаются (на них в первые дни ходит наш робот и прямые заходы) — «· 5 нов.» = столько статей ещё ждут; «ждём» = все статьи кластера пока моложе 3 дней. «—» = у сайта нет счётчика Метрики или данных ещё нет (собираются ночью)."],
@@ -358,6 +366,7 @@ const LEGEND: string[][] = [
   ["серое", "не относится к сайту или уже прошло"],
   [""],
   ["Сезоны и праздники (Winter, Valentine, Spring, Easter, Summer, Fall, Halloween, Thanksgiving, Christmas и др.) появляются сами: портал смотрит на слово и год в ключе, например SPRING 2027. Столбец добавится, когда на каком-то сайте вкладки наберётся 20 таких статей; до этого они считаются в ПОДБОРКАХ 2027. Так же появятся ПОДБОРКИ 2028."],
+  ["(М) в «статьях»", "Мешап с сезоном в ключе (например Spring 2027) считается в столбце сезона: «120 + 300 (М)» = 120 своих статей и 300 из мешапа. В столбце МЕШАП остаётся только мешап без сезона."],
   ["Тестовые запуски меньше 20 статей не считаются. Таблицу заполняет портал zewex.tools сам, раз в час."],
   ["Колонку «заметка» ведёте вы — она сохраняется. Остальное портал перезаписывает, править там руками не нужно."],
   [""],

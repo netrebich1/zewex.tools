@@ -11,7 +11,7 @@
  */
 import { prisma } from "@/lib/db";
 import { TZ, dayKey } from "@/lib/pins/runs/stats";
-import { clusterTitle, collectGrid } from "./grid";
+import { clusterTitle, collectGrid, isHiddenCluster } from "./grid";
 import { urlWeeks } from "./stats";
 import { UPLOAD_ERR_SHORT } from "./uploads";
 import { dayFact, factShort } from "@/lib/uploader/fact";
@@ -70,7 +70,9 @@ export type CrmTeam = { slug: string; name: string; sites: number; mDay: string;
 /** Общий трафик кластера статей на сайте (Метрика, страницы входа): все статьи кластера старше 3 дней, без порога по визитам. */
 export type CrmCluster = { team: string; site: string; kind: string; key: string; title: string; total: number; pages: number; young: number; v7: number; p7: number; d1: number; pd1: number;
   /** pub — опубликовано статей, pinned — из них с пинами; last — дата последней статьи; traffic — есть ли данные Метрики по страницам сайта. */
-  pub: number; pinned: number; last: string; traffic: boolean };
+  pub: number; pinned: number; last: string; traffic: boolean;
+  /** copy — сколько из pub пришли из мешапа (показывается «(М)»); у старых снимков поля нет. */
+  copy?: number };
 export type CrmData = { at: string; today: string; teams: CrmTeam[]; sites: CrmSite[]; signals: CrmSignal[]; clusters: CrmCluster[] };
 
 const KIND: Record<string, string> = { women: "женские", decor: "декор", food: "кулинария" };
@@ -221,8 +223,8 @@ async function buildTeam(slug: string, today: string): Promise<{ team: CrmTeam; 
   for (const g of grid) {
     const kind = KIND[g.kind] ?? g.kind;
     for (const [key, c] of Object.entries(g.clusters)) {
-      if (!c) continue; const t = c.traffic;
-      clusters.push({ team: slug, site: g.domain, kind, key, title: clusterTitle(key), total: c.total, pub: c.pub, pinned: c.pinned, last: c.lastAt ?? "", traffic: !!t, pages: t?.n ?? 0, young: t?.young ?? 0, v7: t?.v7 ?? 0, p7: t?.p7 ?? 0, d1: t?.d1 ?? 0, pd1: t?.pd1 ?? 0 });
+      if (!c || isHiddenCluster(key)) continue; const t = c.traffic;
+      clusters.push({ team: slug, site: g.domain, kind, key, title: clusterTitle(key), total: c.total, pub: c.pub, copy: c.copy ?? 0, pinned: c.pinned, last: c.lastAt ?? "", traffic: !!t, pages: t?.n ?? 0, young: t?.young ?? 0, v7: t?.v7 ?? 0, p7: t?.p7 ?? 0, d1: t?.d1 ?? 0, pd1: t?.pd1 ?? 0 });
     }
     if (g.old?.traffic) clusters.push({ team: slug, site: g.domain, kind, key: "old", title: "СТАРЫЕ СТАТЬИ", total: g.old.pages, pub: g.old.pages, pinned: g.old.pages, last: "", traffic: true, pages: g.old.traffic.n, young: g.old.traffic.young, v7: g.old.traffic.v7, p7: g.old.traffic.p7, d1: g.old.traffic.d1, pd1: g.old.traffic.pd1 });
   }

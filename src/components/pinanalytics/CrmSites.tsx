@@ -128,7 +128,7 @@ function SiteClusters({ site, clusters, today }: { site: CrmSite; clusters: CrmC
           {own.map((c) => { const d = pctOf(c.v7, c.p7); const n = c.last ? ago(c.last) : null; return (
             <tr key={c.key} className="border-t border-line/60">
               <td className="py-1 font-medium">{c.title}</td>
-              <td className="py-1 text-right tabular-nums">{nf(c.pub)}{c.total > c.pub ? <span className="text-muted"> / {nf(c.total)}</span> : null}</td>
+              <td className="py-1 text-right tabular-nums">{c.copy ? (c.copy >= c.pub ? `${nf(c.copy)} (М)` : `${nf(c.pub - c.copy)} + ${nf(c.copy)} (М)`) : nf(c.pub)}{c.total > c.pub ? <span className="text-muted"> / {nf(c.total)}</span> : null}</td>
               <td className="py-1 text-right tabular-nums">{c.last ? `${dm(c.last)}.${c.last.slice(2, 4)}` : "—"}</td>
               <td className={`py-1 text-right tabular-nums ${n != null && n >= 30 ? "text-warn" : ""}`}>{n == null ? "—" : `${n} дн.`}</td>
               <td className="py-1 text-right tabular-nums font-semibold">{c.traffic ? nf(c.v7) : <span className="font-normal text-muted">нет Метрики</span>}</td>
