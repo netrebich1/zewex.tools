@@ -288,6 +288,8 @@ async function aiChatOnce(ctx: AiCtx, req: ChatRequest): Promise<ChatResult> {
     // Поле `reasoning` понимает только OpenRouter; OpenAI отвечает 400 «Unrecognized request argument supplied: reasoning»
     // (2026-10-21: у OpenRouter-ключа кончились деньги, правило команды переключилось на OpenAI — вся ИИ-модерация падала).
     if (req.noReasoning !== false && isOpenRouter(resolved.binding.provider)) payload.reasoning = { effort: "none" };
+    // Claude (переходник ANTHROPIC): то же поле → thinking disabled у Haiku 5.5 / effort low у Sonnet и Opus 5.6 (adapters.ts).
+    if (req.noReasoning !== false && resolved.binding.provider.adapter === "ANTHROPIC") payload.reasoning = { effort: "none" };
     // DeepSeek на OpenRouter (24.11): у модели 13 провайдеров с входом $0.05–0.21/M; без настройки запросы уходили и к Azure,
     // и к Mancer — вызов письма подорожал с ~$0.0003 до ~$0.00053. Берём только дешёвых, самый дешёвый первым.
     const effModel = parseModelSpec(req.model)?.model ?? resolved.binding.model?.modelId ?? "";

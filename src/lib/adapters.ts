@@ -120,6 +120,10 @@ function toClaudeBody(model: string, body: Record<string, unknown>): Record<stri
   // Глубина рассуждений: reasoning.effort (формат OpenRouter) → output_config.effort; «none» — самая лёгкая ступень.
   const effort = (body.reasoning as { effort?: string } | undefined)?.effort ?? (body.reasoning_effort as string | undefined);
   if (effort && /^claude-(opus|sonnet|fable|haiku)-5/.test(model)) out.output_config = { effort: effort === "none" || effort === "minimal" ? "low" : effort };
+  // «Без рассуждений»: у Haiku 5.5, Sonnet 5 и Opus 5 размышления выключаются совсем (thinking disabled, effort ≤ high);
+  // у Sonnet/Opus 5.5–5.6 и Fable выключить нельзя (400) — остаётся effort low. Размышления оплачиваются как выход:
+  // 28.12.2026 Haiku с размышлениями по умолчанию на оценке фото статьи Pinterest дал 89 тыс. выходных токенов за 25 вызовов.
+  if ((effort === "none" || effort === "minimal") && /^claude-(haiku-5-5|sonnet-5(-\d{8})?$|opus-5(-\d{8})?$)/.test(model)) out.thinking = { type: "disabled" };
   return out;
 }
 
