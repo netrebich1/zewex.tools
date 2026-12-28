@@ -26,6 +26,7 @@ import { buildSlug } from "../meta";
 import { readUrls } from "../site";
 import type { TopicConfig } from "../topic";
 import { cap, check, edit, hasStem, hash, makeBrief, meta, ownStems, pick, plan, runQ3, stemsOf, vet, write, type Job, type LinkCand, type Q3Env, type Q3Fact, type Q3Load, type Q3Photo } from "./engine";
+import { fixGlyphs, glyphNote } from "./glyph";
 import { q3CoverKs } from "./html";
 import { leadNote, shapeLead } from "./lead";
 import { M2_FIELDS, M2_MODEL, M2_VER, m2Fingerprint, m2Note, meta2, type M2Base, type M2Call, type M2Field, type M2Out, type M2Prior, type M2Vals } from "./meta2";
@@ -531,9 +532,11 @@ async function q3StepBody(step: Exclude<Q3OwnStep, "q3keys">, c: Q3Ctx): Promise
       // Последний шаг над текстом: здесь же выбирается вид верха статьи (вступление одним или двумя абзацами, вид и место
       // блока «главное») — без вызова модели, lead.ts. Выключается настройкой статьи q3cfg.lead = false.
       const A = r.q3.files?.[q3File.art(id)];
+      // Чистка написания без вызова модели (glyph.ts): латинская буква-двойник в украинском слове и вид апострофа.
+      const glyph = A ? glyphNote(fixGlyphs(A)) : "";
       const lead = A && c.data.q3cfg?.lead !== false ? shapeLead(A, id, siteOf(c)) : null;
       const cover = await coverOf(c, r.q3);
-      return { data: { q3: { ...r.q3, cover } }, note: [noteOf(r.notes), lead ? leadNote(lead) : ""].filter(Boolean).join(" · ").slice(0, 1400), model: LP };
+      return { data: { q3: { ...r.q3, cover } }, note: [noteOf(r.notes), lead ? leadNote(lead) : "", glyph].filter(Boolean).join(" · ").slice(0, 1400), model: LP };
     }
   }
 }
