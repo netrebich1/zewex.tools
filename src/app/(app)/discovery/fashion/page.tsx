@@ -5,6 +5,7 @@ import { Badge, Card, Empty, PageHeader, sp, type SearchParams } from "@/compone
 import { ShowMoreRows } from "@/components/ui/ShowMore";
 import { AutoRefresh } from "@/components/blog/AutoRefresh";
 import { FashionNav } from "@/components/fashion/FashionNav";
+import { ModelModes } from "@/components/fashion/ModelModes";
 import { RunsTable } from "@/components/fashion/RunsTable";
 import { usd2, usd4 } from "@/lib/fashion/costs";
 import { BANK_PATH, articlesPath, newRunPath, sitePath, siteTeams, teamPath } from "@/lib/fashion/query";
@@ -121,6 +122,10 @@ export default async function FashionHome({ searchParams }: { searchParams: Prom
                 </div>
               )}
             </Card>
+          </div>
+
+          <div className="mt-4">
+            <ModelModes teamId={teamId} />
           </div>
 
           {shownRuns.length > 0 && (

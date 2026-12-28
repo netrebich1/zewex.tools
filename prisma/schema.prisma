@@ -5569,6 +5569,8 @@ model FashionArticle {
   wpDate      DateTime?
   /// Когда в статью последний раз подбирались внутренние ссылки
   linkedAt    DateTime?
+  /// Какой схемой моделей написана статья (q3/data.ts: q3SchemeOf): gpt | mix-sonnet | mix-opus | test | old
+  scheme      String?   @db.VarChar(24)
 
   @@index([teamId, vertical, core])
   @@index([status, createdAt])

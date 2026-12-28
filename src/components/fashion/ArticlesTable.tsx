@@ -5,12 +5,13 @@ import { STATUS_LABEL, STEP_LABEL, readSteps, stepPos, type StepKey } from "@/li
 import { COST_GROUPS, groupCosts, usd4 } from "@/lib/fashion/costs";
 import { PUB_LABEL, PUB_TONE } from "@/lib/fashion/publish";
 import { articlePath } from "@/lib/fashion/query";
+import { Q3_SCHEME_LABEL } from "@/lib/fashion/q3/data";
 import { VERTICAL_LABEL, isVertical } from "@/lib/fashion/vertical";
 import { fmtDate } from "@/lib/utils";
 
 export const ARTICLE_ROW_SELECT = {
   id: true, vertical: true, core: true, ukKey: true, seq: true, status: true, step: true, costUsd: true, title: true, error: true, createdAt: true, finishedAt: true,
-  steps: true, pubState: true, pubError: true, wpUrl: true, wpStatus: true, wpPostId: true, wpDate: true,
+  steps: true, scheme: true, pubState: true, pubError: true, wpUrl: true, wpStatus: true, wpPostId: true, wpDate: true,
 } satisfies Prisma.FashionArticleSelect;
 export type ArticleRow = Prisma.FashionArticleGetPayload<{ select: typeof ARTICLE_ROW_SELECT }>;
 
@@ -70,7 +71,7 @@ export function ArticlesTable({ rows, showTopic = true, editBase }: { rows: Arti
               <tr key={r.id}>
                 <td>
                   <Link href={articlePath(r.id)} className="font-medium hover:underline">{r.title || `«${r.ukKey}», статья ${r.seq}`}</Link>
-                  <div className="help">ключ: {r.ukKey} · № {r.seq} по теме</div>
+                  <div className="help">ключ: {r.ukKey} · № {r.seq} по теме{r.scheme ? <> · текст: <b>{Q3_SCHEME_LABEL[r.scheme] ?? r.scheme}</b></> : null}</div>
                   {r.error && <div className="help !text-danger line-clamp-2">{r.error}</div>}
                 </td>
                 {showTopic && <td className="col-md">{isVertical(r.vertical) ? VERTICAL_LABEL[r.vertical] : r.vertical}<div className="help">{r.core}</div></td>}

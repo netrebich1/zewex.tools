@@ -50,7 +50,7 @@ import { readUrls } from "./site";
 import type { InLink } from "./html";
 import { ALL_TEAMS, PHOTOS_PER_ARTICLE } from "./bank";
 import type { Vertical } from "./vertical";
-import { Q3_PRESETS, Q3_STEPS, Q3_STEP_LABEL, isQ3, q3ArtOf, q3BatchOf, q3CapOf, type Q3Cfg, type Q3Data, type Q3OwnStep } from "./q3/data";
+import { Q3_PRESETS, Q3_STEPS, Q3_STEP_LABEL, isQ3, q3ArtOf, q3BatchOf, q3CapOf, q3SchemeOf, type Q3Cfg, type Q3Data, type Q3OwnStep } from "./q3/data";
 import { q3Preview, q3Report } from "./q3/html";
 import { q3KeysStep, runQ3Step } from "./q3/steps";
 
@@ -493,7 +493,7 @@ async function finalize(a: FashionArticle, data: ArticleData): Promise<void> {
     const html = q3Preview(A, { cover: data.q3?.cover, themeToc: !!fsite?.themeToc, creditUrlOf: (k) => creditUrl.get(k) });
     await prisma.fashionArticle.update({
       where: { id: a.id },
-      data: { status: "done", step: "render", html, seo: json(q3Report(A)), title: String(A.h1 || a.title).slice(0, 300), finishedAt: new Date(), error: null, workerId: null, leaseUntil: null },
+      data: { scheme: q3SchemeOf(data), status: "done", step: "render", html, seo: json(q3Report(A)), title: String(A.h1 || a.title).slice(0, 300), finishedAt: new Date(), error: null, workerId: null, leaseUntil: null },
     });
   } else {
     const art = data.art as Art;
@@ -501,7 +501,7 @@ async function finalize(a: FashionArticle, data: ArticleData): Promise<void> {
     const seo = seoReport(art, data.keys ?? null, a.ukKey);
     await prisma.fashionArticle.update({
       where: { id: a.id },
-      data: { status: "done", step: "render", html, seo: json(seo), title: String(art.w2?.h1 ?? a.title).slice(0, 300), finishedAt: new Date(), error: null, workerId: null, leaseUntil: null },
+      data: { scheme: "old", status: "done", step: "render", html, seo: json(seo), title: String(art.w2?.h1 ?? a.title).slice(0, 300), finishedAt: new Date(), error: null, workerId: null, leaseUntil: null },
     });
   }
   // Прогон с отметкой «публиковать сразу»: готовая статья сама встаёт в очередь выгрузки (рубрика — по раскладке сайта).

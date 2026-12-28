@@ -19,7 +19,7 @@ import type { Q3Art } from "./html";
  *  preset (28.12.2026) — готовый состав-смесь по имени (Q3_PRESETS): его модели шагов, потолок и пакетный режим; свои models
  *  и capUsd статьи сильнее состава. batch — пакетный режим Claude для шагов на моделях «claude:…»: вдвое дешевле, ответ позже
  *  (ai.ts: callJson); нет поля — как задано составом, без состава выключен. */
-export type Q3Cfg = { site?: string; year?: boolean; small?: boolean; lead?: boolean; meta2?: boolean; models?: Record<string, string>; capUsd?: number; preset?: string; batch?: boolean };
+export type Q3Cfg = { site?: string; year?: boolean; small?: boolean; lead?: boolean; meta2?: boolean; models?: Record<string, string>; capUsd?: number; preset?: string; batch?: boolean; /** режим моделей запуска (Q3_MODES), по которому статье назначена схема preset */ mode?: string };
 
 /**
  * Готовые составы-смеси (28.12.2026, тест моделей Claude на vshafi.com.ua): Claude пишет только там, где он заметно сильнее
@@ -29,9 +29,62 @@ export type Q3Cfg = { site?: string; year?: boolean; small?: boolean; lead?: boo
  * Усилие — лёгкое (low), как в тесте. Оба состава идут пакетным режимом Claude (вдвое дешевле, ответ позже).
  */
 export const Q3_PRESETS: Record<string, { label: string; models: Record<string, string>; capUsd: number; batch: boolean }> = {
+  // Режим «GPT»: текст и служебные шаги — боевые модели; справку темы пишет Claude Sonnet пакетом (4,4 цента вместо 8,7 через
+  // OpenRouter): слово владельца 28.12.2026 «всё, что обращается к Claude, — пакетами». Своего потолка расхода нет (общий).
+  gpt: { label: "GPT: текст пишет GPT, справку темы — Claude Sonnet 5.6 пакетом, остальные шаги — боевые модели", models: { brief: "claude:claude-sonnet-5-6@low" }, capUsd: 0, batch: true },
   "mix-sonnet": { label: "Смесь Sonnet: текст и справку темы пишет Claude Sonnet 5.6, остальные шаги — боевые модели", models: { brief: "claude:claude-sonnet-5-6@low", q3write: "claude:claude-sonnet-5-6@low" }, capUsd: 0.6, batch: true },
   "mix-opus": { label: "Смесь Opus: текст пишет Claude Opus 5.6, справку темы — Claude Sonnet 5.6, остальные шаги — боевые модели", models: { brief: "claude:claude-sonnet-5-6@low", q3write: "claude:claude-opus-5-6@low" }, capUsd: 1, batch: true },
 };
+
+/**
+ * Режимы моделей (28.12.2026, слово владельца): режим выбирается на запуск сайта, по нему каждой статье назначается схема —
+ * состав из Q3_PRESETS. Схема статьи хранится в её настройке (q3cfg.preset) и в столбце FashionArticle.scheme: по нему видно,
+ * какой моделью написана каждая статья, и считается цена по схемам. Все вызовы Claude идут пакетным режимом.
+ *  price — замер 28.12.2026 на vshafi.com.ua, центов за статью всё включено (по 3 статьи, одна статья на тему); cash — из них
+ *  деньгами через OpenRouter, остальное списывается с кредитов Claude. У «GPT» цена — расчёт (справка переведена на пакет).
+ */
+export const Q3_SCHEMES = ["gpt", "mix-sonnet", "mix-opus"] as const;
+export type Q3Scheme = (typeof Q3_SCHEMES)[number];
+export const Q3_SCHEME_LABEL: Record<string, string> = { gpt: "GPT", "mix-sonnet": "Sonnet", "mix-opus": "Opus", test: "тест моделей", old: "прежний состав" };
+export const Q3_SCHEME_INFO: Record<Q3Scheme, { text: string; brief: string; price: number; cash: number; measured: boolean }> = {
+  gpt: { text: "GPT (Terra)", brief: "Claude Sonnet 5.6, пакетом", price: 9.1, cash: 4.7, measured: false },
+  "mix-sonnet": { text: "Claude Sonnet 5.6, пакетом", brief: "Claude Sonnet 5.6, пакетом", price: 16.5, cash: 3.1, measured: true },
+  "mix-opus": { text: "Claude Opus 5.6, пакетом", brief: "Claude Sonnet 5.6, пакетом", price: 21.9, cash: 3.3, measured: true },
+};
+/** Сильная тема для режима «сильные — Opus»: частота ключа в месяц от этого числа. */
+export const Q3_STRONG_VOLUME = 1000;
+export const Q3_MODES = ["gpt", "mix-sonnet", "mix-opus", "mix-random", "mix-strong"] as const;
+export type Q3Mode = (typeof Q3_MODES)[number];
+export const Q3_MODE_LABEL: Record<Q3Mode, string> = {
+  gpt: "Всё GPT",
+  "mix-sonnet": "Смесь Sonnet",
+  "mix-opus": "Смесь Opus",
+  "mix-random": "Микс случайно",
+  "mix-strong": "Сильные — Opus, остальные — Sonnet",
+};
+export const Q3_MODE_HELP: Record<Q3Mode, string> = {
+  gpt: "Текст каждой статьи пишет GPT. Самый дешёвый режим; в слепой оценке текст GPT — на последнем месте.",
+  "mix-sonnet": "Текст каждой статьи пишет Claude Sonnet.",
+  "mix-opus": "Текст каждой статьи пишет Claude Opus: лучший текст в слепой оценке, самый дорогой режим.",
+  "mix-random": "Каждой статье случайно достаётся Sonnet или Opus, примерно поровну. Выбор закреплён за статьёй и записан.",
+  "mix-strong": `Темы с частотой от ${Q3_STRONG_VOLUME} запросов в месяц пишет Opus, остальные — Sonnet.`,
+};
+export const isQ3Mode = (v: unknown): v is Q3Mode => typeof v === "string" && (Q3_MODES as readonly string[]).includes(v);
+const modeHash = (s: string): number => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+/** Схема статьи по режиму запуска: seed — что-то постоянное у статьи (сайт и ключ), volume — частота ключа темы. */
+export function q3SchemeFor(mode: Q3Mode, p: { seed: string; volume: number }): Q3Scheme {
+  if (mode === "mix-random") return modeHash(`mode|${p.seed}`) % 2 ? "mix-opus" : "mix-sonnet";
+  if (mode === "mix-strong") return p.volume >= Q3_STRONG_VOLUME ? "mix-opus" : "mix-sonnet";
+  return mode;
+}
+/** Какой схемой написана статья, по её данным: состав q3 без смеси — GPT; свои модели шагов — тест; прежний состав — old. */
+export function q3SchemeOf(data: { recipe?: unknown; q3cfg?: Q3Cfg | null } | null | undefined): string {
+  if (!isQ3(data)) return "old";
+  const c = data?.q3cfg;
+  if (c?.models && typeof c.models === "object") return "test";
+  return c?.preset && Q3_PRESETS[c.preset] ? c.preset : "gpt";
+}
+
 const presetOf = (cfg: Q3Cfg | null | undefined) => (cfg?.preset ? Q3_PRESETS[cfg.preset] ?? null : null);
 /** Свои модели шагов статьи: из её настройки, иначе из состава. */
 export const q3ModelsOf = (cfg: Q3Cfg | null | undefined): Record<string, string> | null => (cfg?.models && typeof cfg.models === "object" ? cfg.models : presetOf(cfg)?.models ?? null);

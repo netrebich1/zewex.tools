@@ -35,6 +35,12 @@ const MAX_CHECKED = 70;
 // С контролёром фото (photoJudge.ts) до карточки доходит 40–70 % показанных: показываем больше и порциями крупнее.
 const MAX_CHECKED_JUDGE = 140;
 const VISION_CONCURRENCY = 6;
+/**
+ * Окрашивание волос: фото с собранными волосами (пучок, хвост, высокая укладка) темам окрашивания не показываем — цвет и переходы
+ * на них не оценить (28.12.2026: в «Мелірування на русяве волосся» прошли пучки со спины). Проверка по разбору базы
+ * (ArtPhoto.facts.styling), без модели; распущенные волосы и «мальвинка» остаются.
+ */
+const STYLING_NOT: Record<string, RegExp> = { "hair-color": /\b(updo|up-do|bun|chignon|top ?knot|ponytail|pony tail|french twist|pinned up|pulled back|swept up)\b/i };
 
 export type Candidate = { id: string; sha: string; url: string; articleId: string; sourceDomain: string; creditName: string; creditUrl: string; aiScore: number; sig: string; own: boolean; facts: Record<string, unknown>; description: string };
 
@@ -173,12 +179,14 @@ export async function topicCandidates(p: { teamId: string; vertical: Vertical; c
     for (const r of [...used, ...skipped]) busy.add(r.sha256);
   }
   const framingNot = p.cfg.framing_not ? new RegExp(p.cfg.framing_not, "i") : null;
+  const stylingNot = STYLING_NOT[p.vertical] ?? null;
   const pool: Candidate[] = [];
   for (const r of bySha.values()) {
     if (busy.has(r.sha256) || (!r.own && !strict.has(r.sha256))) continue;
     const best = richest.get(r.sha256);
     const f = factsObj(best?.facts);
     if (framingNot && framingNot.test(String(f.framing ?? ""))) continue;
+    if (stylingNot && stylingNot.test(String(f.styling ?? ""))) continue;
     const sig = p.cfg.sig_keys.map((k) => String(f[k] ?? "").toLowerCase().split(/[ ,]/).slice(0, 2).join(" ")).join("|");
     const credit = creditOf(r.caption, r.sourceDomain, r.sourcePageUrl);
     pool.push({ id: r.id, sha: r.sha256, url: r.wpUrl, articleId: r.articleId, sourceDomain: r.sourceDomain, creditName: credit.name, creditUrl: credit.url, aiScore: r.aiScore ?? 0, sig: sig.replace(/\|/g, "").trim() ? sig : "", own: r.own, facts: f, description: String(best?.description ?? "") });
