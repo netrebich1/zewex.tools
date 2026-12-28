@@ -652,7 +652,7 @@ async function write(job: Job, say: (s: string) => void) {
     const gridBlock = (gi: number) => { if (!grids[gi]) return []; const g = arr(W.grids)[gi] ?? {}; const tx = S(g.text); if (!tx) empty++; return [{ t: "h2", text: S(g.h2) || "Ще кілька варіантів" }, ...(tx ? [para(tx, "grid")] : []), grids[gi].length === 1 ? { t: "photo", ...photo(grids[gi][0]) } : { t: grids[gi].length === 2 ? "pair" : "grid", items: grids[gi].map(photo) }, ...extra(grids[gi])]; };
     (EA(tpl) ? units : fullU).forEach((u, i) => {
       const k = u.ks[0]; const tx = S(arr(W.photos).find((x: any) => Number(x?.k) === k)?.text); if (!tx) empty++;
-      blocks.push({ t: "h2", text: tpl === "tp" ? `${i + 1}. ${ph(k).name}` : ph(k).name }, { t: "photo", ...photo(k) }, para(tx, u.form === "full" ? "body" : "short"), ...extra([k]));
+      blocks.push({ t: "h2", text: ph(k).name }, { t: "photo", ...photo(k) }, para(tx, u.form === "full" ? "body" : "short"), ...extra([k]));
       afterSec(i); if (i + 1 === mid && grids.length === 2) blocks.push(...gridBlock(0));
     });
     blocks.push(...gridBlock(grids.length === 2 ? 1 : 0));
