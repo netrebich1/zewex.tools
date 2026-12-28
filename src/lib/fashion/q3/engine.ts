@@ -63,7 +63,7 @@ const capAltFb = (alt: string, label: string): string => {
   return a ? (a.length <= 125 ? a : a.slice(0, 125).replace(/\s+\S*$/, "")) : label;
 };
 
-type Tpl = "ch" | "fl" | "pr" | "gd";
+type Tpl = "ch" | "fl" | "pr" | "gd" | "ea" | "tp" | "oc" | "wh"; /* ea «каждое фото — свой H2», tp «топ редакции» (то же с номерами); oc «по случаю», wh «кому подойдёт» — разделы как у разбора */ const EA = (t: string) => t === "ea" || t === "tp"; const FL = (t: string) => t === "fl" || EA(t);
 type Blocks = { summary: boolean; table: boolean; mistakes: boolean; closing: "para" | "list"; faq: number; notes?: number; outro?: boolean; sumPos?: "top" | "after1"; tablePos?: "mid" | "end"; tail?: number; sumN?: number; closeForm?: number; careQ?: number };
 type LinkCand = { n: number; url: string; topic: string };
 type Job = { art: string; v: string; tpl: Tpl | "auto"; brief?: string; track?: string; angle?: string; voice?: number; shape?: number; blocks?: Partial<Blocks>; h1p?: number; writer?: string; planner?: string; steps?: string[]; chain?: string; planFrom?: string; noWeak?: boolean; site?: string; adv?: "code" | "free"; reuse?: "free" | "fresh"; intro?: number; links?: LinkCand[]; capModel?: string; metaModel?: string; editModel?: string; seoForm?: number; ogForm?: number; cap?: string; force?: boolean; from?: string; tag?: string; pickModel?: string; rateModel?: string; vetModel?: string; vetKeep?: string };
@@ -259,7 +259,7 @@ const H1P_NY = (n: number) => [
 ];
 const PHOTO_IDEA = `ONE idea id that this exact photo demonstrates: the card must visibly contain what the idea's shows_when asks for. "point": one English line naming the exact visible detail of this photo that proves the idea. If no unused idea honestly fits, set idea to null and write in "point" what visibly sets the photo apart from its neighbours. A photo idea must be of kind mechanism, choice, mistake, fit, ask or test (never care or wear) and should list the chosen angle; take an idea of another angle only when the photo shows it unmistakably`;
 const H2_RULE = `Ukrainian, names the shared trait the way a reader would search or say it; use a search phrase from the list when it honestly matches. The full query may appear in at most two h2`;
-const PLAN_TPL: Record<Tpl, string> = {
+const PLAN_TPL: Record<Tpl, string> = { ea: `STRUCTURE: flat list where EVERY photo is its own block with its own heading; no chapters, no grids.\n1. Order the photos from the most typical for the query to the most unusual so that neighbours differ visibly: never put two near-identical photos next to each other.\n2. Every photo gets ${PHOTO_IDEA}. Aim for an idea on at least 70% of photos.\nJSON of sections (a single section with all photos in the chosen order): "sections":[{"items":[{"k":1,"idea":"i03","point":""}]}]`, tp: `STRUCTURE: the editor's ranking; EVERY photo is its own numbered block, no chapters, no grids.\n1. Order the photos as a ranking for the chosen angle: first the option that solves the reader's task best and suits the most readers, last the most niche one; neighbours must differ visibly. It is the editor's own ranking, not popularity data.\n2. Every photo gets ${PHOTO_IDEA}. The "point" also says in a few words why this photo holds its place in the ranking (what it does better or for whom it is narrower). Aim for an idea on at least 70% of photos.\nJSON of sections (a single section with all photos in ranking order): "sections":[{"items":[{"k":1,"idea":"i03","point":""}]}]`, oc: `STRUCTURE: by occasion, {GDN} sections; each section is one real-life situation in which the reader would choose this, illustrated by its own photos.\n1. Each section gets "h2" (4-9 words, Ukrainian): names the situation the way a reader would say or search it (for the office, for a date, for a holiday trip, for every day, for a celebration, for a season); use a search phrase from the list when it honestly fits; the full query may appear in at most two h2. Take only situations that the photos of the section visibly suit; never invent a situation that no photo fits. The first section is the most common situation for this query.\n2. Each section gets "ideas": 3 idea ids (2 if a third does not fit; a fourth only when it is about this very situation), "k": the 2-5 photos that suit the situation best, and "point": one English line saying what on these photos makes them suit it. Every idea must matter in the situation of its own section; kinds care and wear are not allowed here. Every photo goes to exactly one section.\nJSON of sections: "sections":[{"h2":"","ideas":["i01","i02","i03"],"k":[1,4,9],"point":""}]`, wh: `STRUCTURE: by who it suits, {GDN} sections; each section is one type of reader, illustrated by the photos that suit her.\n1. Pick ONE dimension that the photos visibly differ in and that matters for the angle (nail length or shape; hair length, texture or base colour; skin tone; height or figure; age; lifestyle) and keep it through the whole article where the photos allow. Each section gets "h2" (4-9 words, Ukrainian): names the type the way a reader would say it about herself; use a search phrase from the list when it honestly fits; the full query may appear in at most two h2. The first section is the most common type.\n2. Each section gets "ideas": 3 idea ids (2 if a third does not fit; a fourth only when it is about this very type), "k": the 2-5 photos that suit this type best, and "point": one English line saying what on these photos makes them suit her. Every idea must explain what this type should choose, check or avoid; kinds care and wear are not allowed here. Every photo goes to exactly one section. Never judge a body or an age as a flaw.\nJSON of sections: "sections":[{"h2":"","ideas":["i01","i02","i03"],"k":[1,4,9],"point":""}]`,
   ch: `STRUCTURE: chapters.
 1. Group the photos into 3-5 chapters (about one chapter per four photos). A chapter unites 2-6 photos that share a visible trait that matters for the angle; a chapter with a single photo is not allowed. Order chapters from the most typical for the query to the most unusual; inside a chapter put the clearest example first.
 2. Every chapter gets "h2" (4-9 words; ${H2_RULE}) and "lead_ideas": 1-2 idea ids that explain the principle behind the whole group (2 only when the brief has plenty of ideas left for the photos). Each must be about something actually visible on the photos of this chapter and must list the chosen angle.
@@ -331,7 +331,7 @@ async function plan(job: Job, say: (s: string) => void, carry = 0, tries = 0): P
   const okK = (v: any): number[] => (Array.isArray(v) ? v : [v]).map(Number).filter((k) => Lx.photos.some((x) => x.k === k) && !seen.has(k));
   const sections: any[] = [];
   for (const s of arr(raw.sections)) {
-    if (tpl === "ch" || tpl === "fl") {
+    if (tpl === "ch" || FL(tpl)) {
       const lead = tpl === "ch" ? arr(s?.lead_ideas).map(take).filter(Boolean) : []; const units: any[] = [];
       for (const it of arr(s?.items)) {
         const k = okK(it?.k)[0]; if (k == null) continue; seen.add(k);
@@ -349,7 +349,7 @@ async function plan(job: Job, say: (s: string) => void, carry = 0, tries = 0): P
   if (lost.length) {
     log.push(`фото вне плана: ${lost.join(",")}`);
     for (const k of lost) {
-      if (tpl === "ch" || tpl === "fl") sections[sections.length - 1].units.push({ ks: [k], idea: null, point: "", form: "short" });
+      if (tpl === "ch" || FL(tpl)) sections[sections.length - 1].units.push({ ks: [k], idea: null, point: "", form: "short" });
       else [...sections].sort((a, b) => a.units[0].ks.length - b.units[0].ks.length)[0].units[0].ks.push(k);
     }
   }
@@ -362,7 +362,7 @@ async function plan(job: Job, say: (s: string) => void, carry = 0, tries = 0): P
   if (Bl.mistakes && mistakes.length < 2) { mistakes.forEach((id) => used.delete(id)); mistakes = []; Bl = { ...Bl, mistakes: false }; log.push("ошибки сняты: мало идей"); }
   for (const i of free()) { if (closing.length >= 3) break; if (["test", "ask", "choice"].includes(i.kind)) closing.push(take(i.id)!); }
   /* добор мыслей: фото без мысли (главы, список) и группы без мысли (пары, разбор) */
-  const flat = () => sections.flatMap((s) => s.units as any[]); const single = tpl === "ch" || tpl === "fl";
+  const flat = () => sections.flatMap((s) => s.units as any[]); const single = tpl === "ch" || FL(tpl);
   const nFull = () => flat().filter((u) => u.form === "full").length;
   const need = single ? flat().filter((u) => u.form === "short") : flat().filter((u) => u.ideas.length < (tpl === "pr" ? 2 : 3));
   const nGroupIdeas = () => flat().reduce((a: number, u: any) => a + arr(u.ideas).length, 0);
@@ -419,7 +419,7 @@ async function check(job: Job, say: (s: string) => void) {
   const Lx = await load(job.art); const P = read(`p3-${job.art}-${job.v}.json`); const Br = loadBrief(P.brief);
   const idea = (id: string) => String(Br.ideas.find((i: any) => i.id === id)?.claim ?? ""); const card = (k: number) => Lx.photos.find((x) => x.k === k)?.card;
   const units = (P.sections as any[]).flatMap((s) => s.units as any[]);
-  const grouped = P.tpl === "pr" || P.tpl === "gd";
+  const grouped = !(P.tpl === "ch" || FL(P.tpl));
   const user = JSON.stringify({ photos: units.filter((u) => u.form === "full" && u.idea).map((u) => ({ k: u.ks[0], idea: idea(u.idea), card: card(u.ks[0]) })), groups: grouped ? (P.sections as any[]).map((s, g) => ({ g, h2: s.h2, cards: s.units[0].ks.map(card), ideas: arr(s.units[0].ideas).map((id: string, n: number) => ({ n, idea: idea(id) })) })) : [], facts: Lx.facts.map((f) => ({ id: f.id, fact: f.claim, card: card(f.k) })) });
   const r = await call(Lx.ctx, TERRA.split("@")[0], CHECK_SYS(`${Lx.key} (${Lx.en})`, P.tpl), user, 1800, 0.1);
   const no = (a: any, f: (x: any) => boolean) => arr(a).some((x: any) => x?.ok === false && f(x)); const log: string[] = [];
@@ -456,7 +456,7 @@ const FULL_RULE = `поле start каже, з чого почати. «дета
 const END_FREE = `Наприкінці, лише коли є що сказати по суті, – кому це пасує або що змінити під себе; інакше абзац закінчується на деталі.`;
 const ENDP_FREE = `Наприкінці – кому який варіант обрати й чому, якщо причина є в ідеях (форма, довжина, тип, ситуація); інакше текст закінчується на деталі.`;
 const LEN_RULE = `обсяг – приблизно стільки слів, скільки вказано в полі words цього фото, не коротше, ніж words мінус 8, тож абзаци виходять різної довжини`;
-const BODY: Record<Tpl, string> = {
+const BODY: Record<Tpl, string> = { ea: `- Кожне фото з плану – окремий блок зі своїм заголовком (його дає назва фото), під ним – text.\n  form = full (${LEN_RULE}): ${FULL_RULE} ${END_FREE}\n  form = short: два речення (25-40 слів) – чим цей варіант на вигляд відрізняється від сусідніх («деталь» у плані) і що це змінює в носінні чи вигляді. Без поради. Кожен такий текст побудований по-своєму й не починається зі слів «Тут», «Цей», «Ця», «Ці».`, tp: `- Це добірка редакції за місцями: фото йдуть у порядку плану, перше – найвдаліше для обраного кута. Кожне фото – окремий блок зі своїм заголовком (номер і назву ставить верстка, у тексті номер місця не пиши), під ним – text.\n  form = full (${LEN_RULE}): ${FULL_RULE} Одним реченням у будь-якому місці абзацу – чому цей варіант стоїть саме тут: що він дає краще за сусідні або кому він вужчий («деталь» у плані). ${END_FREE}\n  form = short: два речення (25-40 слів) – чим цей варіант на вигляд відрізняється від сусідніх («деталь» у плані) і що це змінює в носінні чи вигляді. Без поради. Кожен такий текст побудований по-своєму й не починається зі слів «Тут», «Цей», «Ця», «Ці».\n- Не посилайся на популярність, рейтинги, опитування чи кількість вподобань: це вибір редакції, і причина місця – лише те, що видно на фото, та ідея.`, oc: `- Кожен розділ – одна життєва ситуація із заголовка. У ньому paras: два або три абзаци (разом приблизно стільки слів, скільки вказано в полі words розділу). Перше речення першого абзацу – що саме в цій ситуації важить для вибору (вимога, обмеження або нагода), без переказу заголовка. Далі – «ідеї розділу» своїми словами, кожна один раз, і кожна прив’язана до ситуації. Приклади з фото вплітай у пояснення: два-три фото розділу, названі за видимою ознакою, і чому саме вони сюди пасують. Сцен із життя не вигадуй і не описуй, куди читачка йде: ситуацію названо в заголовку. Окремого абзацу з переліком того, що зображено, не роби.`, wh: `- Кожен розділ – один тип читачки із заголовка. У ньому paras: два або три абзаци (разом приблизно стільки слів, скільки вказано в полі words розділу). Перше речення першого абзацу – що цьому типу варто обрати або на що зважити, прямо й без переказу заголовка. Далі – «ідеї розділу» своїми словами, кожна один раз: чому так і що буде, якщо зробити інакше. Приклади з фото вплітай у пояснення: два-три фото розділу, названі за видимою ознакою, і чому вони пасують саме цьому типу. Про тіло, вік і зовнішність – лише нейтрально: не «недолік», не «приховати», не «проблемна зона». Окремого абзацу з переліком того, що зображено, не роби.`,
   ch: `- У кожному розділі спершу lead (45-75 слів; у першому розділі коротший, 30-45 слів, щоб перше фото стояло ближче до початку): принцип, який об’єднує фото розділу. Він спирається на «ідеї розділу». Про окремі фото в ньому не йдеться.
 - Під кожним фото – text.
   form = full (${LEN_RULE}): ${FULL_RULE} ${END_FREE}
@@ -530,7 +530,7 @@ ${sample}
 
 Поверни лише JSON: {${[
     Bl.summary ? `"summary":[""]` : "",
-    tpl === "ch" ? `"chapters":[{"lead":"","photos":[{"k":1,"text":""}]}]` : tpl === "fl" ? `"photos":[{"k":1,"text":""}]${hasGrids ? `,"grids":[{"h2":"","text":""}]` : ""}` : tpl === "pr" ? `"groups":[{"text":""}]` : `"sections":[{"paras":["",""]}]`,
+    tpl === "ch" ? `"chapters":[{"lead":"","photos":[{"k":1,"text":""}]}]` : FL(tpl) ? `"photos":[{"k":1,"text":""}]${hasGrids ? `,"grids":[{"h2":"","text":""}]` : ""}` : tpl === "pr" ? `"groups":[{"text":""}]` : `"sections":[{"paras":["",""]}]`,
     nNotes ? `"notes":[{"after_k":3,"text":""}]` : "",
     nFacts ? `"facts":[{"id":"f1","text":""}]` : "",
     Bl.table ? `"table":{"h2":"","head":["","",""],"rows":[["","",""]]}` : "",
@@ -601,7 +601,7 @@ async function write(job: Job, say: (s: string) => void) {
   const chSplit = (s: any): { txt: any[]; gal: number[] } => { const sh = (s.units as any[]).filter((u) => u.form !== "full"); return sh.length >= 2 ? { txt: (s.units as any[]).filter((u) => u.form === "full"), gal: sh.map((u) => u.ks[0]) } : { txt: s.units as any[], gal: [] }; };
   const pk = (k: number) => ({ k, name: ph(k).name, caption: ph(k).caption, card: ph(k).card });
   const body: any = tpl === "ch" ? { chapters: sections.map((s) => { const c = chSplit(s); return { h2: s.h2, "ідеї розділу": s.lead.map(idea), photos: c.txt.map(pu), ...(c.gal.length ? { gallery: c.gal.map((k) => ph(k).name) } : {}) }; }) }
-    : tpl === "fl" ? { photos: fullU.map(pu), ...(grids.length ? { grids: grids.map((g, gi) => ({ "назви фото": g.map((k) => ph(k).name), cards: g.map((k) => ph(k).card), "ідеї на вибір": gridIdeas.slice(gi * 2, gi * 2 + 2).map(withCav) })) } : {}) }
+    : FL(tpl) ? { photos: (EA(tpl) ? units : fullU).map(pu), ...(grids.length ? { grids: grids.map((g, gi) => ({ "назви фото": g.map((k) => ph(k).name), cards: g.map((k) => ph(k).card), "ідеї на вибір": gridIdeas.slice(gi * 2, gi * 2 + 2).map(withCav) })) } : {}) }
     : tpl === "pr" ? { groups: sections.map((s) => ({ h2: s.h2, words: s.units[0].words, "ідеї групи": s.units[0].ideas.map(idea), "деталь": s.units[0].point, photos: s.units[0].ks.map(pk) })) }
     : { sections: sections.map((s) => ({ h2: s.h2, words: s.units[0].words, "ідеї розділу": s.units[0].ideas.map(idea), "деталь": s.units[0].point, photos: s.units[0].ks.map(pk) })) };
   const F = factsOk(arr(P.facts), Lx.key);
@@ -622,7 +622,7 @@ async function write(job: Job, say: (s: string) => void) {
   const photo = (k: number) => { const p = ph(k); return { k, url: p.url, credit: p.credit, caption: p.caption, alt: p.alt, name: p.name, ...(p.file ? { file: p.file } : {}) }; };
   const extra = (ks: number[]) => ks.flatMap((k) => { const x = after[k] ?? []; delete after[k]; return x; });
   /* заметки и факты: не больше одной вставки на блок текста; лишние и «бесхозные» переезжают в свободные блоки */
-  const slots: number[][] = tpl === "ch" ? sections.flatMap((s) => chSplit(s).txt.map((u: any) => [u.ks[0]])) : tpl === "fl" ? fullU.map((u) => [u.ks[0]]) : sections.map((s) => s.units[0].ks as number[]);
+  const slots: number[][] = tpl === "ch" ? sections.flatMap((s) => chSplit(s).txt.map((u: any) => [u.ks[0]])) : FL(tpl) ? (EA(tpl) ? units : fullU).map((u) => [u.ks[0]]) : sections.map((s) => s.units[0].ks as number[]);
   if (slots.length) {
     const bySlot: any[][] = slots.map((ks) => ks.flatMap((k) => after[k] ?? [])); const inSlots = new Set(slots.flat());
     const pool: any[] = Object.keys(after).map(Number).filter((k) => !inSlots.has(k)).flatMap((k) => after[k]);
@@ -636,7 +636,7 @@ async function write(job: Job, say: (s: string) => void) {
   const sumBlock = Bl.summary && arr(W.summary).length ? [{ t: "summary", items: arr(W.summary).map(S).filter(Boolean).slice(0, 4) }] : [];
   if (Bl.sumPos !== "after1") blocks.push(...sumBlock);
   const tableBlock = Bl.table && W.table && arr(W.table.rows).length ? [{ t: "h2", text: S(W.table.h2) }, { t: "table", head: arr(W.table.head).map(S), rows: arr(W.table.rows).map((row: any) => arr(row).map(S)) }] : [];
-  const nSec = tpl === "fl" ? fullU.length : sections.length; const mid = Math.max(1, Math.floor(nSec / 2));
+  const nSec = FL(tpl) ? (EA(tpl) ? units : fullU).length : sections.length; const mid = Math.max(1, Math.floor(nSec / 2));
   /* «Коротко» после первого раздела (первое фото ближе к началу), таблица — в середине или в конце */
   const afterSec = (i: number) => { if (i === 0 && Bl.sumPos === "after1") blocks.push(...sumBlock); if (i + 1 === mid && Bl.tablePos !== "end") blocks.push(...tableBlock); };
   const para = (t: string, role = "body") => ({ t: "p", role, text: t });
@@ -648,11 +648,11 @@ async function write(job: Job, say: (s: string) => void) {
       if (c.gal.length) blocks.push({ t: c.gal.length === 2 ? "pair" : "grid", items: c.gal.map(photo) }, ...extra(c.gal));
       afterSec(ci);
     });
-  } else if (tpl === "fl") {
+  } else if (FL(tpl)) {
     const gridBlock = (gi: number) => { if (!grids[gi]) return []; const g = arr(W.grids)[gi] ?? {}; const tx = S(g.text); if (!tx) empty++; return [{ t: "h2", text: S(g.h2) || "Ще кілька варіантів" }, ...(tx ? [para(tx, "grid")] : []), grids[gi].length === 1 ? { t: "photo", ...photo(grids[gi][0]) } : { t: grids[gi].length === 2 ? "pair" : "grid", items: grids[gi].map(photo) }, ...extra(grids[gi])]; };
-    fullU.forEach((u, i) => {
+    (EA(tpl) ? units : fullU).forEach((u, i) => {
       const k = u.ks[0]; const tx = S(arr(W.photos).find((x: any) => Number(x?.k) === k)?.text); if (!tx) empty++;
-      blocks.push({ t: "h2", text: ph(k).name }, { t: "photo", ...photo(k) }, para(tx), ...extra([k]));
+      blocks.push({ t: "h2", text: tpl === "tp" ? `${i + 1}. ${ph(k).name}` : ph(k).name }, { t: "photo", ...photo(k) }, para(tx, u.form === "full" ? "body" : "short"), ...extra([k]));
       afterSec(i); if (i + 1 === mid && grids.length === 2) blocks.push(...gridBlock(0));
     });
     blocks.push(...gridBlock(grids.length === 2 ? 1 : 0));

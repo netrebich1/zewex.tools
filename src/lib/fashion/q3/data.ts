@@ -19,7 +19,10 @@ import type { Q3Art } from "./html";
  *  preset (28.12.2026) — готовый состав-смесь по имени (Q3_PRESETS): его модели шагов, потолок и пакетный режим; свои models
  *  и capUsd статьи сильнее состава. batch — пакетный режим Claude для шагов на моделях «claude:…»: вдвое дешевле, ответ позже
  *  (ai.ts: callJson); нет поля — как задано составом, без состава выключен. */
-export type Q3Cfg = { site?: string; year?: boolean; small?: boolean; lead?: boolean; meta2?: boolean; models?: Record<string, string>; capUsd?: number; preset?: string; batch?: boolean; /** режим моделей запуска (Q3_MODES), по которому статье назначена схема preset */ mode?: string };
+export type Q3Cfg = { site?: string; year?: boolean; small?: boolean; lead?: boolean; meta2?: boolean; models?: Record<string, string>; capUsd?: number; preset?: string; batch?: boolean; /** режим моделей запуска (Q3_MODES), по которому статье назначена схема preset */ mode?: string; /** формат статьи, заданный запуском (Q3_FORMATS); без него формат выбирается из набора шаблона сайта */ tpl?: string };
+
+/** Форматы статей (структуры движка). Новые (29.12.2026) — ea, tp, oc, wh: включаются только настройкой статьи q3cfg.tpl. */
+export const Q3_FORMATS: Record<string, string> = { ch: "Главы", fl: "Список", pr: "Пары", gd: "Разбор", ea: "Каждое фото — H2", tp: "Топ редакции", oc: "По случаю", wh: "Кому подойдёт" };
 
 /**
  * Готовые составы-смеси (28.12.2026, тест моделей Claude на vshafi.com.ua): Claude пишет только там, где он заметно сильнее
