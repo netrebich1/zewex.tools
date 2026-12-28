@@ -146,8 +146,8 @@ export function DomainRunView({ initial }: { initial: RunPayload }) {
   async function copyList(format: "domains" | "sheet") {
     const rows = scopedRows(scope);
     if (!rows.length) { setCopied("Нечего копировать: отметьте домены или смените область"); return; }
-    // Для таблицы: гео | бренд | домен — три колонки, по гео и бренду
-    const text = format === "domains" ? rows.map((d) => d.domain).join("\n") : rows.map((d) => `${(d.country || "").toUpperCase()}\t${d.brand}\t${d.domain}`).join("\n");
+    // Для таблицы: бренд | гео | домен — первые три колонки рабочей таблицы «Домены» (Бренд, Гео, Домен); строки по гео и бренду
+    const text = format === "domains" ? rows.map((d) => d.domain).join("\n") : rows.map((d) => `${d.brand}\t${(d.country || "").toUpperCase()}\t${d.domain}`).join("\n");
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -158,7 +158,7 @@ export function DomainRunView({ initial }: { initial: RunPayload }) {
       document.execCommand("copy");
       ta.remove();
     }
-    setCopied(`Скопировано: ${rows.length} ${format === "sheet" ? "строк (гео, бренд и домен в трёх колонках, по гео)" : "доменов (по гео)"}`);
+    setCopied(`Скопировано: ${rows.length} ${format === "sheet" ? "строк (бренд, гео и домен в трёх колонках)" : "доменов (по гео)"}`);
     setTimeout(() => setCopied(null), 4000);
   }
 
@@ -270,7 +270,7 @@ export function DomainRunView({ initial }: { initial: RunPayload }) {
       {domains.length > 0 && (
         <Card
           title="Выгрузка и статистика"
-          description="Область действует и на файлы, и на копирование. «Для таблицы» копирует три колонки: гео, бренд и домен — вставляется в Google Таблицу как есть. Всё упорядочено по гео, внутри — по бренду."
+          description="Область действует и на файлы, и на копирование. «Для таблицы» копирует три колонки: бренд, гео и домен — как в рабочей таблице, вставляйте в первую колонку («Бренд»). Всё упорядочено по гео, внутри — по бренду."
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <select className="input !w-auto !py-1.5 text-[13px]" value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>

@@ -133,9 +133,9 @@ export function EmdRunView({ initial }: { initial: RunPayload }) {
   async function copyDomains() {
     const rows = domains.filter((d) => d.selected);
     if (!rows.length) { setCopied("Нечего копировать: ничего не выбрано"); return; }
-    const text = rows.map((d) => `${(d.country || "").toUpperCase()}\t${d.brand}\t${d.suffix ?? ""}\t${d.domain}`).join("\n");
+    const text = rows.map((d) => `${d.brand}\t${(d.country || "").toUpperCase()}\t${d.domain}\t${d.suffix ?? ""}`).join("\n");
     try { await navigator.clipboard.writeText(text); } catch { /* старый браузер */ }
-    setCopied(`Скопировано ${rows.length} строк: гео, тема, ключ и домен в четырёх колонках`);
+    setCopied(`Скопировано ${rows.length} строк: тема, гео, домен и ключ в четырёх колонках`);
     setTimeout(() => setCopied(null), 4000);
   }
 
