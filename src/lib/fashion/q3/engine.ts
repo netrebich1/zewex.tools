@@ -495,7 +495,7 @@ ${Bl.summary ? `
 - summary: ${NUM_UK[Math.max(2, Math.min(4, Bl.sumN ?? 3))]} «коротко про головне», кожен на 10-18 слів: готове правило вибору або дія з причиною – найважливіше зі статті для тієї, хто далі не читатиме. Речень зі вступу не повторюй; пункти починаються по-різному й не всі з дієслова. Бери правила з розділів, а не з «ідей для завершення»: кроки наприкінці статті мають бути про інше.` : ""}
 ${BODY[tpl]}${nNotes ? `
 - notes: окремі короткі зауваги (20-35 слів, одне-два речення) за «ідеєю зауваги» – самостійна практична підказка після вказаного фото, без посилання на фото й без слова «порада».` : ""}${nFacts ? `
-- facts: для кожного поданого факту – вставка з одного речення на 18-35 слів: сам факт і хто це каже. Джерело називай щоразу іншим зворотом і в правильному відмінку («як пише …», «у … зазначають», «за спостереженням …»); «за даними» – лише там, де є число. Якщо факт сам посилається ще на когось, залиш одне джерело. Числа, імена й назви – точно як у факті. Висновків і порад із факту не роби.` : ""}${Bl.table ? `
+- facts: для кожного поданого факту – одне речення на 18-35 слів, яке читається як звичайне речення статті: сам факт і хто це каже. Джерело вводь тим зворотом, який указано в полі «зворот» цього факту, у правильному відмінку; «за даними» – лише там, де є число. Окремо поле anchor: 2-5 слів поспіль, дослівно з цього речення, які називають, про що саме йдеться в джерелі (предмет, прийом, тенденцію); це не назва видання і не дієслово мовлення – на ці слова стане посилання. Якщо факт сам посилається ще на когось, залиш одне джерело. Числа, імена й назви – точно як у факті. Висновків і порад із факту не роби.` : ""}${Bl.table ? `
 - table: таблиця-підсумок, за якою читачка обирає без читання всього тексту: h2 (4-8 слів, без слів «таблиця» та «як обрати»), head – три короткі назви стовпців, rows – п’ять або шість рядків. Рядок – один варіант або одна ситуація з цієї статті (форма, довжина, відтінок, фасон, тип волосся – те, між чим обирають за кутом статті). Другий стовпець – кому або коли це пасує, третій – на що зважати чи про що домовитися. У клітинці до 10 слів. Зміст – тільки з ідей плану, нічого нового й жодного «універсально» чи «пасує всім». Другий стовпець каже лише те, що прямо випливає з ідеї; якщо ідея – застереження чи умова, вона йде в третій стовпець, а не стає порадою «для кого».` : ""}${Bl.mistakes ? `
 - mistakes: h2 (4-8 слів) та items за «ідеями про помилки», по одному пункту на ідею (16-28 слів): у чому помилка, чому вона псує справу і що зробити натомість.` : ""}
 - faq_h2 (3-7 слів): заголовок блоку запитань, свій для цієї статті, з головним словом теми; не «Часті запитання» й не «Питання й відповіді».
@@ -532,7 +532,7 @@ ${sample}
     Bl.summary ? `"summary":[""]` : "",
     tpl === "ch" ? `"chapters":[{"lead":"","photos":[{"k":1,"text":""}]}]` : FL(tpl) ? `"photos":[{"k":1,"text":""}]${hasGrids ? `,"grids":[{"h2":"","text":""}]` : ""}` : tpl === "pr" ? `"groups":[{"text":""}]` : `"sections":[{"paras":["",""]}]`,
     nNotes ? `"notes":[{"after_k":3,"text":""}]` : "",
-    nFacts ? `"facts":[{"id":"f1","text":""}]` : "",
+    nFacts ? `"facts":[{"id":"f1","text":"","anchor":""}]` : "",
     Bl.table ? `"table":{"h2":"","head":["","",""],"rows":[["","",""]]}` : "",
     Bl.mistakes ? `"mistakes":{"h2":"","items":[""]}` : "",
     `"faq_h2":"","faq":[{"q":"","a":""}]`,
@@ -546,6 +546,8 @@ const LINK_RE = /\[\[\s*(\d+)\s*\|\s*([^\]|]{2,80}?)\s*\]\]/g;
 /** Текст без разметки ссылок: [[3|коротких нігтях]] → коротких нігтях. */
 const unlink = (t: any): string => String(t ?? "").replace(/\[\[\s*\d+\s*\|\s*([^\]|]*?)\s*\]\]/g, "$1").replace(/\[\[|\]\]/g, "");
 /** Отбор фактов кодом: факт должен быть о теме (слово ключа по основе) и без устаревшего года; не больше двух на статью. */
+/* Чем ввести источник факта (29.12.2026): зворот назначается по номеру статьи, чтобы «Як пише …» не повторялось из статьи в статью. */
+const FACT_TURNS = ["у … зазначають, що", "за спостереженням …,", "… звертає увагу на те, що", "як пояснюють у …,", "у … це розібрали докладно:", "… радить", "на думку редакції …,", "як пише …,", "у матеріалі … ідеться про те, що", "… нагадує, що"];
 function factsOk(facts: any[], key: string): { keep: any[]; cut: string[] } {
   const own = ownStems(key); const keep: any[] = []; const cut: string[] = [];
   for (const f of facts) {
@@ -606,7 +608,7 @@ async function write(job: Job, say: (s: string) => void) {
     : { sections: sections.map((s) => ({ h2: s.h2, words: s.units[0].words, "ідеї розділу": s.units[0].ideas.map(idea), "деталь": s.units[0].point, photos: s.units[0].ks.map(pk) })) };
   const F = factsOk(arr(P.facts), Lx.key);
   const links = (arr(job.links) as LinkCand[]).slice(0, 10);
-  const planOut = { h1: P.h1, ...body, ...(notesPlan.length ? { notes: notesPlan.map((n: any) => ({ after_k: n.after_k, "ідея зауваги": idea(n.idea) })) } : {}), "ідеї для завершення": P.closing.map(idea), ...(Bl.mistakes ? { "ідеї про помилки": P.mistakes.map(idea) } : {}), ...(F.keep.length ? { facts: F.keep.map((f: any) => ({ id: f.id, "джерело": f.who, "факт": f.claim })) } : {}), "пошукові фрази": Lx.phrases, "запасні ідеї": spareIdeas.map(withCav), ...(careIdeas.length ? { "ідеї про догляд і носіння": careIdeas.map(withCav) } : {}), ...(links.length ? { "сусідні статті сайту": links.map((l) => ({ "номер": l.n, "тема": l.topic })) } : {}) };
+  const planOut = { h1: P.h1, ...body, ...(notesPlan.length ? { notes: notesPlan.map((n: any) => ({ after_k: n.after_k, "ідея зауваги": idea(n.idea) })) } : {}), "ідеї для завершення": P.closing.map(idea), ...(Bl.mistakes ? { "ідеї про помилки": P.mistakes.map(idea) } : {}), ...(F.keep.length ? { facts: F.keep.map((f: any) => ({ id: f.id, "джерело": f.who, "зворот": FACT_TURNS[hash(`turn|${seed}|${f.id}`) % FACT_TURNS.length], "факт": f.claim })) } : {}), "пошукові фрази": Lx.phrases, "запасні ідеї": spareIdeas.map(withCav), ...(careIdeas.length ? { "ідеї про догляд і носіння": careIdeas.map(withCav) } : {}), ...(links.length ? { "сусідні статті сайту": links.map((l) => ({ "номер": l.n, "тема": l.topic })) } : {}) };
   const sample = /спідниц|сукн/.test(Lx.key) ? SAMPLES.pants : /штан|джинс/.test(Lx.key) ? SAMPLES.skirt : hash(Lx.key) % 2 ? SAMPLES.pants : SAMPLES.skirt;
   const user = `СЛОВНИК:\n${Br.glossary.map((g: any) => `${g.uk} – ${g.en}`).join("\n")}\n\nПЛАН СТАТТІ:\n${JSON.stringify(planOut, null, 1)}`;
   const model = job.writer ?? TERRA; const yearPos = hash(`year|${seed}`) % 9;
@@ -618,7 +620,7 @@ async function write(job: Job, say: (s: string) => void) {
   const after: Record<number, any[]> = {};
   for (const n of arr(W.notes).slice(0, notesPlan.length)) { const k = Number(n?.after_k); if (S(n?.text) && Lx.photos.some((p) => p.k === k)) (after[k] ??= []).push({ t: "note", text: S(n.text) }); }
   let fb = 0;
-  for (const f of F.keep) { const t = S(arr(W.facts).find((x: any) => x?.id === f.id)?.text); const ok = !!t && nums(t).every((n) => nums(f.claim).includes(n)); if (!ok) fb++; (after[f.k] ??= []).push({ t: "fact", text: ok ? t : f.claim, who: f.who, url: f.url }); }
+  for (const f of F.keep) { const t = S(arr(W.facts).find((x: any) => x?.id === f.id)?.text); const ok = !!t && nums(t).every((n) => nums(f.claim).includes(n)); if (!ok) fb++; (after[f.k] ??= []).push({ t: "fact", text: ok ? t : f.claim, who: f.who, url: f.url, anchor: ok ? S(arr(W.facts).find((x: any) => x?.id === f.id)?.anchor) : "", box: !ok || hash(`box|${seed}|${f.id}`) % 4 === 0 }); }
   const photo = (k: number) => { const p = ph(k); return { k, url: p.url, credit: p.credit, caption: p.caption, alt: p.alt, name: p.name, ...(p.file ? { file: p.file } : {}) }; };
   const extra = (ks: number[]) => ks.flatMap((k) => { const x = after[k] ?? []; delete after[k]; return x; });
   /* заметки и факты: не больше одной вставки на блок текста; лишние и «бесхозные» переезжают в свободные блоки */

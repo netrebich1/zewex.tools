@@ -175,6 +175,20 @@ export function q3WpBody(A: Q3Art, o: Q3Render = {}): string {
       if (!text) return;
       const who = e(dash(b.who ?? "")) || "джерело";
       const url = safeUrl(b.url);
+      // Факт в тексте (29.12.2026, слово владельца): обычный абзац, ссылка на словах по смыслу (b.anchor), иначе на названии
+      // издания, иначе названием издания в скобках. Плашка остаётся у фактов с b.box (каждый четвёртый) и у старых статей.
+      if (b.box === false) {
+        const a = (x: string) => `<a href="${url}" rel="nofollow noopener" target="_blank">${x}</a>`;
+        let h = inline(text, o);
+        if (url) {
+          const anc = e(dash(b.anchor ?? "")).trim();
+          if (anc && anc.split(/\s+/).length <= 6 && h.includes(anc) && !h.includes("<a ")) h = h.replace(anc, a(anc));
+          else if (b.who && h.includes(who) && !h.includes("<a ")) h = h.replace(who, a(who));
+          else h = `${h.replace(/[.\s]+$/, "")} (${a(who)}).`;
+        }
+        out.push(`<p>${h}</p>`);
+        return;
+      }
       out.push(`<div class="zx-fact" style="${BOX("#f1f1f1", "#4a4a4a")}"><p style="margin:0">${inline(text, o)}</p><p style="margin:10px 0 0;font-size:13px;color:#6f6a63">Джерело: ${url ? `<a href="${url}" rel="nofollow noopener" target="_blank">${who}</a>` : who}</p></div>`);
     } else if (t === "faq") {
       for (const x of arr(b.items)) {
