@@ -628,6 +628,8 @@ model PinRunItem {
   imageH          Int?
   wpMediaUrl      String        @default("") @db.VarChar(1000)
   wpMediaId       String?
+  /// Картинка пина убрана с сайта автоуборкой (lib/pins/wp/mediaCleanup.ts): пин вышел в Pinterest больше 7 дней назад.
+  wpMediaGoneAt   DateTime?
   title           String        @default("") @db.VarChar(255)
   description     String        @default("") @db.Text
   altText         String        @default("") @db.VarChar(600)

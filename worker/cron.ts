@@ -8,6 +8,7 @@ import { purgePublishedBacklog } from "@/lib/articles/wp/cleanup";
 import { measureStorage } from "@/lib/articles/storage";
 import { prisma } from "@/lib/db";
 import { purgeOldRuns } from "@/lib/pins/runs/cleanup";
+import { mediaCleanupTick } from "@/lib/pins/wp/mediaCleanup";
 import { autoResumeKeyBlockedRuns } from "@/lib/pins/runs/autoResume";
 import { resyncSheets } from "@/lib/articles/sheets";
 import { failedKeywordsTick } from "@/lib/articles/failedKeywords";
@@ -50,6 +51,9 @@ export function startCron(): () => void {
   const purge = () => purgeOldRuns().then((r) => { if (r.deleted.length) log.info(`purged ${r.deleted.length} old runs`); }).catch((e) => log.warn("purgeOldRuns failed", e));
   timers.push(setTimeout(purge, 60_000));
   timers.push(setInterval(purge, 24 * 60 * 60_000));
+  // Картинки пинов, вышедших больше 7 дней назад, убираются с сайтов: проход раз в час, до 400 картинок на сайт.
+  const media = () => mediaCleanupTick().then((r) => { if (r.deleted || r.errors || r.halted) log.info(`pin media cleanup: sites ${r.sites}, deleted ${r.deleted}, missing ${r.missing}, skipped ${r.skipped}, errors ${r.errors}${r.halted ? ", HALTED " + r.halted : ""}`); }).catch((e) => log.warn("pin media cleanup failed", e));
+  timers.push(setTimeout(media, 12 * 60_000), setInterval(media, 60 * 60_000));
   // Ключи ИИ: автоотключённые (нет баланса / отклонён) проверяются настоящим запросом и включаются обратно,
   // прогоны пинов, вставшие из-за ключа, продолжаются сами — через 2 мин после старта и каждые 10 мин.
   const keys = () => autoResumeKeyBlockedRuns().then((r) => {
