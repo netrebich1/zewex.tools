@@ -20,13 +20,15 @@ export const MEDIA_KEEP_DAYS = 7;
 /** Сайты, которые уборка не трогает никогда. */
 const NEVER = new Set(["mavinton.com"]);
 const LOGDIR = process.env.PINS_WPDEL_LOG_DIR || "/var/www/zewex_tools_usr/data/wpdel-logs";
-const PER_SITE = 400; // пинов одного сайта за проход
+const PER_SITE = 3000; // пинов одного сайта за ночь (обычный день — 100–300, запас на пропущенные ночи)
+const NIGHT_HOUR = 1; // час ночи по времени расписания пинов (TZ)
 const SITE_PARALLEL = 2; // запросов к одному сайту одновременно
 const SITES_PARALLEL = 4; // сайтов одновременно
 const ERR_STOP = 12; // столько ошибок подряд — сайт откладывается до следующего прохода
 const KEEP_SAMPLE = 12;
 
 let running = false;
+let lastNight = "";
 /** Хранимые пины перестали открываться после удаления — уборка стоит до перезапуска воркера и разбора. */
 let halted = "";
 
@@ -143,6 +145,18 @@ async function cleanSite(site: { id: string; name: string; wpConnectionId: strin
   }
   if (stat.deleted && sample.length && (await failing()) > failBefore) stat.alert = true;
   return stat;
+}
+
+/**
+ * Раз в сутки, в час ночи (решение владельца 28.12.2026: чаще незачем). Вызывается из крона каждые 10 минут
+ * и запускает проход один раз за ночь; пропущенную ночь доберёт следующая.
+ */
+export async function mediaCleanupNightly(now = new Date()): Promise<MediaCleanupResult | null> {
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", hourCycle: "h23" }).format(now));
+  const day = dayKey(now, TZ);
+  if (hour !== NIGHT_HOUR || lastNight === day || running) return null;
+  lastNight = day;
+  return mediaCleanupTick(now);
 }
 
 /**
