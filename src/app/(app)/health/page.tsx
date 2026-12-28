@@ -38,7 +38,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
           <h1 className="text-xl font-semibold">Здоровье</h1>
           <p className="help">Личный дневник. Раздел виден только вам.</p>
         </div>
-        <Link href="/health/settings" className="btn-ghost btn-sm">Настройки и бот</Link>
+        <div className="flex flex-wrap gap-2"><Link href="/health/stats" className="btn-primary btn-sm">Дашборд</Link><Link href="/health/settings" className="btn-ghost btn-sm">Настройки и бот</Link></div>
       </div>
 
       {!s.chatId && (
