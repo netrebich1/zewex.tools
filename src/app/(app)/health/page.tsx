@@ -9,21 +9,23 @@ import { Card } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
+const REPORT_KIND: Record<string, string> = { daily: "день", mid: "три дня", weekly: "неделя", history: "история" };
 const KIND: Record<string, string> = { food: "Еда", drink: "Напиток", weight: "Вес", supplement: "Добавка", note: "Самочувствие", workout: "Тренировка" };
 
 /** Личный дневник: выбранный день (записи и итог) и таблица последних 14 дней. Виден только владельцу раздела. */
-export default async function HealthPage({ searchParams }: { searchParams: Promise<{ d?: string }> }) {
+export default async function HealthPage({ searchParams }: { searchParams: Promise<{ d?: string; r?: string }> }) {
   await requireHealth();
   const s = await hlSettings();
   const today = ymdIn(s.tz);
   const sp = await searchParams;
   const day = sp.d && isYmd(sp.d) ? sp.d : today;
   const from = addDays(today, -13);
-  const [entries, totals, days, whoop] = await Promise.all([
+  const [entries, totals, days, whoop, reports] = await Promise.all([
     prisma.hlEntry.findMany({ where: { day }, orderBy: [{ at: "asc" }, { createdAt: "asc" }] }),
     dayTotals(day),
     daysSummary(from, today),
     whoopDays(day < from ? day : from, today),
+    prisma.hlReport.findMany({ orderBy: [{ day: "desc" }, { createdAt: "desc" }], take: 10 }),
   ]);
   const w = whoop.get(day);
   const hm = (min: number | null | undefined) => (min == null ? "—" : `${Math.floor(min / 60)} ч ${String(min % 60).padStart(2, "0")} мин`);
@@ -99,6 +101,20 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
               </tbody>
             </table>
           </div>
+        </Card>
+      </div>
+      <div id="reports" className="mt-4">
+        <Card title="Разборы" description="Ежедневный, раз в три дня и недельный разбор сильной моделью. Недельный ставит цели на следующую неделю.">
+          {reports.length === 0 ? <p className="help">Разборов пока нет.</p> : (
+            <div className="space-y-2">
+              {reports.map((r, i) => (
+                <details key={r.id} open={sp.r ? sp.r === r.id : i === 0} className="rounded-lg border border-line/70 p-3">
+                  <summary className="cursor-pointer text-[14px]"><span className="help">{fmtDay(r.day)} · {REPORT_KIND[r.kind] ?? r.kind}</span> <b>{r.title}</b></summary>
+                  <div className="mt-2 whitespace-pre-wrap text-[14px] leading-relaxed">{r.body}</div>
+                </details>
+              ))}
+            </div>
+          )}
         </Card>
       </div>
     </>

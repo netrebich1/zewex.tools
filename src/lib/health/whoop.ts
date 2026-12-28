@@ -132,6 +132,16 @@ export async function whoopSync(): Promise<WhoopSyncResult> {
     await save(`workout:${w.id}`, { kind: "workout", day: localDay(String(w.start), w.timezone_offset), start: new Date(String(w.start)), end: w.end ? new Date(String(w.end)) : null, scored: w.score_state === "SCORED", strain: numv(sc.strain), sport: w.sport_name ? String(w.sport_name).slice(0, 60) : null, avgHr: intv(sc.average_heart_rate), maxHr: intv(sc.max_heart_rate), kcal: kcalOf(sc.kilojoule), data: w as Prisma.InputJsonValue });
   }
 
+  // Замеры тела (рост, вес, максимальный пульс): Whoop отдаёт только текущие, поэтому копим по одной записи в день.
+  try {
+    const res = await fetch(`${API}/v2/user/measurement/body`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
+    if (res.ok) {
+      const b = (await res.json()) as Rec;
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: s.tz || "Europe/Kyiv" }).format(new Date());
+      await save(`body:${today}`, { kind: "body", day: today, start: new Date(), end: null, scored: true, maxHr: intv(b.max_heart_rate), data: b as Prisma.InputJsonValue });
+    }
+  } catch { /* замеры не критичны: остальное уже сохранено */ }
+
   await prisma.hlSettings.update({ where: { id: "main" }, data: { whoopSyncedAt: new Date(), whoopFullDone: true, whoopError: null } });
   return { cycles: cycles.length, recoveries: recoveries.length, sleeps: sleeps.length, workouts: workouts.length, full };
 }
