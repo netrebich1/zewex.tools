@@ -19,9 +19,40 @@ import type { Q3Art } from "./html";
  *  preset (28.12.2026) — готовый состав-смесь по имени (Q3_PRESETS): его модели шагов, потолок и пакетный режим; свои models
  *  и capUsd статьи сильнее состава. batch — пакетный режим Claude для шагов на моделях «claude:…»: вдвое дешевле, ответ позже
  *  (ai.ts: callJson); нет поля — как задано составом, без состава выключен. */
-export type Q3Cfg = { site?: string; year?: boolean; small?: boolean; lead?: boolean; meta2?: boolean; models?: Record<string, string>; capUsd?: number; preset?: string; batch?: boolean; /** режим моделей запуска (Q3_MODES), по которому статье назначена схема preset */ mode?: string; /** формат статьи, заданный запуском (Q3_FORMATS); без него формат выбирается из набора шаблона сайта */ tpl?: string };
+export type Q3Cfg = { site?: string; year?: boolean; small?: boolean; lead?: boolean; meta2?: boolean; models?: Record<string, string>; capUsd?: number; preset?: string; batch?: boolean; /** режим моделей запуска (Q3_MODES), по которому статье назначена схема preset */ mode?: string; /** формат статьи, заданный запуском (Q3_FORMATS); без него формат выбирается из набора шаблона сайта */ tpl?: string; /** false — не выбирать формат под ключ (q3FormatFor), брать из набора шаблона сайта */ tplRule?: boolean };
 
 /** Форматы статей (структуры движка). Новые (29.12.2026) — ea, tp, oc, wh: включаются только настройкой статьи q3cfg.tpl. */
+/**
+ * Выбор формата под ключ (28.12.2026, слово владельца «по типу ключа», три логики: одежда, ногти, волосы): бесплатные правила
+ * без модели. Тип ключа: who — ключ уже называет, кому (длина, тип волос, форма лица); occasion — повод или сезон; base — остальное.
+ * Внутри пары «логика:тип» формат берётся случайно по номеру статьи с долями ниже, чтобы ни один формат не занял сайт целиком.
+ * На 346 темах раскладки: главы 20 %, каждое фото 19 %, пары 18 %, разбор 14 %, по случаю 13 %, кому 8 %, топ 5 %, список 3 %.
+ * Включается переменной окружения FASHION_TPL_RULES=on; у статьи выключается настройкой q3cfg.tplRule = false.
+ */
+export const TPL_RULES_ON = process.env.FASHION_TPL_RULES === "on";
+export const Q3_FORMAT_SHARES: Record<string, Array<[string, number]>> = {
+  "outfits:base": [["oc", 25], ["ch", 20], ["gd", 20], ["pr", 20], ["ea", 15]],
+  "outfits:occasion": [["ea", 35], ["ch", 30], ["pr", 20], ["tp", 15]],
+  "outfits:who": [["wh", 50], ["gd", 25], ["ch", 25]],
+  "nails:base": [["ea", 30], ["fl", 15], ["ch", 15], ["pr", 15], ["tp", 15], ["wh", 10]],
+  "nails:who": [["ch", 25], ["ea", 25], ["wh", 20], ["pr", 15], ["gd", 15]],
+  "nails:occasion": [["ea", 35], ["ch", 25], ["tp", 20], ["pr", 20]],
+  "hair:base": [["wh", 25], ["ch", 20], ["ea", 20], ["pr", 15], ["gd", 10], ["tp", 10]],
+  "hair:who": [["wh", 30], ["ch", 25], ["gd", 20], ["pr", 15], ["ea", 10]],
+  "hair:occasion": [["ea", 30], ["ch", 30], ["pr", 20], ["tp", 20]],
+};
+export function q3KeyType(vertical: string, key: string): string {
+  const k = key.toLowerCase();
+  const type = /для (круглого|овального|квадратного)|на (коротк|довг|середн|тонк|кучеряв|пряме|темн|русяв|світл)|після \d|для повних|для невисок/.test(k) ? "who"
+    : /вечірн|весільн|на випускн|в офіс|на щодень|на море|на свято|новорічн|літн|зимов|осінн|весня/.test(k) ? "occasion" : "base";
+  return `${vertical === "outfits" ? "outfits" : vertical === "nails" ? "nails" : "hair"}:${type}`;
+}
+/** Формат статьи под ключ: n — число из номера статьи (хеш). */
+export function q3FormatFor(vertical: string, key: string, n: number): string {
+  let x = ((n % 100) + 100) % 100;
+  for (const [tpl, share] of Q3_FORMAT_SHARES[q3KeyType(vertical, key)]) { if (x < share) return tpl; x -= share; }
+  return "ch";
+}
 export const Q3_FORMATS: Record<string, string> = { ch: "Главы", fl: "Список", pr: "Пары", gd: "Разбор", ea: "Каждое фото — H2", tp: "Топ редакции", oc: "По случаю", wh: "Кому подойдёт" };
 
 /**

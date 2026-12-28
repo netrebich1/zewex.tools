@@ -30,7 +30,7 @@ import { fixGlyphs, glyphNote } from "./glyph";
 import { q3CoverKs } from "./html";
 import { leadNote, shapeLead } from "./lead";
 import { M2_FIELDS, M2_MODEL, M2_VER, m2Fingerprint, m2Note, meta2, type M2Base, type M2Call, type M2Field, type M2Out, type M2Prior, type M2Vals } from "./meta2";
-import { Q3_FORMATS, q3ArtOf, q3File, q3ModelsOf, type Q3Cfg, type Q3Data, type Q3OwnStep } from "./data";
+import { Q3_FORMATS, TPL_RULES_ON, q3ArtOf, q3FormatFor, q3File, q3ModelsOf, type Q3Cfg, type Q3Data, type Q3OwnStep } from "./data";
 
 /** Справка темы: сильная модель с рассуждениями; проверка — Terra (выбирает движок). Замер стенда: 48 знаний $0,087, 28 знаний $0,065. */
 const BRIEF_MODEL = "anthropic/claude-sonnet-5.6@low";
@@ -108,7 +108,7 @@ async function inEnv<T>(c: Q3Ctx, facts: Q3Fact[], fn: (job: Job, env: Q3Env) =>
     }
   };
   const env: Q3Env = { L: loadOf(c, facts), files, dirty, call, say: (s) => { notes.push(String(s)); }, year: !!c.data.q3cfg?.year };
-  const job: Job = { art: c.a.id, v: "q", tpl: (Q3_FORMATS[String(c.data.q3cfg?.tpl)] ? String(c.data.q3cfg?.tpl) : "auto") as Job["tpl"], site: siteOf(c), track: "net", brief: `brief-${c.cfgRowId}` };
+  const job: Job = { art: c.a.id, v: "q", tpl: (Q3_FORMATS[String(c.data.q3cfg?.tpl)] ? String(c.data.q3cfg?.tpl) : !TPL_RULES_ON || c.data.q3cfg?.tplRule === false ? "auto" : q3FormatFor(c.a.vertical, keyOf(c), hash(`tpl|${c.a.id}`))) as Job["tpl"], site: siteOf(c), track: "net", brief: `brief-${c.cfgRowId}` };
   const saveTopic = async () => {
     for (const name of dirty) {
       if (!isTopicFile(name) || !files.has(name)) continue;
