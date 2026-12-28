@@ -719,8 +719,21 @@ async function cap(job: Job, say: (s: string) => void) {
   if (has(`${stem}.json`) && !job.force) { say(`названия, подписи и alt уже есть (${stem})`); return; }
   const Lx = await load(job.art); const n = Lx.photos.length; const maxKey = Math.max(2, Math.round(n * 0.15)); const model = job.capModel ?? LUNA;
   const user = JSON.stringify({ "запит": Lx.key, "пошукові фрази": Lx.phrases, photos: Lx.photos.map((p) => ({ k: p.k, card: p.card, "фрази фото": p.by.slice(0, 3) })) });
-  const r = await call(Lx.ctx, model, CAP_SYS(Lx.key, Lx.vertical, n, maxKey), user, 500 + n * 160, 0.6);
-  const cl = (v: any) => String(v ?? "").replace(/—/g, "–").replace(/\s+/g, " ").trim(); const got = new Map<number, any>(arr(r.json?.photos).map((x: any) => [Number(x?.k), x]));
+  const cl = (v: any) => String(v ?? "").replace(/—/g, "–").replace(/\s+/g, " ").trim();
+  // Пустой по смыслу ответ не принимается (28.12.2026: модель вернула 50 токенов за 1,4 с, все 16 фото получили запасные названия
+  // «…: варіант N», и статья с ними вышла на сайт). Если название и подпись пришли меньше чем для половины фото — один повтор
+  // вызова; если и он пуст — ошибка шага: очередь повторит шаг позже, а статья с запасными подписями на сайт не уйдёт.
+  const ask = () => call(Lx.ctx, model, CAP_SYS(Lx.key, Lx.vertical, n, maxKey), user, 500 + n * 160, 0.6);
+  const mapOf = (x: any) => new Map<number, any>(arr(x?.json?.photos).map((y: any) => [Number(y?.k), y]));
+  const fullOf = (m: Map<number, any>) => Lx.photos.filter((p) => cl(m.get(p.k)?.label) && cl(m.get(p.k)?.caption)).length;
+  const need = Math.ceil(n / 2);
+  let r = await ask(); let got = mapOf(r); let again = 0;
+  if (fullOf(got) < need) {
+    again = 1; const r2 = await ask(); const got2 = mapOf(r2); const spent = r.cost + r2.cost, took = r.sec + r2.sec;
+    if (fullOf(got2) > fullOf(got)) got = got2;
+    r = { ...r2, cost: spent, sec: took };
+    if (fullOf(got) < need) throw new Error(`названия и подписи: модель дала ответ только для ${fullOf(got)} фото из ${n} (два вызова подряд)`);
+  }
   const seen = new Set<string>(); let fbL = 0, fbC = 0, fbA = 0;
   const photos = Lx.photos.map((p) => {
     const g = got.get(p.k) ?? {}; const fb: string[] = [];
@@ -740,7 +753,7 @@ async function cap(job: Job, say: (s: string) => void) {
   const lens = photos.map((x) => x.alt.length).sort((a, b) => a - b);
   const stats = { n, labelKey: cnt((x) => keyIn(x.label)), labelKeyOld: cnt((x) => keyIn(x.old.name)), altKey: cnt((x) => keyIn(x.alt)), altKeyOld: cnt((x) => keyIn(x.old.alt)), altLen: [lens[0], lens[Math.floor(lens.length / 2)], lens[lens.length - 1]], fb: { label: fbL, caption: fbC, alt: fbA } };
   save(`${stem}.json`, { art: job.art, key: Lx.key, vertical: Lx.vertical, model, cost: r.cost, sec: r.sec, photos, stats });
-  say(`названия, подписи и alt: ${n} фото | ${model} $${r.cost.toFixed(4)} ${r.sec} с | ключ целиком в названиях ${stats.labelKey} (было ${stats.labelKeyOld}), в alt ${stats.altKey} (было ${stats.altKeyOld}) | alt ${stats.altLen.join("/")} зн. | запасных: названий ${fbL}, подписей ${fbC}, alt ${fbA}`);
+  say(`названия, подписи и alt: ${n} фото | ${model} $${r.cost.toFixed(4)} ${r.sec} с | ключ целиком в названиях ${stats.labelKey} (было ${stats.labelKeyOld}), в alt ${stats.altKey} (было ${stats.altKeyOld}) | alt ${stats.altLen.join("/")} зн. | запасных: названий ${fbL}, подписей ${fbC}, alt ${fbA}${again ? " | первый ответ был пустой, вызов повторён" : ""}`);
 }
 
 /* ---------- Метатеги: SEO (title, description) для поиска и карточка (og) для Discover и соцсетей ---------- */
