@@ -11,8 +11,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { Q3Art } from "./html";
 
-/** site — шаблон сайта (A, B, C: свой голос, структуры и блоки); year — год в заголовке и метатегах (только сильные темы); small — малая справка темы (28 знаний: тема на одну-две статьи); lead: false — верх статьи как раньше (вступление одним абзацем, «Коротко» списком сразу за ним), без выбора вида (lead.ts); meta2: false — метатеги прежним шагом (жёсткие виды заголовка), а не по таблице ключей статьи (meta2.ts). */
-export type Q3Cfg = { site?: string; year?: boolean; small?: boolean; lead?: boolean; meta2?: boolean };
+/** site — шаблон сайта (A, B, C: свой голос, структуры и блоки); year — год в заголовке и метатегах (только сильные темы); small — малая справка темы (28 знаний: тема на одну-две статьи); lead: false — верх статьи как раньше (вступление одним абзацем, «Коротко» списком сразу за ним), без выбора вида (lead.ts); meta2: false — метатеги прежним шагом (жёсткие виды заголовка), а не по таблице ключей статьи (meta2.ts).
+ *  models (28.12.2026) — своя модель шага вместо боевой: ключ — шаг состава (brief, q3plan, q3check, q3cap, q3write, q3pick, q3meta,
+ *  q3edit, q3vet) или "*" (все эти шаги), значение — «модель» или «модель@усилие», например "claude:claude-sonnet-5-6@medium"
+ *  (без усилия — как задаёт сам шаг). У справки темы меняется только автор, проверяющая модель остаётся боевой. Нет настройки —
+ *  всё как раньше. capUsd — свой потолок расхода статьи, $ (модели Claude дороже боевых), не выше 10. */
+export type Q3Cfg = { site?: string; year?: boolean; small?: boolean; lead?: boolean; meta2?: boolean; models?: Record<string, string>; capUsd?: number };
 export type Q3Data = { files?: Record<string, any>; linkMap?: Record<string, string>; factBank?: Record<string, string>; cover?: number[] };
 
 export const Q3_STEPS = ["photos", "q3keys", "brief", "q3plan", "q3check", "q3cap", "q3write", "q3pick", "q3meta", "q3edit", "q3vet", "render"] as const;

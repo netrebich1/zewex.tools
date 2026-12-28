@@ -22,6 +22,14 @@ export type FashionSlot = "text_main" | "vision" | "claude";
  */
 export const CLAUDE_PREFIX = "claude:";
 export const isClaudeModel = (model: string) => model.startsWith(CLAUDE_PREFIX);
+/**
+ * Запас токенов сверху лимита ответа для Claude: размышления моделей 5.x входят в max_tokens. Обычный запас — 16 000 (на усилии
+ * medium 24 000, high и выше 32 000). Запаса 8000 не хватало: Sonnet 5.6 на усилии low на шаге текста тратил 15–17 тыс. токенов
+ * при лимите 17 тыс., ответ обрезало, и вызов оплачивался дважды (замер 28.12.2026). Haiku 5.5 с включёнными размышлениями «пишет
+ * черновик в уме»: на шаге текста у неё выходит 40–50 тыс. токенов — ей запас 64 000 (выход у Haiku $0,5 за млн). Предел моделей —
+ * 128 тыс. Запас ничего не стоит, пока не потрачен.
+ */
+const claudeRoom = (model: string, think: string): number => (/haiku/.test(model) && think ? 64000 : /^(high|xhigh|max)$/.test(think) ? 32000 : think === "medium" ? 24000 : 16000);
 export type AiCtx = { userId: string; teamId: string; refId?: string };
 
 /**
@@ -96,6 +104,7 @@ export async function callJson(ctx: AiCtx, model: string, system: string, user: 
   let last: FashionAiError | null = null;
   const claude = isClaudeModel(model);
   if (claude) slot = "claude";
+  let room = claude ? claudeRoom(model, think) : 0; // запас токенов на размышления Claude; после обрезанного ответа удваивается
   const useFlex = !claude && FLEX_ON && model.startsWith("openai/");
   // Сколько ждать flex: общая настройка, либо своё число минут у вызова (0 — не ждать: flex первым, обычный тариф в том же запросе).
   const flexWaitMs = typeof opts.flexWaitMin === "number" ? Math.max(0, opts.flexWaitMin) * 60_000 : FLEX_WAIT_MS;
@@ -125,9 +134,9 @@ export async function callJson(ctx: AiCtx, model: string, system: string, user: 
         userId: ctx.userId,
         projectSlug: PROJECT_SLUG,
         slotKey: slot,
-        // Claude: рассуждения у моделей 5.x включены всегда и входят в max_tokens — запас 8000 токенов; глубина — effort («none» → low).
+        // Claude: рассуждения у моделей 5.x входят в max_tokens — запас сверху считает claudeRoom; глубина — effort («none» → low).
         payload: claude
-          ? { messages, max_tokens: maxTokens + 8000, response_format: { type: "json_object" }, reasoning: { effort: think || "none" } }
+          ? { messages, max_tokens: maxTokens + room, response_format: { type: "json_object" }, reasoning: { effort: think || "none" } }
           : { messages, temperature, max_tokens: maxTokens + (think ? 6000 : 0), response_format: { type: "json_object" }, reasoning: { effort: think || "none" }, ...(useFlex ? { provider: patient ? FLEX_ONLY : FLEX_ROUTE } : {}) },
         model: claude ? `anthropic:${model.slice(CLAUDE_PREFIX.length)}` : `openrouter:${model}`,
         timeoutMs: patient || think ? FLEX_TIMEOUT_MS : TIMEOUT_MS,
@@ -150,6 +159,14 @@ export async function callJson(ctx: AiCtx, model: string, system: string, user: 
       if (inner) {
         last = new FashionAiError(`${model}: ${String(inner.message ?? "ошибка провайдера").slice(0, 300)}`, Number(inner.code) || 502, false);
         if (patient) { pause = Math.min(FLEX_PAUSE_MS[Math.min(waits++, FLEX_PAUSE_MS.length - 1)], Math.max(1_000, flexUntil - Date.now())); continue; }
+        pause = RETRY_PAUSE_MS[Math.min(attempt++, RETRY_PAUSE_MS.length - 1)];
+        continue;
+      }
+      // Ответ Claude обрезан по лимиту токенов (рассуждения съели запас): обрывок JSON за ответ не принимаем. Тем же лимитом
+      // не повторяем (обрезало бы снова): следующая попытка идёт с удвоенным запасом, но не больше 96 тыс. токенов.
+      if (claude && (res.data as { choices?: Array<{ finish_reason?: string }> } | null)?.choices?.[0]?.finish_reason === "length") {
+        last = new FashionAiError(`${model}: ответ обрезан по лимиту токенов (max_tokens ${maxTokens + room})`, 502, false);
+        room = Math.min(room * 2, 96000);
         pause = RETRY_PAUSE_MS[Math.min(attempt++, RETRY_PAUSE_MS.length - 1)];
         continue;
       }

@@ -1,4 +1,5 @@
 import type { Adapter, AuthType } from "@prisma/client";
+import { Agent, fetch as ufetch } from "undici";
 
 export type ProviderLike = { adapter: Adapter; authType: AuthType; baseUrl: string; modelsEndpoint?: string | null };
 
@@ -267,6 +268,14 @@ export type RunInput =
 
 export type RunOptions = { timeoutMs?: number; signal?: AbortSignal };
 
+/**
+ * Claude отвечает одним куском, без потока: заголовки ответа приходят, только когда текст готов целиком. У обычного fetch предел
+ * ожидания заголовков 300 с, и длинный ответ с размышлениями обрывался на 301-й секунде ошибкой «fetch failed»: расход в журнал
+ * не попадал, шаг статьи повторялся впустую (замер 28.12.2026, Haiku 5.5 на шаге текста). Этот диспетчер ждёт до 11 минут;
+ * срок самого вызова по-прежнему задаёт timeoutMs (у Claude API ответ без потока рассчитан на время до 10 минут).
+ */
+const claudeAgent = new Agent({ headersTimeout: 11 * 60_000, bodyTimeout: 11 * 60_000 });
+
 function combinedSignal(timeoutMs: number, outer?: AbortSignal): AbortSignal {
   const t = AbortSignal.timeout(timeoutMs);
   if (!outer) return t;
@@ -287,12 +296,13 @@ export async function runProvider(p: ProviderLike, secret: string, input: RunInp
   try {
     if (p.adapter === "ANTHROPIC") {
       if (input.kind !== "chat") return { ...base, ok: false, status: 400, data: null, error: "Claude API в портале подключён только для текстов (чат)" };
-      const res = await fetch(joinUrl(p.baseUrl, "messages"), {
+      const res = (await ufetch(joinUrl(p.baseUrl, "messages"), {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders(p, secret) },
         body: JSON.stringify(toClaudeBody(input.model, input.body)),
         signal: combinedSignal(opts.timeoutMs ?? 180000, opts.signal),
-      });
+        dispatcher: claudeAgent,
+      })) as unknown as Response;
       const raw = await readJson(res);
       if (!res.ok) {
         const error = errorMessage(raw, res.status);

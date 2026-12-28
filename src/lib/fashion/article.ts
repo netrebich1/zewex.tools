@@ -571,7 +571,9 @@ export async function processArticle(first: FashionArticle, shouldStop: () => bo
       // Справка темы состава «q3» в потолок статьи не входит: у статьи без прогона её расход лежит в шаге «brief».
       const briefPaid = isQ3(data) ? readSteps(a.steps).filter((s) => s.step === "brief").reduce((n, s) => n + (Number(s.cost) || 0), 0) : 0;
       const base = a.costUsd - briefPaid;
-      const cap = COST_CAP_USD + (step === "brief" ? Q3_BRIEF_ROOM_USD : 0);
+      // Свой потолок статьи (q3cfg.capUsd, не выше $10): статьи на моделях Claude стоят больше общего потолка.
+      const ownCap = isQ3(data) && typeof data.q3cfg?.capUsd === "number" && data.q3cfg.capUsd > 0 ? Math.min(data.q3cfg.capUsd, 10) : COST_CAP_USD;
+      const cap = ownCap + (step === "brief" ? Q3_BRIEF_ROOM_USD : 0);
       const flexWaitMin = typeof data.flexWaitMin === "number" && data.flexWaitMin >= 0 ? data.flexWaitMin : null;
       const call: CallJson = async (model, system, user, maxTokens, temperature, think, slot) => {
         if (base + meter.cost >= cap) throw new CostCapError(`Потолок расхода на статью $${cap.toFixed(2)}: потрачено $${(base + meter.cost).toFixed(4)}, шаг «${STEP_LABEL[step]}» остановлен.`);

@@ -47,6 +47,25 @@ const siteOf = (c: Q3Ctx): string => (["A", "B", "C"].includes(String(c.data.q3c
 const keyOf = (c: Q3Ctx): string => String(c.topic.key || c.a.ukKey);
 const noteOf = (notes: string[]): string => notes.join(" · ").slice(0, 1200);
 
+/**
+ * Своя модель шага из настройки статьи (q3cfg.models, 28.12.2026): «модель» или «модель@усилие», ключ — шаг или "*".
+ * Нужна для статей на моделях Claude («claude:<id>») и для смешанных составов (справка одной моделью, текст другой).
+ * Нет настройки — null: шаг идёт на боевой модели, как раньше.
+ */
+function stepModel(c: Q3Ctx, step: string): { model: string; effort: string; spec: string } | null {
+  const m = c.data.q3cfg?.models;
+  const spec = m && typeof m === "object" ? String(m[step] ?? m["*"] ?? "").trim() : "";
+  if (!spec || spec === "=") return null;
+  const [model, effort] = spec.split("@");
+  return model ? { model, effort: effort ?? "", spec } : null;
+}
+/** Та же статья, но все вызовы шага уходят на его «свою» модель (усилие — из настройки, иначе то, что задаёт сам шаг). */
+function withStepModel(step: string, c: Q3Ctx): Q3Ctx {
+  const o = stepModel(c, step);
+  if (!o) return c;
+  return { ...c, call: (_model, system, user, maxTokens, temperature, think, slot) => c.call(o.model, system, user, maxTokens, temperature, o.effort || think, slot) };
+}
+
 function loadOf(c: Q3Ctx, facts: Q3Fact[]): Q3Load {
   const by = c.data.keys?.by ?? {};
   const photos: Q3Photo[] = (c.data.photos ?? []).map((p) => ({
@@ -152,13 +171,16 @@ async function briefStep(c: Q3Ctx): Promise<Q3Out> {
   const stem = `brief-${c.cfgRowId}`;
   const name = q3File.brief(c.cfgRowId);
   const small = !!c.data.q3cfg?.small;
+  // Автор справки — из настройки статьи (q3cfg.models.brief), иначе боевой; проверяющую модель выбирает движок.
+  const own = stepModel(c, "brief");
+  const BM = own ? `${own.model}@${own.effort || "low"}` : BRIEF_MODEL;
   const r = await inEnv(c, [], async (_job, env) => {
     const had = env.files.has(name);
-    if (!had) await makeBrief({ art: c.a.id, stem, model: BRIEF_MODEL, levels: true, nIdeas: small ? 28 : 48 });
+    if (!had) await makeBrief({ art: c.a.id, stem, model: BM, levels: true, nIdeas: small ? 28 : 48 });
     // Проверка справки сорвалась (сбой модели): без неё неверные утверждения ушли бы в статьи — проверяем ещё раз.
     // Повторный сбой справку не отменяет (она оплачена и сохранена): проверку повторит следующая статья темы.
     if (String(env.files.get(name)?.verifyModel ?? "").includes("сбой")) {
-      await makeBrief({ art: c.a.id, stem, model: BRIEF_MODEL, levels: true, reverify: stem, force: true }).catch((e) => { env.say(`проверка справки снова сорвалась: ${String((e as Error)?.message ?? e).slice(0, 120)}`); });
+      await makeBrief({ art: c.a.id, stem, model: BM, levels: true, reverify: stem, force: true }).catch((e) => { env.say(`проверка справки снова сорвалась: ${String((e as Error)?.message ?? e).slice(0, 120)}`); });
     }
     const B = env.files.get(name);
     const angles = arr(B?.angles).length;
@@ -176,7 +198,7 @@ async function briefStep(c: Q3Ctx): Promise<Q3Out> {
   return {
     data: { q3: r.q3 },
     note: r.out.had && !r.spent ? `справка темы уже есть: ${what}` : `справка темы написана (${small ? "малая" : "полная"}): ${what}; $${r.spent.toFixed(4)} — разовый расход темы${c.a.runId ? ", записан на прогон" : ""}`,
-    model: BRIEF_MODEL.split("@")[0],
+    model: BM.split("@")[0],
     topicCost: r.spent,
   };
 }
@@ -426,8 +448,18 @@ async function coverOf(c: Q3Ctx, q3: Q3Data): Promise<number[]> {
   return q3CoverKs(A, good);
 }
 
-/** Один шаг состава «q3» (кроме «фото» и «вёрстки» — они общие с очередью статей; «поисковые фразы» — q3KeysStep). */
+/**
+ * Один шаг состава «q3» (кроме «фото» и «вёрстки» — они общие с очередью статей; «поисковые фразы» — q3KeysStep).
+ * Если у статьи задана своя модель шага (q3cfg.models), все вызовы шага идут на неё, и в журнале шага стоит она.
+ */
 export async function runQ3Step(step: Exclude<Q3OwnStep, "q3keys">, c: Q3Ctx): Promise<Q3Out> {
+  const own = stepModel(c, step);
+  // У справки темы меняется только автор (см. briefStep): её проверяет другая модель, и подменять проверку нельзя.
+  const out = await q3StepBody(step, own && step !== "brief" ? withStepModel(step, c) : c);
+  return own && step !== "brief" ? { ...out, model: own.spec } : out;
+}
+
+async function q3StepBody(step: Exclude<Q3OwnStep, "q3keys">, c: Q3Ctx): Promise<Q3Out> {
   const id = c.a.id;
   switch (step) {
     case "brief":
