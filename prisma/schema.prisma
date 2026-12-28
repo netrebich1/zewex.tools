@@ -3362,6 +3362,29 @@ model UplTeamToken {
   updatedAt   DateTime @updatedAt
 }
 
+/// Telegram-бот сводок заливки (28.12.2026, src/lib/uploader/tgbot.ts): сейчас один — id "main"
+model UplBot {
+  id         String    @id @db.VarChar(36)
+  tokenEnc   String    @db.Text
+  username   String    @default("") @db.VarChar(64)
+  /// Чат сводок — выбирает владелец из chats
+  chatId     String?   @db.VarChar(32)
+  /// [{id, title, at}] — чаты, куда бота добавили или где ему написали
+  chats      Json?
+  tgOffset   Int       @default(0)
+  /// Часы сводок (пояс расписания пинов); последний — итог дня
+  hours      String    @default("9, 13, 17") @db.VarChar(40)
+  /// {teamId: "@имя"} — кого отмечать по командам
+  tags       Json?
+  /// {"9": "2026-12-29"} — какой час за какой день отправлен
+  sent       Json?
+  /// «Прислать сводку сейчас»
+  askedAt    DateTime?
+  lastSentAt DateTime?
+  lastError  String?   @db.VarChar(255)
+  updatedAt  DateTime  @updatedAt
+}
+
 /// Настройки прокси команды (Proxyline, 15.12.2026): автопочинка вкл/выкл, срок продления, последний баланс (src/lib/uploader/proxy.ts)
 model UplProxyKey {
   teamId      String    @id @db.VarChar(191)

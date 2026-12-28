@@ -19,6 +19,7 @@ import { keywordsArticleDatesTick, keywordsDaily, keywordsRequeueStale, keywords
 import { uploaderTick } from "@/lib/uploader/runs";
 import { proxyTick } from "@/lib/uploader/proxy";
 import { factTick } from "@/lib/uploader/fact";
+import { uplBotTick } from "@/lib/uploader/tgbot";
 import { newsDaily, newsFailStale } from "./news";
 import { socialPurgeFiles, socialRequeueStale } from "./social";
 import { tasksTick } from "./tasks";
@@ -112,6 +113,8 @@ export function startCron(): () => void {
   timers.push(setInterval(() => proxyTick().then((n) => { if (n) log.info(`proxy tick: ${n} cases`); }).catch((e) => log.warn("proxy tick failed", e)), 60_000));
   // План/факт заливки: сколько пинов Pinterest реально создал (через 3 ч и 24 ч после заливки).
   timers.push(setInterval(() => factTick().then((n) => { if (n) log.info(`fact tick: ${n} tasks`); }).catch((e) => log.warn("fact tick failed", e)), 10 * 60_000));
+  // Telegram-бот заливки: новые чаты и сводки в свои часы (по умолчанию 9, 13, 17).
+  timers.push(setInterval(() => uplBotTick().then((r) => { if (r) log.info(`uploader bot: ${r}`); }).catch((e) => log.warn("uploader bot failed", e)), 20_000));
   // Новости (Google Discover): уборка старых инфоповодов, избранного и векторов — только в 04:00 по Киеву (решение владельца 07.11:
   // редакция работает до ночи, а раньше уборка шла через 5 мин после каждого перезапуска, то есть после каждого деплоя, и днём).
   // Проверка раз в минуту; перезапуск в 04:xx повторит уборку — она идемпотентна.

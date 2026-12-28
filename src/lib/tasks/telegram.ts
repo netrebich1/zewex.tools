@@ -6,11 +6,15 @@ import { decryptSecret } from "@/lib/crypto";
 export type TgUpdate = {
   update_id: number;
   message?: TgMessage;
+  /** Бота добавили в чат или убрали из него (только если запрошено в allowed_updates). */
+  my_chat_member?: { chat: TgChat; new_chat_member: { status: string } };
   callback_query?: { id: string; from: { id: number; first_name?: string; username?: string }; message?: TgMessage; data?: string };
 };
+export type TgChat = { id: number; type: string; title?: string; first_name?: string; last_name?: string };
 export type TgMessage = {
   message_id: number;
-  chat: { id: number; type: string };
+  chat: TgChat;
+  migrate_to_chat_id?: number;
   from?: { id: number; first_name?: string; last_name?: string; username?: string };
   text?: string;
   caption?: string;
@@ -75,8 +79,8 @@ export async function tgGetMe(token: string): Promise<{ ok: true; username: stri
   return r.ok ? { ok: true, username: r.result.username ?? "" } : r;
 }
 
-export async function tgGetUpdates(token: string, offset: number, timeoutSec = 20): Promise<{ ok: true; updates: TgUpdate[] } | { ok: false; error: string }> {
-  const r = await call<TgUpdate[]>(token, "getUpdates", { offset, timeout: timeoutSec, allowed_updates: ["message", "callback_query"] }, (timeoutSec + 10) * 1000);
+export async function tgGetUpdates(token: string, offset: number, timeoutSec = 20, allowed = ["message", "callback_query"]): Promise<{ ok: true; updates: TgUpdate[] } | { ok: false; error: string }> {
+  const r = await call<TgUpdate[]>(token, "getUpdates", { offset, timeout: timeoutSec, allowed_updates: allowed }, (timeoutSec + 10) * 1000);
   return r.ok ? { ok: true, updates: r.result } : r;
 }
 

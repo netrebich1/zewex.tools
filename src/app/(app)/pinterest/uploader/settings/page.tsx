@@ -6,6 +6,7 @@ import { uplSettings } from "@/lib/uploader/runs";
 import { HUMANIZE_FIELDS, parseHumanize } from "@/lib/uploader/types";
 import { saveDolphinTokenAction, saveProxyOptionsAction, saveMetrikaTokenAction, saveSettingsAction } from "@/actions/uploader";
 import { RevenueNetworks } from "@/components/uploader/RevenueNetworks";
+import { BotCard } from "@/components/uploader/BotCard";
 import { prisma } from "@/lib/db";
 import { teamTokenRows } from "@/lib/uploader/teams";
 import { PL_PERIODS, proxyKeyRows, proxyTeamIds, teamProxies, teamProxyBalance } from "@/lib/uploader/proxyline";
@@ -55,6 +56,7 @@ export default async function UploaderSettingsPage({ searchParams }: { searchPar
       <Messages error={sp(params, "error")} ok={sp(params, "ok")} />
       {me.superAdmin && <div className="mb-3"><a className="btn btn-sm" href="#revenue">Доходы рекламных сетей (AdSense, Ezoic, Mediavine, IdealMedia) ↓</a></div>}
       <div className="grid gap-4 lg:grid-cols-2">
+        {me.superAdmin && <BotCard />}
         <Card title="Токены Dolphin Anty API по командам" description="У каждой команды свой аккаунт Dolphin и свой токен (dolphin-anty.com → API). Агент получает токен только своей команды, и в сопоставлении сайтам предлагаются только профили их команды — профили команд не пересекаются. Меняет администратор или лид команды; хранится зашифрованным.">
           <div className="space-y-3">{tokens.map((t) => (
             <div key={t.teamId} className="rounded-xl border border-line p-3">
