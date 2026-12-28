@@ -37,12 +37,12 @@ export type ResolveSlotResult = { ok: true; value: ResolvedSlot } | { ok: false;
  * Находит проект, слот и правило (ключ + модель) для пользователя. Без вызова провайдера.
  * `teamId` — команда, с ключей которой списывать (команда сайта / прогона); см. `resolveBinding`.
  */
-export async function resolveSlot(userId: string, projectSlug: string, slotKey: string, teamId?: string | null): Promise<ResolveSlotResult> {
+export async function resolveSlot(userId: string, projectSlug: string, slotKey: string, teamId?: string | null, wantProvider?: string | null): Promise<ResolveSlotResult> {
   const project = await prisma.project.findUnique({ where: { slug: projectSlug }, include: { slots: true } });
   if (!project) return { ok: false, status: 404, error: `Проект «${projectSlug}» не найден` };
   const slot = project.slots.find((s) => s.key === slotKey);
   if (!slot) return { ok: false, status: 404, error: `Слот «${slotKey}» не найден в проекте «${project.name}»` };
-  const resolved = await resolveBinding(userId, slot.id, teamId);
+  const resolved = await resolveBinding(userId, slot.id, teamId, wantProvider);
   if (!resolved.binding && resolved.onlyProviders) {
     return { ok: false, status: 409, error: `Слот «${slot.name}» работает только через ${resolved.onlyProviders.join(", ")}, а рабочего ключа ${resolved.onlyProviders.join("/")} сейчас нет (закончились деньги или ключ выключен). Пополните или включите ключ — прогон продолжится сам.` };
   }

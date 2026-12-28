@@ -193,14 +193,14 @@ const NO_CREDITS_COOLDOWN_MS = 5 * 60_000;
 const noCredits = new Map<string, { until: number; err: ArticleAiError }>();
 
 /** Ключ ищется по команде статьи (`ctx.teamId` = команда сайта): списание только с её ключей. */
-async function resolveOrThrow(ctx: { userId: string; teamId: string }, slotKey: string): Promise<ResolvedSlot> {
+async function resolveOrThrow(ctx: { userId: string; teamId: string }, slotKey: string, wantProvider?: string | null): Promise<ResolvedSlot> {
   // Несколько ключей одного правила портал выбирает случайно (resolve.ts). Здесь — мягкое предпочтение здоровому:
   // ключ без денег (недавний отказ «нет средств») обходим, а притормаживаемый после 429 берём, только если другого нет
   // (2026-10-23: второй ключ OpenRouter для разноса нагрузки). С одним ключом лишних запросов к базе не больше двух.
   const seen = new Set<string>();
   let fallback: ResolvedSlot | null = null;
   for (let i = 0; i < 4; i++) {
-    const r = await resolveSlot(ctx.userId, PROJECT_SLUG, slotKey, ctx.teamId);
+    const r = await resolveSlot(ctx.userId, PROJECT_SLUG, slotKey, ctx.teamId, wantProvider);
     if (!r.ok) throw new ArticleAiError({ code: r.status === 409 ? "no_binding" : "resolve", kind: "fatal_run", message: r.error }, r.status);
     const id = r.value.binding.apiKey.id;
     const cooled = (noCredits.get(id)?.until ?? 0) > Date.now();
@@ -265,7 +265,7 @@ export async function aiChat(ctx: AiCtx, req: ChatRequest): Promise<ChatResult> 
 }
 
 async function aiChatOnce(ctx: AiCtx, req: ChatRequest): Promise<ChatResult> {
-  const resolved = await resolveOrThrow(ctx, req.slot);
+  const resolved = await resolveOrThrow(ctx, req.slot, parseModelSpec(req.model)?.provider);
   const keyId = resolved.binding.apiKey.id;
   checkCooldown(keyId);
   const stormKey = `${resolved.binding.apiKey.label}|${parseModelSpec(req.model)?.model ?? resolved.binding.model?.modelId ?? ""}`;

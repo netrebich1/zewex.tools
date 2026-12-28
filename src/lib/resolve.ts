@@ -82,7 +82,12 @@ export function levelCandidates<T extends { teamId: string | null; provider: { s
  * смотрят только её правила, даже если сотрудник состоит в нескольких командах: деньги списываются строго
  * с ключей этой команды. Без неё — все команды сотрудника, первая по дате вступления.
  */
-export async function resolveBinding(userId: string, slotId: string, teamId?: string | null): Promise<ResolvedBinding> {
+/**
+ * `wantProvider` — провайдер модели из сценария («anthropic:claude-haiku-5-5»): если на уровне есть рабочее правило
+ * этого провайдера, берётся оно (иначе модель сценария была бы молча заменена моделью правила другого провайдера).
+ * Нет такого правила — выбор как обычно. 28.12.2026: тест статей Pinterest на Claude.
+ */
+export async function resolveBinding(userId: string, slotId: string, teamId?: string | null, wantProvider?: string | null): Promise<ResolvedBinding> {
   const slotRow = await prisma.slot.findUniqueOrThrow({
     where: { id: slotId },
     select: { id: true, key: true, name: true, capability: true, projectId: true, preferProviders: true, project: { select: { slug: true } } },
@@ -102,7 +107,9 @@ export async function resolveBinding(userId: string, slotId: string, teamId?: st
     const all = await prisma.binding.findMany({ where: { scope, ...where }, include, orderBy: { createdAt: "asc" } });
     const found = onlyProviders ? all.filter((b) => onlyProviders.includes(b.provider.slug)) : all;
     if (found.length < all.length) warnings.push(`${label}: правила не ${onlyProviders!.join("/")} пропущены — этому слоту разрешён только ${onlyProviders!.join(", ")}`);
-    const usable = found.filter((b) => b.apiKey.status === "ACTIVE");
+    const active = found.filter((b) => b.apiKey.status === "ACTIVE");
+    const wanted = wantProvider ? active.filter((b) => b.provider.slug === wantProvider) : [];
+    const usable = wanted.length ? wanted : active;
     if (found.length && !usable.length) warnings.push(`${label}: ключ отключён, правило пропущено`);
     if (!teamId && usable.length > 1 && (scope === "TEAM_PROJECT" || scope === "TEAM")) {
       const names = usable.map((b) => memberships.find((m) => m.teamId === b.teamId)?.team.name ?? "?").join(", ");
