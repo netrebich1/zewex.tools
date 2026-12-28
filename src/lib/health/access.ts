@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { isOwnerEmail, requireUser, type CurrentUser } from "@/lib/auth";
+import { getCurrentUser, isOwnerEmail, requireUser, type CurrentUser } from "@/lib/auth";
 import { canUseTool } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 
@@ -12,6 +12,14 @@ export const HEALTH = "health";
 
 export async function hlSettings() {
   return prisma.hlSettings.upsert({ where: { id: "main" }, update: {}, create: { id: "main" } });
+}
+
+/** То же, что requireHealth, но без перехода: для обработчиков /api. null — не владелец раздела. */
+export async function healthUser(): Promise<CurrentUser | null> {
+  const me = await getCurrentUser();
+  if (!me || !canUseTool(me, HEALTH) || !isOwnerEmail(me.email)) return null;
+  const s = await hlSettings();
+  return s.ownerId === me.id ? me : null;
 }
 
 export async function requireHealth(): Promise<CurrentUser> {

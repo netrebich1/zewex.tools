@@ -2,7 +2,7 @@ import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireHealth, hlSettings } from "@/lib/health/access";
 import { addDays, fmtDay, isYmd, num, timeIn, ymdIn } from "@/lib/health/day";
-import { dayTotals, daysSummary } from "@/lib/health/queries";
+import { dayTotals, daysSummary, whoopDays } from "@/lib/health/queries";
 import { deleteHealthEntry } from "@/actions/health";
 import { TkForm } from "@/components/tasks/TkForm";
 import { Card } from "@/components/ui";
@@ -19,11 +19,15 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   const day = sp.d && isYmd(sp.d) ? sp.d : today;
   const from = addDays(today, -13);
-  const [entries, totals, days] = await Promise.all([
+  const [entries, totals, days, whoop] = await Promise.all([
     prisma.hlEntry.findMany({ where: { day }, orderBy: [{ at: "asc" }, { createdAt: "asc" }] }),
     dayTotals(day),
     daysSummary(from, today),
+    whoopDays(day < from ? day : from, today),
   ]);
+  const w = whoop.get(day);
+  const hm = (min: number | null | undefined) => (min == null ? "—" : `${Math.floor(min / 60)} ч ${String(min % 60).padStart(2, "0")} мин`);
+  const recColor = (v: number | null | undefined) => (v == null ? "" : v >= 67 ? "text-ok" : v >= 34 ? "text-warn" : "text-danger");
   const list = Array.from({ length: 14 }, (_, i) => addDays(today, -i));
   return (
     <>
@@ -49,6 +53,13 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
             <Tile label="Жиры" value={num(totals.fat)} goal="г" />
             <Tile label="Углеводы" value={num(totals.carbs)} goal="г" />
           </div>
+          {w && (
+            <div className="mb-4 rounded-lg border border-line/70 p-3 text-[14px]">
+              <p><span className="help">Whoop:</span> восстановление <b className={recColor(w.recovery)}>{w.recovery != null ? `${w.recovery}%` : "—"}</b> · сон <b>{hm(w.sleepMin)}</b>{w.sleepPerf != null && <span className="help"> ({w.sleepPerf}% от нужного)</span>} · нагрузка <b>{num(w.strain, 1)}</b>{w.kcal != null && <> · расход <b>{num(w.kcal)} ккал</b></>}</p>
+              {(w.hrv != null || w.rhr != null) && <p className="help mt-1">Вариабельность пульса {num(w.hrv)} мс · пульс покоя {w.rhr ?? "—"}</p>}
+              {w.workouts.map((x, i) => <p key={i} className="mt-1">🎾 {x.sport ?? "тренировка"}{x.minutes != null && ` · ${x.minutes} мин`}{x.strain != null && ` · нагрузка ${num(x.strain, 1)}`}{x.avgHr != null && ` · средний пульс ${x.avgHr}`}{x.kcal != null && ` · ${num(x.kcal)} ккал`}</p>)}
+            </div>
+          )}
           {totals.estimates > 0 && <p className="help mb-3">Порция оценена на глаз в {totals.estimates} из {totals.items} записей о еде: итог дня приблизительный.</p>}
           {entries.length ? (
             <div className="divide-y divide-line/70">
@@ -69,7 +80,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
         <Card title="Последние 14 дней" description={s.weightGoal ? `Цель по весу: ${num(s.weightGoal, 1)} кг` : undefined}>
           <div className="overflow-x-auto">
             <table className="w-full text-[13.5px] tabular-nums">
-              <thead><tr className="help text-left"><th className="py-1 pr-2 font-normal">День</th><th className="py-1 pr-2 font-normal text-right">Ккал</th><th className="py-1 pr-2 font-normal text-right">Белок</th><th className="py-1 font-normal text-right">Вес</th></tr></thead>
+              <thead><tr className="help text-left"><th className="py-1 pr-2 font-normal">День</th><th className="py-1 pr-2 font-normal text-right">Ккал</th><th className="py-1 pr-2 font-normal text-right">Белок</th><th className="py-1 pr-2 font-normal text-right">Вес</th><th className="py-1 pr-2 font-normal text-right" title="Восстановление Whoop, %">Восст.</th><th className="py-1 pr-2 font-normal text-right">Сон</th><th className="py-1 font-normal text-right" title="Нагрузка Whoop за сутки, 0–21">Нагр.</th></tr></thead>
               <tbody>
                 {list.map((d) => {
                   const r = days.get(d);
@@ -78,7 +89,10 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
                       <td className="py-1.5 pr-2"><Link href={`/health?d=${d}`} className="underline-offset-2 hover:underline">{fmtDay(d)}</Link></td>
                       <td className="py-1.5 pr-2 text-right">{r?.items ? num(r.kcal) : "—"}</td>
                       <td className="py-1.5 pr-2 text-right">{r?.items ? num(r.protein) : "—"}</td>
-                      <td className="py-1.5 text-right">{r?.weight != null ? num(r.weight, 1) : "—"}</td>
+                      <td className="py-1.5 pr-2 text-right">{r?.weight != null ? num(r.weight, 1) : "—"}</td>
+                      <td className={`py-1.5 pr-2 text-right ${recColor(whoop.get(d)?.recovery)}`}>{whoop.get(d)?.recovery != null ? `${whoop.get(d)?.recovery}%` : "—"}</td>
+                      <td className="py-1.5 pr-2 text-right">{whoop.get(d)?.sleepMin != null ? `${Math.floor((whoop.get(d)?.sleepMin ?? 0) / 60)}:${String((whoop.get(d)?.sleepMin ?? 0) % 60).padStart(2, "0")}` : "—"}</td>
+                      <td className="py-1.5 text-right">{num(whoop.get(d)?.strain, 1)}</td>
                     </tr>
                   );
                 })}

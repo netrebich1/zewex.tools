@@ -4372,7 +4372,54 @@ model HlSettings {
   proteinGoal Int?
   weightGoal  Float?
   lastError   String?  @db.Text
+  /// Whoop: своё приложение владельца на developer.whoop.com (Client ID и Secret) и токены после входа
+  whoopClientId   String?   @db.VarChar(120)
+  whoopSecretEnc  String?   @db.Text
+  whoopRefreshEnc String?   @db.Text
+  whoopAccessEnc  String?   @db.Text
+  whoopExpiresAt  DateTime?
+  /// Одноразовая метка запроса на вход (защита от подмены ответа)
+  whoopState      String?   @db.VarChar(32)
+  /// Когда данные Whoop забирали последний раз; null — забрать при ближайшем проходе воркера (первый раз — всю историю)
+  whoopSyncedAt   DateTime?
+  whoopFullDone   Boolean   @default(false)
+  whoopError      String?   @db.Text
   updatedAt   DateTime @updatedAt
+}
+
+/// Запись Whoop: сутки (cycle), восстановление, сон или тренировка. Главные числа вынесены в столбцы, весь ответ — в data.
+model HlWhoop {
+  /// "<kind>:<номер записи в Whoop>"; у восстановления — номер его суток
+  id        String    @id @db.VarChar(64)
+  /// cycle | recovery | sleep | workout
+  kind      String    @db.VarChar(10)
+  /// День, к которому Whoop относит запись (местное время владельца), YYYY-MM-DD
+  day       String    @db.Char(10)
+  start     DateTime
+  end       DateTime?
+  scored    Boolean   @default(false)
+  /// Нагрузка 0–21: за сутки (cycle) или за тренировку (workout)
+  strain    Float?
+  /// Восстановление, % (recovery)
+  recovery  Int?
+  /// Вариабельность пульса, мс, и пульс покоя (recovery)
+  hrv       Float?
+  rhr       Int?
+  /// Чистый сон в минутах и «качество сна», % (sleep)
+  sleepMin  Int?
+  sleepPerf Int?
+  nap       Boolean   @default(false)
+  /// Вид спорта (workout)
+  sport     String?   @db.VarChar(60)
+  avgHr     Int?
+  maxHr     Int?
+  /// Расход энергии, ккал: за сутки или за тренировку
+  kcal      Float?
+  data      Json
+  updatedAt DateTime  @updatedAt
+
+  @@index([kind, day])
+  @@index([day])
 }
 
 /// Запись дневника: продукт, напиток, вес тела, добавка, заметка о самочувствии или тренировка

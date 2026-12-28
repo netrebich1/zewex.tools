@@ -65,6 +65,32 @@ export async function saveHealthGoals(_p: TkState, f: FormData): Promise<TkState
   } catch (e) { return fail(e); }
 }
 
+/** Client ID и Client Secret своего приложения Whoop. Пустой Client ID — отключить Whoop (записи остаются). */
+export async function saveWhoopApp(_p: TkState, f: FormData): Promise<TkState> {
+  await requireHealth();
+  try {
+    const clientId = str(f, "clientId");
+    const secret = str(f, "secret");
+    if (!clientId) {
+      await prisma.hlSettings.update({ where: { id: "main" }, data: { whoopClientId: null, whoopSecretEnc: null, whoopRefreshEnc: null, whoopAccessEnc: null, whoopExpiresAt: null, whoopState: null, whoopError: null } });
+      return done("Whoop отключён");
+    }
+    const s = await prisma.hlSettings.findUniqueOrThrow({ where: { id: "main" } });
+    if (!secret && !s.whoopSecretEnc) throw new Error("Вставьте Client Secret");
+    await prisma.hlSettings.update({ where: { id: "main" }, data: { whoopClientId: clientId.slice(0, 120), ...(secret ? { whoopSecretEnc: encryptSecret(secret) } : {}) } });
+    return done("Сохранено. Теперь нажмите «Войти в Whoop».");
+  } catch (e) { return fail(e); }
+}
+
+/** Попросить воркер забрать данные Whoop при ближайшем проходе (до минуты). Сам веб токены не обновляет. */
+export async function whoopSyncNow(_p: TkState, _f: FormData): Promise<TkState> {
+  await requireHealth();
+  try {
+    await prisma.hlSettings.update({ where: { id: "main" }, data: { whoopSyncedAt: null } });
+    return done("Запрошено: данные обновятся в течение минуты");
+  } catch (e) { return fail(e); }
+}
+
 export async function deleteHealthEntry(_p: TkState, f: FormData): Promise<TkState> {
   await requireHealth();
   try {

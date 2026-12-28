@@ -1,23 +1,32 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireHealth, hlSettings, HEALTH } from "@/lib/health/access";
-import { issueHealthCode, saveHealthBot, saveHealthGoals, unlinkHealthChat } from "@/actions/health";
+import { issueHealthCode, saveHealthBot, saveHealthGoals, saveWhoopApp, unlinkHealthChat, whoopSyncNow } from "@/actions/health";
+import { timeIn } from "@/lib/health/day";
+import { whoopRedirectUri } from "@/lib/health/whoop";
 import { TkForm, Btn } from "@/components/tasks/TkForm";
 import { Card } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
 /** Настройки дневника: личный бот, привязка чата, цели дня и часовой пояс. Виден только владельцу раздела. */
-export default async function HealthSettings() {
+export default async function HealthSettings({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   await requireHealth();
   const s = await hlSettings();
-  const project = await prisma.project.findUnique({ where: { slug: HEALTH }, select: { id: true } });
+  const sp = await searchParams;
+  const [project, whoopCount] = await Promise.all([
+    prisma.project.findUnique({ where: { slug: HEALTH }, select: { id: true } }),
+    prisma.hlWhoop.count(),
+  ]);
+  const whoopOn = !!s.whoopRefreshEnc;
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">Здоровье: настройки</h1>
         <Link href="/health" className="btn-ghost btn-sm">← К дневнику</Link>
       </div>
+      {sp.ok && <p className="mb-4 rounded-lg border border-line/70 p-3 text-[14px] text-ok">{sp.ok}</p>}
+      {sp.error && <p className="mb-4 rounded-lg border border-line/70 p-3 text-[14px] text-danger">{sp.error}</p>}
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-4 min-w-0">
           <Card title="1. Личный бот" description="Отдельный бот только для вас. Он принимает текст и фото еды, вес, добавки и заметки о самочувствии.">
@@ -56,6 +65,35 @@ export default async function HealthSettings() {
         <div className="space-y-4 min-w-0">
           <Card title="3. Ключ для разбора еды" description="Каждое сообщение боту разбирает модель ИИ: она называет продукты, порции и калории. Ей нужен ключ.">
             <p className="text-[14px]">Откройте {project ? <Link href={`/projects/${HEALTH}`} className="underline">страницу проекта «Здоровье»</Link> : "страницу проекта «Здоровье»"} и задайте правило ключа для слота «Разбор сообщения». Модель должна уметь смотреть картинки.</p>
+          </Card>
+
+          <Card title="Whoop" description="Восстановление, сон, нагрузка и тренировки приходят в дневник сами, раз в два часа.">
+            {whoopOn ? (
+              <div className="space-y-3">
+                <p className="text-[14px]">Подключён. Записей в дневнике: <b>{whoopCount}</b>. {s.whoopSyncedAt ? <>Последний сбор: {timeIn(s.tz, s.whoopSyncedAt)}.</> : "Сбор начнётся в течение минуты, первая загрузка истории занимает несколько минут."}</p>
+                {s.whoopError && <p className="help text-danger">Ошибка последнего сбора: {s.whoopError}</p>}
+                <div className="flex flex-wrap gap-2">
+                  <TkForm action={whoopSyncNow} inline><Btn className="btn-ghost btn-sm">Обновить сейчас</Btn></TkForm>
+                  <a href="/api/health/whoop/start" className="btn-ghost btn-sm">Войти в Whoop заново</a>
+                </div>
+              </div>
+            ) : (
+              <ol className="list-decimal pl-5 text-[14px] space-y-1 mb-3">
+                <li>Откройте <a href="https://developer-dashboard.whoop.com" target="_blank" rel="noreferrer" className="underline">developer-dashboard.whoop.com</a> и войдите своим аккаунтом Whoop.</li>
+                <li>Создайте команду (Team) и приложение (App). Отметьте все права на чтение (read).</li>
+                <li>В поле Redirect URL вставьте: <code className="break-all rounded bg-ink/5 px-1">{whoopRedirectUri()}</code></li>
+                <li>Скопируйте Client ID и Client Secret в поля ниже и сохраните.</li>
+                <li>Нажмите «Войти в Whoop» и разрешите доступ.</li>
+              </ol>
+            )}
+            <TkForm action={saveWhoopApp} className="mt-3 space-y-2">
+              <div><label className="label" htmlFor="hl-whoop-id">Client ID</label><input id="hl-whoop-id" name="clientId" defaultValue={s.whoopClientId ?? ""} className="input" autoComplete="off" placeholder="Пусто — отключить Whoop" /></div>
+              <div><label className="label" htmlFor="hl-whoop-secret">Client Secret</label><input id="hl-whoop-secret" name="secret" type="password" className="input" autoComplete="off" placeholder={s.whoopSecretEnc ? "Сохранён. Вставьте новый, чтобы заменить" : "Client Secret"} /></div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Btn className="btn-ghost">Сохранить</Btn>
+                {s.whoopClientId && s.whoopSecretEnc && !whoopOn && <a href="/api/health/whoop/start" className="btn-primary">Войти в Whoop</a>}
+              </div>
+            </TkForm>
           </Card>
 
           <Card title="Цели дня" description="Бот показывает после каждой записи, сколько осталось до цели. Пустое поле — без цели.">

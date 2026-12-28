@@ -3,6 +3,7 @@ import { decryptSecret } from "@/lib/crypto";
 import { log } from "./log";
 import { tgGetUpdates } from "@/lib/tasks/telegram";
 import { handleHealthUpdate } from "@/lib/health/bot";
+import { whoopTick } from "@/lib/health/whoop";
 
 /**
  * Раздел «Здоровье»: свой Telegram-бот владельца (long polling getUpdates, как у «Задач»).
@@ -15,6 +16,11 @@ export async function healthPollLoop(isShuttingDown: () => boolean): Promise<voi
   if (polling) return;
   polling = true;
   while (!isShuttingDown()) {
+    // Whoop: раз в два часа или по просьбе из настроек. Первый раз забирается вся история.
+    try {
+      const w = await whoopTick();
+      if (w) log.info(`health whoop sync${w.full ? " (full)" : ""}: ${w.cycles} cycles, ${w.recoveries} recoveries, ${w.sleeps} sleeps, ${w.workouts} workouts`);
+    } catch (e) { log.warn("health whoop sync failed", e); }
     const s = await prisma.hlSettings.findUnique({ where: { id: "main" } }).catch(() => null);
     let token: string | null = null;
     if (s?.botTokenEnc) { try { token = decryptSecret(s.botTokenEnc); } catch { token = null; } }

@@ -28,6 +28,23 @@ export async function daysSummary(from: string, to: string) {
   return map;
 }
 
+export type WhoopDay = { recovery: number | null; hrv: number | null; rhr: number | null; sleepMin: number | null; sleepPerf: number | null; strain: number | null; kcal: number | null; workouts: { sport: string | null; minutes: number | null; strain: number | null; avgHr: number | null; kcal: number | null }[] };
+
+/** Whoop по дням за период: восстановление, главный сон (не дневной), нагрузка суток и тренировки. */
+export async function whoopDays(from: string, to: string): Promise<Map<string, WhoopDay>> {
+  const rows = await prisma.hlWhoop.findMany({ where: { day: { gte: from, lte: to } }, orderBy: { start: "asc" }, select: { kind: true, day: true, start: true, end: true, strain: true, recovery: true, hrv: true, rhr: true, sleepMin: true, sleepPerf: true, nap: true, sport: true, avgHr: true, kcal: true } });
+  const map = new Map<string, WhoopDay>();
+  const get = (d: string) => { let x = map.get(d); if (!x) { x = { recovery: null, hrv: null, rhr: null, sleepMin: null, sleepPerf: null, strain: null, kcal: null, workouts: [] }; map.set(d, x); } return x; };
+  for (const r of rows) {
+    const d = get(r.day);
+    if (r.kind === "recovery") { d.recovery = r.recovery; d.hrv = r.hrv; d.rhr = r.rhr; }
+    else if (r.kind === "cycle") { d.strain = r.strain; d.kcal = r.kcal; }
+    else if (r.kind === "sleep" && !r.nap && (r.sleepMin ?? 0) >= (d.sleepMin ?? 0)) { d.sleepMin = r.sleepMin; d.sleepPerf = r.sleepPerf; }
+    else if (r.kind === "workout") d.workouts.push({ sport: r.sport, minutes: r.end ? Math.round((r.end.getTime() - r.start.getTime()) / 60_000) : null, strain: r.strain, avgHr: r.avgHr, kcal: r.kcal });
+  }
+  return map;
+}
+
 export async function lastWeightBefore(at: Date) {
   return prisma.hlEntry.findFirst({ where: { kind: "weight", at: { lt: at } }, orderBy: { at: "desc" }, select: { amount: true, day: true } });
 }
