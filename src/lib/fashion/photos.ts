@@ -13,6 +13,9 @@
  * Тема по разбору фото (ядро «f:…», features.ts): кандидаты — не фото статей одного ключа, а все фото ниши, у которых в разборе
  * есть все признаки темы; дальше те же проверки (занятость по языку, отклонённые, модель зрения по теме).
  * Картинки не скачиваются: проверяется (и для зрения передаётся) адрес фото на сайте (wpUrl).
+ * Исключение — повтор кадра (параметр dedupe, статьи состава q3): фото, прошедшее зрение, скачивается и сравнивается по содержимому
+ * (photo-dup.ts) с уже взятыми в эту статью и с фото других статей команды по той же теме. Тот же снимок в другом файле
+ * (другая обрезка, другая статья-донор) в статью не идёт и отклоняется для темы. Сбой скачивания подбор не останавливает.
  */
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
@@ -22,6 +25,7 @@ import { featurePhotos, isFeatureCore, varietyKey } from "./features";
 import { SCENARIO_NUMBERS, verticalOf, type Vertical } from "./vertical";
 import type { NCfg, NTopic } from "./engine/cfg";
 import { L6, type CallJson, type Ph20 } from "./engine/core";
+import { SAME_SHOT, shotScore, shotSigOfUrl, type ShotSig } from "./photo-dup";
 
 /** Сколько кандидатов показываем модели зрения в первой порции и всего на статью. */
 // Запас первой порции: по замеру 24.12.2026 зрение отклонило 2 фото из 224 показанных, поэтому +2 (было +8: восемь карточек на статью писались зря).
@@ -226,14 +230,33 @@ function exclusive<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-export type PickResult = { photos: Ph20[]; checked: number; rejected: number; pool: number; noData: number };
+export type PickResult = { photos: Ph20[]; checked: number; rejected: number; pool: number; noData: number; dupes: number };
+
+/** Сколько фото прошлых статей темы сравниваем с новыми кандидатами. */
+const USED_COMPARE = 60;
+const tick = () => new Promise<void>((r) => setImmediate(r));
+
+/** Адрес фото, с которым кандидат — один и тот же снимок (photo-dup.ts); пусто, если повтора нет или сравнить не удалось. */
+async function twinOf(sig: ShotSig | null | undefined, picked: Array<{ url: string; sig: ShotSig | null | undefined }>, taken: Array<{ url: string; sig: ShotSig }>): Promise<string> {
+  if (!sig) return "";
+  try {
+    for (const o of [...picked, ...taken]) {
+      if (!o.sig) continue;
+      if (shotScore(sig, o.sig) >= SAME_SHOT) return o.url;
+      await tick();
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
 export type CardSource = "db" | "vision";
 
 /**
  * Подбирает 20 фото и закрепляет их за статьёй (`commit` выполняется под той же блокировкой, что и подбор).
  * Ошибка «мало фото» — если подтверждённых меньше 20.
  */
-export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: string; cfg: NCfg; t: NTopic; seq: number; lang?: string; call: CallJson; cards: CardSource; count?: number; commit: (photos: Ph20[]) => Promise<void> }): Promise<PickResult> {
+export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: string; cfg: NCfg; t: NTopic; seq: number; lang?: string; call: CallJson; cards: CardSource; count?: number; dedupe?: boolean; commit: (photos: Ph20[]) => Promise<void> }): Promise<PickResult> {
   const N = Math.max(5, Math.min(40, Math.round(p.count ?? PHOTOS_PER_ARTICLE)));
   return exclusive(p.teamId, async () => {
     const { list, articles, total } = await topicCandidates(p);
@@ -260,11 +283,27 @@ export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: 
       if (picked.length < N) throw new Error(`Набралось ${picked.length} фото из ${seen} просмотренных, нужно ${N} (без разбора в базе: ${noData}, адрес не открылся: ${badUrl}).`);
       const photos: Ph20[] = picked.map((g, i) => ({ k: i + 1, id: g.id, sha: g.sha, url: g.url, sourceDomain: g.sourceDomain, creditName: g.creditName, creditUrl: g.creditUrl, card: g.card, visionCost: 0 }));
       await p.commit(photos);
-      return { photos, checked: seen, rejected: badUrl, pool: list.length, noData };
+      return { photos, checked: seen, rejected: badUrl, pool: list.length, noData, dupes: 0 };
     }
     const good: Array<Candidate & { card: Record<string, unknown>; visionCost: number }> = [];
     const skips: Array<{ sha256: string; reason: string }> = [];
     let checked = 0, rejected = 0, visionErrors = 0, lastError = "";
+    // Повтор кадра: отпечатки фото, прошедших зрение, и фото, уже стоящих в других статьях команды по этой теме.
+    const sigs = new Map<string, ShotSig | null>();
+    const taken: Array<{ url: string; sig: ShotSig }> = [];
+    let dupes = 0;
+    if (p.dedupe) {
+      try {
+        const prev = await prisma.fashionArticle.findMany({ where: { teamId: p.teamId, vertical: p.vertical, core: p.core, lang: p.lang ?? "uk" }, select: { data: true }, orderBy: { createdAt: "desc" }, take: 6 });
+        const urls = [...new Set(prev.flatMap((r) => ((r.data as { photos?: Array<{ url?: string }> } | null)?.photos ?? []).map((x) => String(x?.url ?? "")).filter(Boolean)))].slice(0, USED_COMPARE);
+        await mapLimit(urls, VISION_CONCURRENCY, async (url) => {
+          const sig = await shotSigOfUrl(url);
+          if (sig) taken.push({ url, sig });
+        });
+      } catch {
+        taken.length = 0;
+      }
+    }
     while (good.length < N && checked < Math.min(list.length, MAX_CHECKED)) {
       const need = N - good.length;
       const batch = list.slice(checked, Math.min(list.length, MAX_CHECKED, checked + (checked === 0 ? N + FIRST_EXTRA : need + 4)));
@@ -279,6 +318,8 @@ export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: 
         try {
           const r = await p.call(L6, "", [{ type: "text", text: p.cfg.card_prompt(p.t) }, { type: "image_url", image_url: { url: c.url, detail: "high" } }], 900, 0.2, false, "vision");
           cards.set(c.sha, { card: r.json as Record<string, unknown>, cost: r.cost });
+          const j = r.json as Record<string, unknown>;
+          if (p.dedupe && j.on_topic !== false && !String(j.problem ?? "").trim() && !sigs.has(c.sha)) sigs.set(c.sha, await shotSigOfUrl(c.url));
         } catch (e) {
           if ((e as { fatal?: boolean; stop?: boolean }).fatal || (e as { stop?: boolean }).stop) throw e;
           visionErrors++;
@@ -295,6 +336,12 @@ export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: 
           continue;
         }
         if (good.length < N) {
+          const twin = p.dedupe ? await twinOf(sigs.get(c.sha), good.map((g) => ({ url: g.url, sig: sigs.get(g.sha) })), taken) : "";
+          if (twin) {
+            dupes++;
+            skips.push({ sha256: c.sha, reason: `повтор кадра: тот же снимок, что и ${twin}`.slice(0, 300) });
+            continue;
+          }
           const card = { ...v.card };
           delete card.on_topic;
           delete card.problem;
@@ -303,9 +350,9 @@ export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: 
       }
     }
     if (skips.length) await prisma.fashionPhotoSkip.createMany({ data: skips.map((s) => ({ teamId: p.teamId, vertical: p.vertical, core: p.core, ...s })), skipDuplicates: true });
-    if (good.length < N) throw new Error(`Модель зрения подтвердила ${good.length} фото из ${checked} показанных, нужно ${N} (не по теме или с помехой: ${rejected}${visionErrors ? `, ошибок зрения: ${visionErrors} — ${lastError.slice(0, 160)}` : ""}).`);
+    if (good.length < N) throw new Error(`Модель зрения подтвердила ${good.length} фото из ${checked} показанных, нужно ${N} (не по теме или с помехой: ${rejected}${dupes ? `, повторов кадра: ${dupes}` : ""}${visionErrors ? `, ошибок зрения: ${visionErrors} — ${lastError.slice(0, 160)}` : ""}).`);
     const photos: Ph20[] = good.map((g, i) => ({ k: i + 1, id: g.id, sha: g.sha, url: g.url, sourceDomain: g.sourceDomain, creditName: g.creditName, creditUrl: g.creditUrl, card: g.card, visionCost: g.visionCost }));
     await p.commit(photos);
-    return { photos, checked, rejected, pool: list.length, noData: 0 };
+    return { photos, checked, rejected, pool: list.length, noData: 0, dupes };
   });
 }

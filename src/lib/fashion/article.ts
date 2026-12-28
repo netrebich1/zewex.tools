@@ -316,7 +316,7 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
       if (data.photos?.length === nOf(data)) return { note: "фото уже подобраны", model: L6 };
       let saved: Ph20[] = [];
       const r = await pickPhotos({
-        teamId: a.teamId, vertical, core: a.core, cfg, t: c.topic, seq: a.seq, lang: a.lang, call: c.call, cards: prep.cards, count: nOf(data),
+        teamId: a.teamId, vertical, core: a.core, cfg, t: c.topic, seq: a.seq, lang: a.lang, call: c.call, cards: prep.cards, count: nOf(data), dedupe: isQ3(data),
         commit: async (photos) => {
           saved = photos;
           await prisma.$transaction([
@@ -326,7 +326,7 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
         },
       });
       if (prep.cards === "db") return { data: { topic: c.topic, photos: saved }, note: `карточки из базы (без зрения): свободных фото темы ${r.pool}, просмотрено ${r.checked}, без разбора ${r.noData}, адрес не открылся ${r.rejected}, взято ${saved.length}`, model: "" };
-      return { data: { topic: c.topic, photos: saved }, note: `свободных фото темы ${r.pool}, показано модели ${r.checked}, отклонено ${r.rejected}, взято ${saved.length}`, model: L6 };
+      return { data: { topic: c.topic, photos: saved }, note: `свободных фото темы ${r.pool}, показано модели ${r.checked}, отклонено ${r.rejected}${r.dupes ? `, повторов кадра ${r.dupes}` : ""}, взято ${saved.length}`, model: L6 };
     }
     case "tags": {
       const r = await stepTag({ cfg, ps: data.photos ?? [], call: c.call });
