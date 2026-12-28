@@ -23,6 +23,7 @@ import { readUrls } from "../site";
 import type { TopicConfig } from "../topic";
 import { cap, check, edit, hasStem, hash, makeBrief, meta, ownStems, pick, plan, runQ3, stemsOf, vet, write, type Job, type LinkCand, type Q3Env, type Q3Fact, type Q3Load, type Q3Photo } from "./engine";
 import { q3CoverKs } from "./html";
+import { leadNote, shapeLead } from "./lead";
 import { q3ArtOf, q3File, type Q3Cfg, type Q3Data, type Q3OwnStep } from "./data";
 
 /** Справка темы: сильная модель с рассуждениями; проверка — Terra (выбирает движок). Замер стенда: 48 знаний $0,087, 28 знаний $0,065. */
@@ -335,8 +336,12 @@ export async function runQ3Step(step: Exclude<Q3OwnStep, "q3keys">, c: Q3Ctx): P
     }
     case "q3vet": {
       const r = await inEnv(c, [], (job, env) => vet({ ...job, tag: "" }, env.say));
+      // Последний шаг над текстом: здесь же выбирается вид верха статьи (вступление одним или двумя абзацами, вид и место
+      // блока «главное») — без вызова модели, lead.ts. Выключается настройкой статьи q3cfg.lead = false.
+      const A = r.q3.files?.[q3File.art(id)];
+      const lead = A && c.data.q3cfg?.lead !== false ? shapeLead(A, id, siteOf(c)) : null;
       const cover = await coverOf(c, r.q3);
-      return { data: { q3: { ...r.q3, cover } }, note: noteOf(r.notes), model: LP };
+      return { data: { q3: { ...r.q3, cover } }, note: [noteOf(r.notes), lead ? leadNote(lead) : ""].filter(Boolean).join(" · ").slice(0, 1400), model: LP };
     }
   }
 }

@@ -76,6 +76,9 @@ function isService(blocks: any[], i: number): boolean {
   return next.t === "table" || next.t === "list" || next.t === "faq" || (next.t === "p" && next.role === "closing");
 }
 
+/** Первая буква предложения — строчная (после «Коротко:»), кроме сокращений и слов вида «V-подібний». */
+const lowerFirst = (s: string): string => (/^[А-ЯІЇЄҐA-Z][а-яіїєґa-z’']/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+
 const BOX = (bg: string, line: string) => `margin:20px 0;padding:16px 20px 16px 22px;border-left:5px solid ${line};border-radius:12px;background:${bg}`;
 const LABEL = (ink: string) => `margin:0 0 9px;font-size:12px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:${ink}`;
 const CELL = "border:1px solid #e0d9ce;padding:8px 10px;text-align:left;vertical-align:top";
@@ -149,7 +152,13 @@ export function q3WpBody(A: Q3Art, o: Q3Render = {}): string {
       else if (items.length) out.push(gallery(items));
     } else if (t === "summary") {
       const items = arr(b.items).map((x) => String(x ?? "").trim()).filter(Boolean);
-      if (items.length) out.push(`<div class="zx-sum" style="${BOX("#faf4ea", "#b08a5b")}"><p style="${LABEL("#8a6535")}">Коротко</p><ul style="margin:0;padding-left:20px">${items.map((x) => `<li style="margin:6px 0">${inline(x, o)}</li>`).join("")}</ul></div>`);
+      if (!items.length) return;
+      // Блок «главное» не одинаков от статьи к статье (lead.ts): список в рамке (вид по умолчанию), одно предложение в рамке
+      // («line») или обычный абзац с выделенным словом («plain»); подпись у статьи своя, пустая подпись — рамка без подписи.
+      const label = b.label === undefined || b.label === null ? "Коротко" : dash(b.label).trim();
+      const form = String(b.form ?? "list");
+      if (form === "plain") out.push(`<p class="zx-key"><strong>${e(label || "Варто знати")}:</strong> ${inline(lowerFirst(items[0]), o)}</p>`);
+      else out.push(`<div class="zx-sum" style="${BOX("#faf4ea", "#b08a5b")}">${label ? `<p style="${LABEL("#8a6535")}">${e(label)}</p>` : ""}${form === "line" ? `<p style="margin:0">${inline(items[0], o)}</p>` : `<ul style="margin:0;padding-left:20px">${items.map((x) => `<li style="margin:6px 0">${inline(x, o)}</li>`).join("")}</ul>`}</div>`);
     } else if (t === "list") {
       const items = arr(b.items).map((x) => String(x ?? "").trim()).filter(Boolean);
       const tag = b.ordered ? "ol" : "ul";

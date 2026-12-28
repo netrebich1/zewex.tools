@@ -11,8 +11,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { Q3Art } from "./html";
 
-/** site — шаблон сайта (A, B, C: свой голос, структуры и блоки); year — год в заголовке и метатегах (только сильные темы); small — малая справка темы (28 знаний: тема на одну-две статьи). */
-export type Q3Cfg = { site?: string; year?: boolean; small?: boolean };
+/** site — шаблон сайта (A, B, C: свой голос, структуры и блоки); year — год в заголовке и метатегах (только сильные темы); small — малая справка темы (28 знаний: тема на одну-две статьи); lead: false — верх статьи как раньше (вступление одним абзацем, «Коротко» списком сразу за ним), без выбора вида (lead.ts). */
+export type Q3Cfg = { site?: string; year?: boolean; small?: boolean; lead?: boolean };
 export type Q3Data = { files?: Record<string, any>; linkMap?: Record<string, string>; factBank?: Record<string, string>; cover?: number[] };
 
 export const Q3_STEPS = ["photos", "q3keys", "brief", "q3plan", "q3check", "q3cap", "q3write", "q3pick", "q3meta", "q3edit", "q3vet", "render"] as const;
