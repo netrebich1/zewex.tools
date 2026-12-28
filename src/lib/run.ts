@@ -2,7 +2,7 @@ import { prisma } from "./db";
 import { decryptSecret } from "./crypto";
 import { resolveBinding, type ResolvedBinding } from "./resolve";
 import type { Capability } from "@prisma/client";
-import { claudePrice, isOpenRouter, runProvider, type RunInput } from "./adapters";
+import { claudePrice, isOpenRouter, runProvider, type ClaudeBatchOpts, type RunInput } from "./adapters";
 import { monthStart } from "./utils";
 
 export type RunRequest = {
@@ -22,6 +22,8 @@ export type RunRequest = {
    * Применяется, если провайдер правила совпадает с указанным (или провайдер не указан); иначе берётся модель правила.
    */
   model?: string;
+  /** Только Claude: пакетный режим — вдвое дешевле, ответ позже (adapters.ts: ClaudeBatchOpts). Другие провайдеры поле не замечают. */
+  batch?: ClaudeBatchOpts;
 };
 
 export type ResolvedSlot = {
@@ -62,7 +64,9 @@ export type RunResponse = {
   status: number;
   data?: unknown;
   error?: string;
-  meta?: { provider: string; model: string | null; key: string; scope: string; inputTokens: number; outputTokens: number; costUsd: number | null; durationMs: number };
+  meta?: { provider: string; model: string | null; key: string; scope: string; inputTokens: number; outputTokens: number; costUsd: number | null; durationMs: number; /** пакетный режим Claude: номер пакета, сколько он считался, тариф из ответа; open — исход пакета неизвестен, его надо спросить снова */ batch?: { id: string; waitMs?: number; tier?: string | null; open?: boolean } };
+  /** Ожидание пакета Claude прервано остановкой воркера: вызов не состоялся, в журнал расхода не записан. */
+  parked?: boolean;
 };
 
 /** `provider:model` → {provider, model}; строка без двоеточия (или с "/" слева от него) — только модель. */
@@ -154,13 +158,18 @@ export async function runSlot(req: RunRequest): Promise<RunResponse> {
   }
 
   const started = Date.now();
-  const result = await runProvider(b.provider, secret, input, { timeoutMs: req.timeoutMs, signal: req.signal });
-  const durationMs = Date.now() - started;
+  const result = await runProvider(b.provider, secret, input, { timeoutMs: req.timeoutMs, signal: req.signal, ...(req.batch && b.provider.adapter === "ANTHROPIC" ? { batch: req.batch } : {}) });
+  // Ожидание пакета Claude прервано остановкой воркера: вызов не состоялся (пакет считается дальше) — в журнал расхода не пишется.
+  if (result.parked) return { ok: false, status: 499, error: result.error, parked: true };
+  // У пакета время вызова — сколько он считался у Claude (при повторе шага ожидание здесь короче настоящего).
+  const durationMs = result.batch?.waitMs ?? Date.now() - started;
   let costUsd: number | null = null;
   if (result.ok && slot.capability !== "SERP") {
     if (result.exactCostUsd != null) costUsd = result.exactCostUsd;
     else if (slot.capability === "IMAGE" && modelRow?.unitPrice != null) costUsd = result.units * modelRow.unitPrice;
     else costUsd = estimateCost(result.inputTokens, result.outputTokens, modelRow?.inputPrice ?? null, modelRow?.outputPrice ?? null);
+    // Пакетный режим Claude: все токены вдвое дешевле тарифа модели.
+    if (costUsd != null && result.costFactor != null) costUsd *= result.costFactor;
   }
   const dfsCost = slot.capability === "SEO_DATA" && result.ok ? ((result.data as { cost?: number })?.cost ?? null) : null;
 
@@ -199,6 +208,7 @@ export async function runSlot(req: RunRequest): Promise<RunResponse> {
       outputTokens: result.outputTokens,
       costUsd: dfsCost ?? costUsd,
       durationMs,
+      ...(result.batch ? { batch: result.batch } : {}),
     },
   };
 }

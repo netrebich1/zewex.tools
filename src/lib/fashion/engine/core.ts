@@ -27,7 +27,7 @@ export const VARIANT = "KMVS";
 const NVAR = VARIANT;
 
 export type ContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail?: "low" | "high" | "auto" } };
-export type CallResult = { json: any; cost: number; sec: number };
+export type CallResult = { json: any; cost: number; sec: number; /** часть расхода, которую повтор шага поднимет из учёта пакетов Claude (FashionBatch), а не оплатит заново */ replay?: number };
 /** Вызов модели: (модель, system, user, max tokens, температура, рассуждения, слот) — та же сигнатура, что callJson в тесте. */
 /** think: строка — уровень рассуждений модели ("low" и т. п., состав статьи «q3»); без неё рассуждения выключены. */
 export type CallJson = (model: string, system: string, user: string | ContentPart[], maxTokens: number, temperature: number, think?: boolean | string, slot?: "text_main" | "vision") => Promise<CallResult>;

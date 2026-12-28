@@ -1,3 +1,4 @@
+import { fashionBatchWaiting } from "@/lib/fashion/ai";
 import { claimArticle, processArticle, releaseStalePhotos, requeueStaleArticles } from "@/lib/fashion/article";
 import { claimPublish, processPublish, requeueStalePublish, settleScheduled } from "@/lib/fashion/publish";
 import { log } from "./log";
@@ -12,6 +13,12 @@ import { log } from "./log";
  * (FASHION_PUBLISH_CONCURRENCY), внутри — по две загрузки фото одновременно, как у «Статей» Pinterest.
  */
 const CONCURRENCY = Number(process.env.FASHION_WORKER_CONCURRENCY || 3);
+/**
+ * Пакетный режим Claude (28.12.2026): статья, чей шаг ждёт ответ пакета (минуты, иногда дольше), работой не занята — вместо неё
+ * очередь берёт следующую. Сверх обычного числа так может стоять не больше FASHION_BATCH_EXTRA статей (12), иначе при долгих
+ * пакетах в памяти копились бы десятки начатых статей.
+ */
+const BATCH_EXTRA = Number(process.env.FASHION_BATCH_EXTRA || 12);
 const PUBLISH_CONCURRENCY = Number(process.env.FASHION_PUBLISH_CONCURRENCY || 1);
 const IDLE_MS = 4_000;
 
@@ -34,7 +41,7 @@ export async function fashionLoop(workerId: string, shouldStop: () => boolean): 
   while (!shouldStop()) {
     let took = false;
     try {
-      if (writing.size < CONCURRENCY) {
+      if (writing.size - Math.min(fashionBatchWaiting(), BATCH_EXTRA) < CONCURRENCY) {
         const item = await claimArticle(workerId);
         if (item) {
           took = true;

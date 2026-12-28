@@ -13,6 +13,15 @@ export type RunResult = {
   error?: string;
   /** Точная стоимость от провайдера (OpenRouter), если он её сообщил. */
   exactCostUsd?: number;
+  /** Множитель к цене по тарифу модели: 0,5 у пакетного режима Claude. */
+  costFactor?: number;
+  /**
+   * Пакетный режим Claude: номер пакета, сколько он считался у Claude (от отправки до готовности), тариф из ответа.
+   * open — вызов не удался, но пакет ещё может отдать оплаченный ответ (не читается состояние или ответ): его надо спросить снова.
+   */
+  batch?: { id: string; waitMs?: number; tier?: string | null; open?: boolean };
+  /** Ожидание пакета Claude прервано остановкой воркера: пакет считается дальше, ответ заберёт повтор шага. Это не сбой вызова. */
+  parked?: boolean;
 };
 
 export type FetchedModel = {
@@ -266,7 +275,27 @@ export type RunInput =
   | { kind: "serp"; params: Record<string, string> }
   | { kind: "seo_data"; endpoint: string; body: unknown };
 
-export type RunOptions = { timeoutMs?: number; signal?: AbortSignal };
+/**
+ * Пакетный режим Claude (Message Batches API, 28.12.2026): запрос уходит пакетом из одного сообщения и стоит вдвое дешевле
+ * обычного (вход и выход; platform.claude.com/docs/en/build-with-claude/batch-processing), но ответ приходит не сразу: на
+ * пробе короткий запрос считался 81–90 с, по документации обычно до часа, предел 24 часа. Отправленный пакет оплачивается,
+ * даже если его ответ никто не забрал, поэтому вызывающий сохраняет номер пакета (onCreated) и при повторе шага передаёт его
+ * в resume — тогда новый пакет не отправляется.
+ */
+export type ClaudeBatchOpts = {
+  /** Номер уже отправленного пакета: дождаться его ответа, а не отправлять запрос заново. */
+  resume?: string | null;
+  /** Зовётся сразу после отправки пакета, до ожидания ответа. */
+  onCreated?: (batchId: string) => Promise<void>;
+  /** true — воркер останавливается: ожидание прерывается (итог parked), пакет продолжает считаться. */
+  shouldStop?: () => boolean;
+  /** Метка запроса внутри пакета: до 64 знаков, латиница, цифры, дефис и подчёркивание. */
+  customId?: string;
+};
+/** Пакет живёт у Claude до 24 часов; после этого срока ждать нечего. */
+const BATCH_MAX_WAIT_MS = 25 * 3_600_000;
+
+export type RunOptions = { timeoutMs?: number; signal?: AbortSignal; /** только Claude: пакетный режим */ batch?: ClaudeBatchOpts };
 
 /**
  * Claude отвечает одним куском, без потока: заголовки ответа приходят, только когда текст готов целиком. У обычного fetch предел
@@ -291,11 +320,109 @@ export function isOpenRouter(p: ProviderLike): boolean {
   return /openrouter\.ai/i.test(p.baseUrl);
 }
 
+/** Пауза с проверкой остановки раз в секунду. */
+async function pauseUnless(ms: number, stopped: () => boolean): Promise<void> {
+  for (let t = 0; t < ms && !stopped(); t += 1_000) await new Promise((r) => setTimeout(r, Math.min(1_000, ms - t)));
+}
+
+/**
+ * Один запрос к Claude пакетом: отправка (или продолжение по номеру пакета), ожидание, разбор ответа. Запрос и ответ — в том же
+ * виде, что у обычного вызова. Пока пакет считается, сбой сети или сервера состояния — не причина бросать оплаченный пакет:
+ * состояние спрашивается снова. Итоги запроса в пакете: succeeded — ответ; errored, expired, canceled — не оплачиваются.
+ */
+async function runClaudeBatch(p: ProviderLike, secret: string, model: string, body: Record<string, unknown>, opts: RunOptions): Promise<RunResult> {
+  const base = { inputTokens: 0, outputTokens: 0, units: 1 };
+  const b = opts.batch ?? {};
+  const headers = { "Content-Type": "application/json", ...authHeaders(p, secret) };
+  const customId = (b.customId ?? "r1").replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 64) || "r1";
+  const stopped = () => !!b.shouldStop?.() || !!opts.signal?.aborted;
+  let id = String(b.resume ?? "");
+  if (!id) {
+    const payload = JSON.stringify({ requests: [{ custom_id: customId, params: toClaudeBody(model, body) }] });
+    let raw: unknown = null;
+    // Отправка. «Слишком часто» (429) и «перегружен» (529) значат, что пакет не принят: ждём полминуты и отправляем снова, до шести раз.
+    for (let n = 0; ; n++) {
+      if (stopped()) return { ...base, ok: false, status: 499, data: null, error: "пакет не отправлен: воркер останавливается", parked: true };
+      const res = (await ufetch(joinUrl(p.baseUrl, "messages/batches"), { method: "POST", headers, body: payload, signal: AbortSignal.timeout(120_000), dispatcher: claudeAgent })) as unknown as Response;
+      raw = await readJson(res);
+      if (res.ok) break;
+      if ((res.status === 429 || res.status === 529) && n < 5) { await pauseUnless(30_000, stopped); continue; }
+      const error = errorMessage(raw, res.status);
+      return { ...base, ok: false, status: claudeStatus(res.status, error), data: raw, error };
+    }
+    id = String((raw as { id?: string } | null)?.id ?? "");
+    if (!id) return { ...base, ok: false, status: 502, data: raw, error: "Claude не вернул номер пакета" };
+    // Номер пакета сохраняется до ожидания. Сбой записи ожиданию не мешает: ответ этого пакета всё равно будет забран здесь.
+    await b.onCreated?.(id).catch(() => undefined);
+    // Быстрее полутора минут пакет не считается (проба 28.12.2026: 81–90 с на коротком запросе): первый вопрос о состоянии — позже.
+    await pauseUnless(45_000, stopped);
+  }
+  const started = Date.now();
+  let info: { processing_status?: string; created_at?: string; ended_at?: string } | null = null;
+  let denied = 0;
+  for (;;) {
+    if (stopped()) return { ...base, ok: false, status: 499, data: null, error: `ожидание пакета ${id} прервано: воркер останавливается`, parked: true, batch: { id } };
+    try {
+      const res = (await ufetch(joinUrl(p.baseUrl, `messages/batches/${id}`), { headers, signal: AbortSignal.timeout(30_000) })) as unknown as Response;
+      const raw = await readJson(res);
+      if (res.ok) {
+        info = raw as { processing_status?: string; created_at?: string; ended_at?: string };
+        denied = 0;
+        if (info.processing_status === "ended") break;
+      } else if (res.status === 404) {
+        return { ...base, ok: false, status: 502, data: raw, error: `пакет ${id} не найден у Claude`, batch: { id } };
+      } else if ((res.status === 401 || res.status === 403) && ++denied >= 5) {
+        return { ...base, ok: false, status: res.status, data: raw, error: `состояние пакета ${id} не читается: ${errorMessage(raw, res.status)}`, batch: { id, open: true } };
+      }
+    } catch {
+      // сеть: пакет считается дальше, спросим ещё раз
+    }
+    const waited = Date.now() - started;
+    if (waited > BATCH_MAX_WAIT_MS) return { ...base, ok: false, status: 504, data: null, error: `пакет ${id} не посчитан за ${Math.round(waited / 3_600_000)} ч`, batch: { id } };
+    // Состояние спрашивается раз в 20 с, после четверти часа — раз в минуту: у пакетного режима свой предел запросов в минуту
+    // (на младшем уровне доступа — 50 на все пакеты ключа), а ждать ответа одновременно могут полтора десятка статей.
+    await pauseUnless(waited < 900_000 ? 20_000 : 60_000, stopped);
+  }
+  const waitMs = info?.created_at && info?.ended_at ? Math.max(0, Date.parse(info.ended_at) - Date.parse(info.created_at)) : Date.now() - started;
+  type Line = { custom_id?: string; result?: { type?: string; message?: unknown; error?: unknown } };
+  let lines: Line[] | null = null;
+  let why = "";
+  // Ответ готового пакета: короткий сбой чтения пережидаем (до 15 минут) — пакет уже оплачен.
+  for (let n = 0; n < 90 && !lines; n++) {
+    if (stopped()) return { ...base, ok: false, status: 499, data: null, error: `чтение ответа пакета ${id} прервано: воркер останавливается`, parked: true, batch: { id } };
+    try {
+      const res = (await ufetch(joinUrl(p.baseUrl, `messages/batches/${id}/results`), { headers, signal: AbortSignal.timeout(120_000), dispatcher: claudeAgent })) as unknown as Response;
+      const text = await res.text();
+      if (res.ok) lines = text.split("\n").map((s) => s.trim()).filter(Boolean).map((s) => { try { return JSON.parse(s) as Line; } catch { return {}; } });
+      else why = `HTTP ${res.status}`;
+    } catch (e) {
+      why = e instanceof Error ? e.message : String(e);
+    }
+    if (!lines) await pauseUnless(10_000, stopped);
+  }
+  if (!lines) return { ...base, ok: false, status: 502, data: null, error: `ответ пакета ${id} не читается: ${why}`, batch: { id, waitMs, open: true } };
+  const one = lines.find((l) => l?.custom_id === customId) ?? lines[0];
+  const r = one?.result;
+  if (r?.type === "succeeded" && r.message) {
+    const conv = fromClaudeResponse(r.message);
+    const tier = (r.message as { usage?: { service_tier?: string } }).usage?.service_tier ?? null;
+    return { ok: true, status: 200, data: conv.data, inputTokens: conv.inputTokens, outputTokens: conv.outputTokens, units: 1, costFactor: 0.5, batch: { id, waitMs, tier } };
+  }
+  if (r?.type === "errored") {
+    const error = errorMessage(r.error, 502);
+    const kind = (r.error as { error?: { type?: string } } | undefined)?.error?.type ?? "";
+    return { ...base, ok: false, status: claudeStatus(kind === "invalid_request_error" ? 400 : 502, error), data: r.error, error: `пакет ${id}: ${error}`, batch: { id, waitMs } };
+  }
+  const what = r?.type === "expired" ? "не посчитан за 24 часа (не оплачен)" : r?.type === "canceled" ? "отменён (не оплачен)" : "в ответе нет результата запроса";
+  return { ...base, ok: false, status: r?.type === "expired" ? 504 : 502, data: one ?? null, error: `пакет ${id}: ${what}`, batch: { id, waitMs } };
+}
+
 export async function runProvider(p: ProviderLike, secret: string, input: RunInput, opts: RunOptions = {}): Promise<RunResult> {
   const base = { inputTokens: 0, outputTokens: 0, units: 1 };
   try {
     if (p.adapter === "ANTHROPIC") {
       if (input.kind !== "chat") return { ...base, ok: false, status: 400, data: null, error: "Claude API в портале подключён только для текстов (чат)" };
+      if (opts.batch) return await runClaudeBatch(p, secret, input.model, input.body, opts);
       const res = (await ufetch(joinUrl(p.baseUrl, "messages"), {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders(p, secret) },

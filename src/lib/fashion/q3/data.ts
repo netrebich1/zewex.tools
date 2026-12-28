@@ -15,8 +15,30 @@ import type { Q3Art } from "./html";
  *  models (28.12.2026) — своя модель шага вместо боевой: ключ — шаг состава (brief, q3plan, q3check, q3cap, q3write, q3pick, q3meta,
  *  q3edit, q3vet) или "*" (все эти шаги), значение — «модель» или «модель@усилие», например "claude:claude-sonnet-5-6@medium"
  *  (без усилия — как задаёт сам шаг). У справки темы меняется только автор, проверяющая модель остаётся боевой. Нет настройки —
- *  всё как раньше. capUsd — свой потолок расхода статьи, $ (модели Claude дороже боевых), не выше 10. */
-export type Q3Cfg = { site?: string; year?: boolean; small?: boolean; lead?: boolean; meta2?: boolean; models?: Record<string, string>; capUsd?: number };
+ *  всё как раньше. capUsd — свой потолок расхода статьи, $ (модели Claude дороже боевых), не выше 10.
+ *  preset (28.12.2026) — готовый состав-смесь по имени (Q3_PRESETS): его модели шагов, потолок и пакетный режим; свои models
+ *  и capUsd статьи сильнее состава. batch — пакетный режим Claude для шагов на моделях «claude:…»: вдвое дешевле, ответ позже
+ *  (ai.ts: callJson); нет поля — как задано составом, без состава выключен. */
+export type Q3Cfg = { site?: string; year?: boolean; small?: boolean; lead?: boolean; meta2?: boolean; models?: Record<string, string>; capUsd?: number; preset?: string; batch?: boolean };
+
+/**
+ * Готовые составы-смеси (28.12.2026, тест моделей Claude на vshafi.com.ua): Claude пишет только там, где он заметно сильнее
+ * боевых моделей, — текст статьи и справку темы; план, проверка, подписи, вступление, метатеги и вычитка остаются на боевых
+ * моделях (на Claude эти шаги стоили 35–106 центов на статью против 2,6 цента и текст лучше не делали).
+ *  mix-sonnet — текст и справка: Claude Sonnet 5.6;  mix-opus — текст: Claude Opus 5.6, справка: Claude Sonnet 5.6.
+ * Усилие — лёгкое (low), как в тесте. Оба состава идут пакетным режимом Claude (вдвое дешевле, ответ позже).
+ */
+export const Q3_PRESETS: Record<string, { label: string; models: Record<string, string>; capUsd: number; batch: boolean }> = {
+  "mix-sonnet": { label: "Смесь Sonnet: текст и справку темы пишет Claude Sonnet 5.6, остальные шаги — боевые модели", models: { brief: "claude:claude-sonnet-5-6@low", q3write: "claude:claude-sonnet-5-6@low" }, capUsd: 0.6, batch: true },
+  "mix-opus": { label: "Смесь Opus: текст пишет Claude Opus 5.6, справку темы — Claude Sonnet 5.6, остальные шаги — боевые модели", models: { brief: "claude:claude-sonnet-5-6@low", q3write: "claude:claude-opus-5-6@low" }, capUsd: 1, batch: true },
+};
+const presetOf = (cfg: Q3Cfg | null | undefined) => (cfg?.preset ? Q3_PRESETS[cfg.preset] ?? null : null);
+/** Свои модели шагов статьи: из её настройки, иначе из состава. */
+export const q3ModelsOf = (cfg: Q3Cfg | null | undefined): Record<string, string> | null => (cfg?.models && typeof cfg.models === "object" ? cfg.models : presetOf(cfg)?.models ?? null);
+/** Свой потолок расхода статьи, $: из её настройки, иначе из состава; null — общий потолок. */
+export const q3CapOf = (cfg: Q3Cfg | null | undefined): number | null => (typeof cfg?.capUsd === "number" && cfg.capUsd > 0 ? cfg.capUsd : presetOf(cfg)?.capUsd ?? null);
+/** Идут ли шаги статьи на моделях Claude пакетным режимом. */
+export const q3BatchOf = (cfg: Q3Cfg | null | undefined): boolean => (typeof cfg?.batch === "boolean" ? cfg.batch : !!presetOf(cfg)?.batch);
 export type Q3Data = { files?: Record<string, any>; linkMap?: Record<string, string>; factBank?: Record<string, string>; cover?: number[] };
 
 export const Q3_STEPS = ["photos", "q3keys", "brief", "q3plan", "q3check", "q3cap", "q3write", "q3pick", "q3meta", "q3edit", "q3vet", "render"] as const;

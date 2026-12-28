@@ -8,10 +8,11 @@
  * план и текст состава «q3»: к лимиту ответа прибавляется 6000 токенов на рассуждения, таймаут 600 с. Без opts всё по-старому.
  */
 import { prisma } from "@/lib/db";
-import { resolveSlot, runSlot, type ResolvedSlot } from "@/lib/run";
+import { resolveSlot, runSlot, type ResolvedSlot, type RunRequest, type RunResponse } from "@/lib/run";
 import { isOpenRouter } from "@/lib/adapters";
 import { acquire } from "@/lib/pins/ai/limiter";
 import { parseJsonLenient } from "@/lib/pins/ai/json";
+import { batchDone, batchForget, batchHash, batchLive, batchSent, type BatchOutcome } from "./batch";
 import type { CallResult, ContentPart } from "./engine/core";
 
 export const PROJECT_SLUG = "fashion";
@@ -30,7 +31,13 @@ export const isClaudeModel = (model: string) => model.startsWith(CLAUDE_PREFIX);
  * 128 тыс. Запас ничего не стоит, пока не потрачен.
  */
 const claudeRoom = (model: string, think: string): number => (/haiku/.test(model) && think ? 64000 : /^(high|xhigh|max)$/.test(think) ? 32000 : think === "medium" ? 24000 : 16000);
-export type AiCtx = { userId: string; teamId: string; refId?: string };
+/**
+ * Пакетный режим Claude для вызовов одного захода шага статьи (28.12.2026): вдвое дешевле, ответ позже. step — шаг; n — счётчик
+ * вызовов шага (по номеру вызова повтор шага находит свой пакет в учёте, batch.ts); stop — воркер останавливается; parked —
+ * ожидание прервано, новых пакетов в этом заходе не отправлять; sent и waitSec — сколько пакетов получено и сколько их ждали.
+ */
+export type BatchCtx = { step: string; n: number; stop?: () => boolean; parked?: boolean; sent?: number; waitSec?: number };
+export type AiCtx = { userId: string; teamId: string; refId?: string; /** задан — вызовы моделей «claude:…» идут пакетами */ batch?: BatchCtx };
 
 /**
  * Тариф OpenAI flex через OpenRouter (25.12.2026): та же модель и тот же ответ, цена вдвое ниже обычной. По счетам провайдера
@@ -92,6 +99,73 @@ function extractText(data: unknown): string {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/* ---------- Пакетный режим Claude ---------- */
+
+/** Одновременных ожиданий пакета на один ключ Claude: ожидание ключ не нагружает, поэтому предел выше обычного. */
+const BATCH_KEY_CONCURRENCY = 40;
+/** Сколько вызовов сейчас ждут ответ пакета Claude: такие статьи работой не заняты, очередь берёт вместо них следующие (worker/fashion.ts). */
+let batchWaiting = 0;
+export const fashionBatchWaiting = (): number => batchWaiting;
+/** Расход неудачного вызова, который повтор шага поднимет из учёта пакетов, а не оплатит заново. */
+export const replayOf = (e: unknown): number => Number((e as { replay?: number } | null)?.replay ?? 0) || 0;
+/** Вызов прерван остановкой воркера во время ожидания пакета: это не сбой шага, статья возвращается в очередь без потери попытки. */
+export const isParked = (e: unknown): boolean => !!(e as { parked?: boolean } | null)?.parked;
+
+/**
+ * Вызов Claude пакетом с учётом в FashionBatch (batch.ts). seq — номер вызова в шаге × 10 + номер отправки внутри вызова.
+ * counted: пакет этого номера существует (отправлен сейчас или в прошлый заход шага) — номер занят, следующая отправка берёт
+ * следующий. Повтор шага находит запись по номеру: итог уже есть — он возвращается без вызова и без оплаты; пакет ещё
+ * считается — ждём его же. Запрос повтора отличается от записанного (другие данные статьи, новый код) — старый ответ не берётся.
+ */
+async function batchCall(ctx: AiCtx, bt: BatchCtx, seq: number, req: RunRequest): Promise<{ res: RunResponse; counted: boolean; lost: number }> {
+  const refId = String(ctx.refId);
+  const model = String(req.model ?? "");
+  const hash = batchHash(model, req.payload);
+  let rec = await batchLive(refId, bt.step, seq);
+  // lost — расход готовых ответов прошлого захода, которые теперь не подходят: он уже в журнале портала, к статье прибавляется здесь.
+  let lost = 0;
+  if (rec && rec.hash !== hash) {
+    console.warn(`[fashion] пакет ${rec.batchId}: запрос шага изменился, его ответ не используется (статья ${refId}, шаг ${bt.step}, вызов ${seq})`);
+    lost = (await batchForget(refId, bt.step, "stale", seq)).costUsd;
+    rec = null;
+  }
+  const saved = rec?.state === "done" ? (rec.result as unknown as BatchOutcome | null) : null;
+  if (rec && saved) {
+    bt.sent = (bt.sent ?? 0) + 1;
+    bt.waitSec = (bt.waitSec ?? 0) + rec.waitSec;
+    return { counted: true, lost, res: { ok: !!saved.ok, status: Number(saved.status) || (saved.ok ? 200 : 502), data: saved.data, error: saved.error ?? undefined, meta: { provider: "Claude", model: rec.model, key: "", scope: "", inputTokens: rec.inputTokens, outputTokens: rec.outputTokens, costUsd: rec.costUsd, durationMs: 0 } } };
+  }
+  let rowId = rec?.id ?? "";
+  let res: RunResponse;
+  batchWaiting++;
+  try {
+    res = await runSlot({
+      ...req,
+      batch: {
+        resume: rec?.batchId ?? null,
+        customId: `s${seq}`,
+        shouldStop: bt.stop,
+        onCreated: async (batchId) => {
+          rowId = (await batchSent({ teamId: ctx.teamId, refId, step: bt.step, seq, hash, batchId, model })).id;
+        },
+      },
+    });
+  } finally {
+    batchWaiting--;
+  }
+  if (res.parked) return { res, counted: false, lost };
+  // Пакет не отправлен (отказ при отправке) — номер свободен. Вызов не удался, а исход пакета неизвестен (отказ ключа при чтении,
+  // ответ готового пакета не читается, сбой до чтения): пакет мог посчитаться и оплатиться — запись остаётся «отправлен», и
+  // следующая попытка (или повтор шага после починки ключа) спросит тот же пакет, а не отправит запрос заново.
+  const open = !res.ok && (!res.meta?.batch || !!res.meta.batch.open);
+  if (!rowId || open) return { res, counted: false, lost };
+  const waitSec = Math.round((res.meta?.batch?.waitMs ?? 0) / 1000);
+  await batchDone(rowId, { ok: res.ok, status: res.status, error: res.error ?? null, data: res.ok ? res.data : null }, { costUsd: res.meta?.costUsd ?? 0, inputTokens: res.meta?.inputTokens ?? 0, outputTokens: res.meta?.outputTokens ?? 0, waitSec, tier: res.meta?.batch?.tier ?? null }).catch(() => undefined);
+  bt.sent = (bt.sent ?? 0) + 1;
+  bt.waitSec = (bt.waitSec ?? 0) + waitSec;
+  return { res, counted: true, lost };
+}
+
 /**
  * Один вызов модели с ответом JSON. `spent` — сколько потрачено на все попытки (в том числе неудачные): его обязан учесть
  * вызывающий, даже если вызов закончился ошибкой (поле `spent` у ошибки).
@@ -104,6 +178,16 @@ export async function callJson(ctx: AiCtx, model: string, system: string, user: 
   let last: FashionAiError | null = null;
   const claude = isClaudeModel(model);
   if (claude) slot = "claude";
+  // Пакетный режим Claude (ctx.batch): номер вызова в шаге берётся сразу, до первого ожидания, — по нему повтор шага находит свой пакет.
+  const bt = claude && ctx.batch && ctx.refId ? ctx.batch : null;
+  const callNo = bt ? bt.n++ : 0;
+  let made = 0; // пакетов этого вызова отправлено или поднято из учёта
+  let replay = 0; // расход, который повтор шага поднимет из учёта пакетов, а не оплатит заново
+  const tail = () => (bt ? { spent, replay } : { spent });
+  const parkedError = (why: string) => {
+    if (bt) bt.parked = true;
+    return Object.assign(new FashionAiError(`${model}: ${why}`, 499, false), { ...tail(), parked: true, stop: true });
+  };
   let room = claude ? claudeRoom(model, think) : 0; // запас токенов на размышления Claude; после обрезанного ответа удваивается
   const useFlex = !claude && FLEX_ON && model.startsWith("openai/");
   // Сколько ждать flex: общая настройка, либо своё число минут у вызова (0 — не ждать: flex первым, обычный тариф в том же запросе).
@@ -114,6 +198,8 @@ export async function callJson(ctx: AiCtx, model: string, system: string, user: 
   // attempt считает попытки «обычного» счёта (до трёх); ожидание flex в этот счёт не входит.
   for (let attempt = 0; attempt < 3; ) {
     if (pause) await sleep(pause);
+    // Воркер останавливается: новых пакетов не отправляем — статья вернётся в очередь без потери попытки.
+    if (bt && (bt.parked || bt.stop?.())) throw parkedError("воркер останавливается, пакет не отправлен");
     const patient = flexUntil > Date.now();
     // Перед каждой попыткой продлеваем аренду статьи у воркера, чтобы её не сочли зависшей и не взяли второй раз. С 26.12.2026 —
     // и вне ожидания flex: шаг из двух-трёх вызовов с таймаутами (3 попытки по 5 минут каждая) шёл дольше 15 минут аренды, проверка
@@ -123,14 +209,14 @@ export async function callJson(ctx: AiCtx, model: string, system: string, user: 
     try {
       pre = await resolveFashionSlot(ctx, slot);
     } catch (e) {
-      throw Object.assign(e as Error, { spent });
+      throw Object.assign(e as Error, tail());
     }
-    const release = await acquire(`${pre.binding.apiKey.id}:fashion`, KEY_CONCURRENCY);
+    const release = await acquire(`${pre.binding.apiKey.id}:${bt ? "fashion-batch" : "fashion"}`, bt ? BATCH_KEY_CONCURRENCY : KEY_CONCURRENCY);
     try {
       const messages: Array<Record<string, unknown>> = [];
       if (system) messages.push({ role: "system", content: system });
       messages.push({ role: "user", content: user });
-      const res = await runSlot({
+      const req: RunRequest = {
         userId: ctx.userId,
         projectSlug: PROJECT_SLUG,
         slotKey: slot,
@@ -142,7 +228,20 @@ export async function callJson(ctx: AiCtx, model: string, system: string, user: 
         timeoutMs: patient || think ? FLEX_TIMEOUT_MS : TIMEOUT_MS,
         meta: { teamId: ctx.teamId, refId: ctx.refId },
         pre,
-      });
+      };
+      let res: RunResponse;
+      if (bt) {
+        const b = await batchCall(ctx, bt, callNo * 10 + made, req);
+        res = b.res;
+        spent += b.lost;
+        if (res.parked) throw parkedError("ожидание пакета прервано: воркер останавливается, ответ заберёт повтор шага");
+        if (b.counted) {
+          made++;
+          replay += res.meta?.costUsd ?? 0;
+        }
+      } else {
+        res = await runSlot(req);
+      }
       spent += res.meta?.costUsd ?? 0;
       if (!res.ok) {
         const fatal = [401, 402, 403, 409].includes(res.status) || /исчерпал месячный лимит|insufficient|credits/i.test(res.error ?? "");
@@ -177,12 +276,12 @@ export async function callJson(ctx: AiCtx, model: string, system: string, user: 
         pause = RETRY_PAUSE_MS[Math.min(attempt++, RETRY_PAUSE_MS.length - 1)];
         continue;
       }
-      return { json, cost: spent, sec: Math.round((Date.now() - started) / 1000) };
+      return { json, cost: spent, sec: Math.round((Date.now() - started) / 1000), ...(bt ? { replay } : {}) };
     } finally {
       release();
     }
   }
-  throw Object.assign(last ?? new FashionAiError(`${model}: вызов не удался`, 502, false), { spent });
+  throw Object.assign(last ?? new FashionAiError(`${model}: вызов не удался`, 502, false), tail());
 }
 
 /** Сколько потрачено неудачным вызовом (для учёта расхода шага). */

@@ -29,7 +29,8 @@ import { Prisma, type FashionArticle } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { NCFG } from "./engine/cfg";
 import { BLOCKS_SLIM, BLOCKS_V1, L6, LP, STRONG, TERRA26, blockCheck26, codeCheck, keyFix, nDraft, nIns, nLayout, nLayoutStr, nTips, stepHeads, stepKeys, stepKnow, stepPlan, stepPlanKeys, stepTag, type Art, type CallJson, type Engine, type Keys, type KeysRaw, type KnowItem, type NIns, type Ph20, type Plan20 } from "./engine/core";
-import { FLEX_ON, FashionAiError, callJson, spentOf, type AiCtx } from "./ai";
+import { FLEX_ON, FashionAiError, callJson, isParked, replayOf, spentOf, type AiCtx, type BatchCtx } from "./ai";
+import { batchForget } from "./batch";
 import { addRunKnowCost, pauseRun, refreshRun, runGate } from "./runState";
 import { bankOf, bankProblem, factsOf, freqOf, gloss, liveOf } from "./bankFiles";
 import { pickPhotos } from "./photos";
@@ -49,7 +50,7 @@ import { readUrls } from "./site";
 import type { InLink } from "./html";
 import { ALL_TEAMS, PHOTOS_PER_ARTICLE } from "./bank";
 import type { Vertical } from "./vertical";
-import { Q3_STEPS, Q3_STEP_LABEL, isQ3, q3ArtOf, type Q3Cfg, type Q3Data, type Q3OwnStep } from "./q3/data";
+import { Q3_PRESETS, Q3_STEPS, Q3_STEP_LABEL, isQ3, q3ArtOf, q3BatchOf, q3CapOf, type Q3Cfg, type Q3Data, type Q3OwnStep } from "./q3/data";
 import { q3Preview, q3Report } from "./q3/html";
 import { q3KeysStep, runQ3Step } from "./q3/steps";
 
@@ -547,7 +548,10 @@ export async function processArticle(first: FashionArticle, shouldStop: () => bo
         return;
       }
     }
-    const meter = { cost: 0 };
+    const meter = { cost: 0, replay: 0 };
+    // Пакетный режим Claude (настройка статьи q3cfg.batch или состав-смесь): вызовы шага на моделях Claude идут пакетами —
+    // вдвое дешевле, ответ позже. Учёт пакетов (batch.ts) хранит номера и итоги, пока шаг не закончен.
+    const bt: BatchCtx | null = isQ3(data) && q3BatchOf(data.q3cfg) ? { step, n: 0, stop: shouldStop } : null;
     const started = Date.now();
     const fail = async (status: "error" | "stopped" | "pending", message: string) => {
       await prisma.fashionArticle.update({
@@ -567,12 +571,14 @@ export async function processArticle(first: FashionArticle, shouldStop: () => bo
       const cfgRow = await prisma.fashionTopicConfig.findUnique({ where: { teamId_vertical_core: { teamId: a.teamId, vertical: a.vertical, core: a.core } } });
       const topic = data.topic ?? readTopicConfig(cfgRow?.config);
       if (!cfgRow || !topic) throw Object.assign(new Error("У темы нет настройки (украинский ключ не подобран)."), { fatal: true });
-      const ctx: AiCtx = { userId: a.createdById, teamId: a.teamId, refId: a.id };
+      if (isQ3(data) && data.q3cfg?.preset && !Q3_PRESETS[data.q3cfg.preset]) throw Object.assign(new Error(`Состава «${data.q3cfg.preset}» в инструменте нет.`), { fatal: true });
+      const ctx: AiCtx = { userId: a.createdById, teamId: a.teamId, refId: a.id, ...(bt ? { batch: bt } : {}) };
       // Справка темы состава «q3» в потолок статьи не входит: у статьи без прогона её расход лежит в шаге «brief».
       const briefPaid = isQ3(data) ? readSteps(a.steps).filter((s) => s.step === "brief").reduce((n, s) => n + (Number(s.cost) || 0), 0) : 0;
       const base = a.costUsd - briefPaid;
       // Свой потолок статьи (q3cfg.capUsd, не выше $10): статьи на моделях Claude стоят больше общего потолка.
-      const ownCap = isQ3(data) && typeof data.q3cfg?.capUsd === "number" && data.q3cfg.capUsd > 0 ? Math.min(data.q3cfg.capUsd, 10) : COST_CAP_USD;
+      const capOwn = isQ3(data) ? q3CapOf(data.q3cfg) : null;
+      const ownCap = capOwn ? Math.min(capOwn, 10) : COST_CAP_USD;
       const cap = ownCap + (step === "brief" ? Q3_BRIEF_ROOM_USD : 0);
       const flexWaitMin = typeof data.flexWaitMin === "number" && data.flexWaitMin >= 0 ? data.flexWaitMin : null;
       const call: CallJson = async (model, system, user, maxTokens, temperature, think, slot) => {
@@ -581,9 +587,11 @@ export async function processArticle(first: FashionArticle, shouldStop: () => bo
           // think строкой — уровень рассуждений модели (справка темы, план и текст состава «q3»).
           const r = await callJson(ctx, model, system, user, maxTokens, temperature, slot ?? "text_main", { ...(typeof think === "string" ? { effort: think } : {}), ...(flexWaitMin == null ? {} : { flexWaitMin }) });
           meter.cost += r.cost;
+          meter.replay += r.replay ?? 0;
           return r;
         } catch (e) {
           meter.cost += spentOf(e);
+          meter.replay += replayOf(e);
           throw e;
         }
       };
@@ -607,7 +615,9 @@ export async function processArticle(first: FashionArticle, shouldStop: () => bo
       const topicCost = a.runId ? Math.min(meter.cost, out.topicCost ?? 0) : 0;
       if (a.runId && topicCost > 0) await addRunKnowCost(a.runId, topicCost);
       meter.cost -= topicCost;
-      const log: StepLog = { step, label: STEP_LABEL[step], note: out.note, model: out.model, cost: meter.cost, sec: Math.round((Date.now() - started) / 1000) };
+      // Шаг с пакетами Claude: в журнале видно, сколько вызовов прошло пакетом и сколько ждали их ответа.
+      const note = bt?.sent ? `${out.note} · Claude пакетом (−50 %): вызовов ${bt.sent}, ответа ждали ${bt.waitSec ?? 0} с`.slice(0, 1700) : out.note;
+      const log: StepLog = { step, label: STEP_LABEL[step], note, model: out.model, cost: meter.cost, sec: Math.round((Date.now() - started) / 1000) };
       a = await prisma.fashionArticle.update({
         where: { id: a.id },
         data: {
@@ -619,17 +629,29 @@ export async function processArticle(first: FashionArticle, shouldStop: () => bo
           leaseUntil: new Date(Date.now() + LEASE_SECONDS * 1000),
         },
       });
+      // Шаг закончен и записан: ответы его пакетов больше не нужны (строки учёта остаются журналом).
+      if (bt) await batchForget(a.id, step, "used").catch(() => undefined);
       await refreshRun(a.runId).catch(() => undefined);
       if (mine && mine.status !== "processing") return;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
+      if (isParked(e)) {
+        // Воркер останавливается, а шаг ждал ответ пакета Claude: это не сбой. Статья возвращается в очередь без потери попытки;
+        // в следующий заход шаг заберёт ответ уже отправленного пакета (batch.ts) и второй раз запрос не оплатит. Расход вызовов
+        // этого захода, которые повтор поднимет из учёта, сейчас не записывается — он запишется, когда шаг закончится.
+        const own = Math.max(0, meter.cost - meter.replay);
+        await prisma.fashionArticle.update({ where: { id: a.id }, data: { status: "pending", workerId: null, leaseUntil: null, retryAt: null, attempts: Math.max(0, a.attempts - 1), ...(own > 0 ? { costUsd: { increment: own } } : {}) } });
+        return;
+      }
       if (a.runId && e instanceof FashionAiError && e.fatal) {
         // Ключ отказал (нет денег, отклонён, нет правила): прогон встаёт на паузу, статья остаётся в очереди и попытку не теряет.
         await pauseRun(a.runId, `Ключ команды отказал: ${message.slice(0, 400)} Пополните или почините ключ и нажмите «Продолжить».`);
-        await prisma.fashionArticle.update({ where: { id: a.id }, data: { status: "pending", error: `${STEP_LABEL[step]}: ${message}`.slice(0, 2000), costUsd: { increment: meter.cost }, workerId: null, leaseUntil: null, attempts: 0, retryAt: null } });
+        await prisma.fashionArticle.update({ where: { id: a.id }, data: { status: "pending", error: `${STEP_LABEL[step]}: ${message}`.slice(0, 2000), costUsd: { increment: Math.max(0, meter.cost - meter.replay) }, workerId: null, leaseUntil: null, attempts: 0, retryAt: null } });
         await refreshRun(a.runId).catch(() => undefined);
         return;
       }
+      // Шаг не удался по существу: следующая попытка спрашивает модель заново, ответы пакетов этого захода больше не поднимаются.
+      if (bt) await batchForget(a.id, step, "used").catch(() => undefined);
       if (e instanceof CostCapError) await fail("stopped", message);
       else if ((e as { fatal?: boolean }).fatal || a.attempts >= MAX_ATTEMPTS) await fail("error", `${STEP_LABEL[step]}: ${message}`);
       else await fail("pending", `${STEP_LABEL[step]}: ${message} (попытка ${a.attempts} из ${MAX_ATTEMPTS}, повторю)`);

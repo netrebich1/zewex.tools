@@ -5524,6 +5524,35 @@ model FashionQ3File {
   @@unique([teamId, name])
 }
 
+/// Fashion генератор: пакетные вызовы Claude (Message Batches API, вдвое дешевле обычных; 28.12.2026). Один вызов модели —
+/// один пакет из одного запроса. Строка пишется сразу после отправки пакета: если воркер перезапустится, пока пакет считается,
+/// повтор шага дождётся этого же пакета и не оплатит запрос второй раз. state: sent — отправлен, ответа ещё нет; done — итог
+/// получен и лежит в result до конца шага; used — шаг закончен (итог стёрт, строка остаётся журналом); stale — запрос шага
+/// изменился, ответ не пригодился; lost — ответ отправленного пакета не забрали (Claude его посчитает, в журнале расхода его нет).
+/// seq = номер вызова в шаге × 10 + номер отправки внутри вызова.
+model FashionBatch {
+  id           String   @id @default(uuid()) @db.Char(36)
+  teamId       String?  @db.VarChar(32)
+  refId        String   @db.VarChar(64)
+  step         String   @db.VarChar(32)
+  seq          Int
+  hash         String   @db.Char(40)
+  batchId      String   @db.VarChar(80)
+  model        String   @db.VarChar(80)
+  state        String   @db.VarChar(12)
+  result       Json?
+  costUsd      Float    @default(0)
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  waitSec      Int      @default(0)
+  tier         String?  @db.VarChar(16)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([refId, step, state])
+  @@index([createdAt])
+}
+
 model FashionPhotoSkip {
   id        String   @id @default(uuid()) @db.Char(36)
   teamId    String   @db.VarChar(32)

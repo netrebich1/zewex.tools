@@ -29,7 +29,7 @@ import { cap, check, edit, hasStem, hash, makeBrief, meta, ownStems, pick, plan,
 import { q3CoverKs } from "./html";
 import { leadNote, shapeLead } from "./lead";
 import { M2_FIELDS, M2_MODEL, M2_VER, m2Fingerprint, m2Note, meta2, type M2Base, type M2Call, type M2Field, type M2Out, type M2Prior, type M2Vals } from "./meta2";
-import { q3ArtOf, q3File, type Q3Cfg, type Q3Data, type Q3OwnStep } from "./data";
+import { q3ArtOf, q3File, q3ModelsOf, type Q3Cfg, type Q3Data, type Q3OwnStep } from "./data";
 
 /** Справка темы: сильная модель с рассуждениями; проверка — Terra (выбирает движок). Замер стенда: 48 знаний $0,087, 28 знаний $0,065. */
 const BRIEF_MODEL = "anthropic/claude-sonnet-5.6@low";
@@ -53,8 +53,9 @@ const noteOf = (notes: string[]): string => notes.join(" · ").slice(0, 1200);
  * Нет настройки — null: шаг идёт на боевой модели, как раньше.
  */
 function stepModel(c: Q3Ctx, step: string): { model: string; effort: string; spec: string } | null {
-  const m = c.data.q3cfg?.models;
-  const spec = m && typeof m === "object" ? String(m[step] ?? m["*"] ?? "").trim() : "";
+  // Свои модели статьи или модели её состава-смеси (q3cfg.preset).
+  const m = q3ModelsOf(c.data.q3cfg);
+  const spec = m ? String(m[step] ?? m["*"] ?? "").trim() : "";
   if (!spec || spec === "=") return null;
   const [model, effort] = spec.split("@");
   return model ? { model, effort: effort ?? "", spec } : null;
