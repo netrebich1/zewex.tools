@@ -1,0 +1,119 @@
+import { randomUUID } from "crypto";
+import { prisma } from "@/lib/db";
+import { appUrl, esc, tgAnswerCallback, tgDownload, tgSend, type TgMessage, type TgUpdate } from "@/lib/tasks/telegram";
+import { hlSettings } from "./access";
+import { parseMessage, type Parsed } from "./ai";
+import { fmtDay, num, ymdIn } from "./day";
+import { dayTotals, lastWeightBefore } from "./queries";
+
+/**
+ * Личный бот дневника. Отвечает только одному чату (HlSettings.chatId), остальным — отказ.
+ *  /start <код>  — привязка чата (код выдаётся в «Здоровье → Настройки»).
+ *  текст, фото   — разбор моделью → записи HlEntry → ответ с итогом дня и кнопкой «Удалить».
+ *  /day          — итог за сегодня; /help.
+ */
+
+type HlMessage = TgMessage & { photo?: { file_id: string; file_size?: number; width: number; height: number }[] };
+
+const HELP = [
+  "<b>Что присылать</b>",
+  "• Еду текстом: «гречка 180 г, куриная грудка 150 г». С граммами подсчёт точный.",
+  "• Фото тарелки, лучше с подписью: «курица с рисом». Без веса порция оценивается на глаз.",
+  "• Вес: «вес 96,4».",
+  "• Добавки: «креатин 5 г, витамин D 2000».",
+  "• Самочувствие: «после обеда клонило в сон», «болит колено».",
+  "• Тренировку: «теннис 90 минут».",
+  "",
+  "/day — итог за сегодня.",
+].join("\n");
+
+const ICON: Record<string, string> = { food: "🍽", drink: "🥤", weight: "⚖️", supplement: "💊", note: "📝", workout: "🎾" };
+
+export async function handleHealthUpdate(token: string, u: TgUpdate): Promise<void> {
+  if (u.callback_query) return handleCallback(token, u.callback_query);
+  const m = u.message as HlMessage | undefined;
+  if (!m || m.chat.type !== "private") return;
+  const chatId = m.chat.id;
+  const text = (m.text ?? m.caption ?? "").trim();
+  const s = await hlSettings();
+
+  if (/^\/start\b/.test(text)) {
+    const code = text.split(/\s+/)[1]?.trim();
+    if (s.chatId === String(chatId)) { await tgSend(token, chatId, `Чат уже привязан.\n\n${HELP}`); return; }
+    if (!code || !s.code || code.toUpperCase() !== s.code.toUpperCase()) { await tgSend(token, chatId, "Это личный бот. Чтобы привязать чат, откройте в портале «Здоровье → Настройки», получите код и пришлите:\n<code>/start КОД</code>"); return; }
+    const tgName = [m.from?.first_name, m.from?.last_name].filter(Boolean).join(" ") + (m.from?.username ? ` (@${m.from.username})` : "");
+    await prisma.hlSettings.update({ where: { id: "main" }, data: { chatId: String(chatId), code: null, tgName: tgName.trim() || null } });
+    await tgSend(token, chatId, `Готово, чат привязан.\n\n${HELP}`);
+    return;
+  }
+
+  if (!s.chatId || s.chatId !== String(chatId)) { await tgSend(token, chatId, "Это личный бот, он отвечает только владельцу."); return; }
+  if (!s.ownerId) { await tgSend(token, chatId, "Сначала откройте раздел «Здоровье» в портале."); return; }
+
+  if (/^\/help\b/.test(text)) { await tgSend(token, chatId, HELP); return; }
+  if (/^\/day\b/.test(text) || /^итог/i.test(text)) { await tgSend(token, chatId, await dayText(ymdIn(s.tz), s)); return; }
+
+  const photo = m.photo?.length ? m.photo[m.photo.length - 1] : null;
+  if (!photo && (!text || text.startsWith("/"))) { await tgSend(token, chatId, HELP); return; }
+
+  let image: { buf: Buffer; mime: string } | undefined;
+  if (photo) {
+    const f = await tgDownload(token, photo.file_id);
+    if (!f.ok) { await tgSend(token, chatId, `Не смог скачать фото: ${esc(f.error)}`); return; }
+    image = { buf: f.buf, mime: /\.png$/i.test(f.path) ? "image/png" : "image/jpeg" };
+  }
+
+  const r = await parseMessage(s.ownerId, { text, image });
+  if (!r.ok) { await tgSend(token, chatId, esc(r.error)); return; }
+  if (!r.entries.length) { await tgSend(token, chatId, esc(r.reply ?? "Не нашёл, что записать. Напишите, что вы съели или что хотите отметить.")); return; }
+
+  const now = new Date();
+  const day = ymdIn(s.tz, now);
+  const msgId = randomUUID();
+  const prevWeight = r.entries.some((e) => e.kind === "weight") ? await lastWeightBefore(now) : null;
+  await prisma.hlEntry.createMany({
+    data: r.entries.map((e, i) => ({
+      day, at: now, kind: e.kind, title: e.title, amount: e.amount, unit: e.unit, kcal: e.kcal, protein: e.protein, fat: e.fat, carbs: e.carbs,
+      estimate: e.estimate, source: image ? "photo" : "text", msgId, raw: i === 0 ? text || null : null, costUsd: i === 0 ? r.costUsd || null : null,
+    })),
+  });
+
+  const lines = ["<b>Записал</b>", ...r.entries.map((e) => entryLine(e, prevWeight?.amount ?? null))];
+  if (r.entries.some((e) => e.estimate)) lines.push("", "<i>≈ порция оценена на глаз. Напишите вес в граммах, и я пересчитаю: удалите запись кнопкой и пришлите заново.</i>");
+  if (r.entries.some((e) => e.kind === "food" || e.kind === "drink")) lines.push("", await dayText(day, s));
+  await tgSend(token, chatId, lines.join("\n"), [[{ text: "✕ Удалить эту запись", callback_data: `del:${msgId}` }, { text: "Открыть день", url: appUrl(`/health?d=${day}`) }]]);
+}
+
+function entryLine(e: Parsed, prevWeight: number | null): string {
+  const portion = e.amount != null ? ` · ${num(e.amount, 1)} ${esc(e.unit ?? "")}`.trimEnd() : "";
+  if (e.kind === "food" || e.kind === "drink") {
+    return `${ICON[e.kind]} ${e.estimate ? "≈ " : ""}${esc(e.title)}${portion} — <b>${num(e.kcal)} ккал</b>, Б ${num(e.protein)} · Ж ${num(e.fat)} · У ${num(e.carbs)}`;
+  }
+  if (e.kind === "weight") {
+    const diff = e.amount != null && prevWeight != null ? e.amount - prevWeight : null;
+    return `${ICON.weight} Вес <b>${num(e.amount, 1)} кг</b>${diff != null && Math.abs(diff) >= 0.05 ? ` (${diff > 0 ? "+" : "−"}${num(Math.abs(diff), 1)} кг к прошлому)` : ""}`;
+  }
+  return `${ICON[e.kind] ?? "•"} ${esc(e.title)}${e.kind === "workout" ? portion : ""}`;
+}
+
+async function dayText(day: string, s: { kcalGoal: number | null; proteinGoal: number | null }): Promise<string> {
+  const t = await dayTotals(day);
+  if (!t.items) return `За ${fmtDay(day)} еды пока нет.`;
+  const kcal = s.kcalGoal ? `${num(t.kcal)} из ${s.kcalGoal} ккал (осталось ${num(Math.max(0, s.kcalGoal - t.kcal))})` : `${num(t.kcal)} ккал`;
+  const protein = s.proteinGoal ? `белок ${num(t.protein)} из ${s.proteinGoal} г` : `белок ${num(t.protein)} г`;
+  return `<b>За ${fmtDay(day)}:</b> ${kcal}, ${protein}, жиры ${num(t.fat)} г, углеводы ${num(t.carbs)} г${t.estimates ? `\n<i>Из них на глаз: ${t.estimates} из ${t.items} записей.</i>` : ""}`;
+}
+
+async function handleCallback(token: string, q: NonNullable<TgUpdate["callback_query"]>) {
+  const chatId = q.message?.chat.id;
+  const s = await hlSettings();
+  if (!chatId || s.chatId !== String(chatId)) { await tgAnswerCallback(token, q.id); return; }
+  const [cmd, arg] = (q.data ?? "").split(":");
+  if (cmd === "del" && arg) {
+    const r = await prisma.hlEntry.deleteMany({ where: { msgId: arg } });
+    await tgAnswerCallback(token, q.id, r.count ? "Запись удалена" : "Уже удалено");
+    if (r.count) await tgSend(token, chatId, `Удалил записей: ${r.count}.\n${await dayText(ymdIn(s.tz), s)}`);
+    return;
+  }
+  await tgAnswerCallback(token, q.id);
+}

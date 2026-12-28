@@ -16,6 +16,7 @@ export async function setToolAccess(_p: FormState, f: FormData): Promise<FormSta
   const userId = String(f.get("userId") ?? "");
   const slug = String(f.get("slug") ?? "");
   if (!isPrivateTool(slug)) return { error: "Неизвестный инструмент" };
+  if (slug === "health") return { error: "«Здоровье» — личный раздел, доступ к нему не выдаётся" };
   const u = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true } });
   if (!u) return { error: "Пользователь не найден" };
   const on = f.get("on") === "1";

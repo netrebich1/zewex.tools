@@ -282,6 +282,20 @@ await prisma.project.upsert({
   update: {},
   create: { sectionId: wexora.id, slug: "finance", name: "Финансы", description: "Доходы и расходы по направлениям, кто что платил и кто кому должен", url: "/finance", status: "ACTIVE", order: 1 },
 });
+// ───────────────────────────── Здоровье (закрытый инструмент, только владелец) ─────────────────────────────
+await prisma.project.upsert({
+  where: { slug: "health" },
+  update: {},
+  create: { sectionId: wexora.id, slug: "health", name: "Здоровье", description: "Личный дневник: еда, вес, добавки и самочувствие через свой Telegram-бот (текст и фото)", url: "/health", status: "ACTIVE", order: 3 },
+});
+{
+  const healthProject = await prisma.project.findUnique({ where: { slug: "health" } });
+  await prisma.slot.upsert({
+    where: { projectId_key: { projectId: healthProject.id, key: "parse" } },
+    update: {},
+    create: { projectId: healthProject.id, key: "parse", name: "Разбор сообщения", capability: "CHAT", description: "Текст или фото еды → продукты, порции, калории и БЖУ. Нужна модель, которая видит картинки." },
+  });
+}
 // ───────────────────────────── Задачи (закрытый инструмент, владелец + Никита) ─────────────────────────────
 await prisma.project.upsert({
   where: { slug: "tasks" },

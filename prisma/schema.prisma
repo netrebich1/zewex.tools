@@ -4351,6 +4351,60 @@ model TkSettings {
   updatedAt   DateTime @updatedAt
 }
 
+// ───────────────────────────── Здоровье (закрытый инструмент `health`, только один владелец) ─────────────────────────────
+// Личный дневник питания, веса, добавок и самочувствия. Пишет свой Telegram-бот (текст и фото), читает только владелец.
+
+/// Настройки дневника (одна строка id="main"): свой бот, привязанный чат, цели дня
+model HlSettings {
+  id          String   @id @default("main") @db.VarChar(8)
+  /// Единственный человек, которому открыт раздел: первый владелец портала, открывший его
+  ownerId     String?
+  botTokenEnc String?  @db.Text
+  botUsername String?  @db.VarChar(64)
+  tgOffset    Int      @default(0)
+  chatId      String?  @db.VarChar(32)
+  tgName      String?  @db.VarChar(120)
+  /// Одноразовый код привязки чата (/start <код>)
+  code        String?  @db.VarChar(16)
+  /// Часовой пояс владельца: по нему считается «день» записи
+  tz          String   @default("Europe/Kyiv") @db.VarChar(40)
+  kcalGoal    Int?
+  proteinGoal Int?
+  weightGoal  Float?
+  lastError   String?  @db.Text
+  updatedAt   DateTime @updatedAt
+}
+
+/// Запись дневника: продукт, напиток, вес тела, добавка, заметка о самочувствии или тренировка
+model HlEntry {
+  id        String   @id @default(uuid()) @db.Char(36)
+  /// День по часовому поясу владельца, YYYY-MM-DD
+  day       String   @db.Char(10)
+  at        DateTime @default(now())
+  /// food | drink | weight | supplement | note | workout
+  kind      String   @db.VarChar(12)
+  title     String   @db.VarChar(300)
+  /// Порция: граммы, мл, штуки; для weight — кг; для workout — минуты
+  amount    Float?
+  unit      String?  @db.VarChar(12)
+  kcal      Float?
+  protein   Float?
+  fat       Float?
+  carbs     Float?
+  /// true — порция оценена на глаз (по фото или без названного веса)
+  estimate  Boolean  @default(false)
+  /// text | photo
+  source    String   @default("text") @db.VarChar(8)
+  /// Одно сообщение боту = одна группа записей (удаляются вместе)
+  msgId     String   @db.Char(36)
+  raw       String?  @db.Text
+  costUsd   Float?
+  createdAt DateTime @default(now())
+
+  @@index([day])
+  @@index([msgId])
+}
+
 // ───────────────────────────── Article Copy (раздел Pinterest, проект `copy`) ─────────────────────────────
 // Мешап статей из уже одобренных фото сервиса «Статьи»: тратимся только на текст. Этап 1 — карта ключей и запас
 // (docs/copy/README.md). Таблицы статей (Article, ArtPhoto, ArtPhotoCandidate) только читаются.
