@@ -131,6 +131,8 @@ export type VerifyResult = { published: number | null; failed: number | null; pr
 export type TaskResult = {
   /** Когда по файлу решено: перезалить, долить или только отметить (runs.ts, judge) — решаем один раз. */
   judgedAt?: string;
+  /** Сайт в тесте «без перезаливки» (HOLD_TEST в verifyPlan.ts). */
+  holdTest?: boolean;
   accepted?: boolean;
   rowsSeen?: number | null;
   screenshot?: string | null;

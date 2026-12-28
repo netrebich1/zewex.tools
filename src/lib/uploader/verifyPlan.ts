@@ -12,6 +12,12 @@ export const GRACE_MIN = 10;
 const SLACK_MIN = 15;
 const MIN = 60_000;
 
+/**
+ * Тест владельца на один день: первые `max` сайтов без пинов через 4 ч НЕ перезаливаем — увидим, помогает ли вторая заливка или
+ * Pinterest создаёт пины сам. Сайты с нулём второй день подряд (дело в аккаунте) не берём. После этого дня не действует.
+ */
+export const HOLD_TEST = { day: "2026-12-29", max: 3, exclude: ["nestmood.com", "besttattoo.wiki"] };
+
 export type VerifySite = {
   /** Конец последней заливки сайта в этом запуске, мс. */
   uploadedAt: number;

@@ -15,7 +15,7 @@ import { setSiteIds } from "./sets";
 import { agentTeamId } from "./teams";
 import { statsRunsTick } from "./stats";
 import { ERROR_LABELS, LEASE_SEC, MAX_ATTEMPTS, OFFLINE_SEC, parseAgentSettings, parseSchedule, type ErrorKind, type TaskResult, type VerifyResult } from "./types";
-import { REUPLOAD_AT_MIN, isDue, verifyStep, type VerifyStep } from "./verifyPlan";
+import { HOLD_TEST, REUPLOAD_AT_MIN, isDue, verifyStep, type VerifyStep } from "./verifyPlan";
 
 export type CreateRunInput = { agentId: string; day: string; siteIds: string[]; parallel?: number; source?: "manual" | "schedule" | "retry"; force?: boolean; userId?: string | null };
 export type CreateRunResult = { runId: string | null; queued: number; skipped: Array<{ siteName: string; reason: string }> };
@@ -211,14 +211,16 @@ async function judge(run: UplRun, uploads: UplTask[]): Promise<void> {
   }
   const retrySites: string[] = [];
   const today = todayKey(new Date(), TZ);
+  const held = await holdSites(run, pendingTasks);
   for (const t of pendingTasks) {
     const prev = (t.result as TaskResult | null) ?? {};
     // Один раз за день на сайт и только за сегодня; после перезаливки пинов снова нет — третий раз не заливаем (дубли):
     // невышедшие пины через сутки сами вернутся в очередь (requeue.ts).
     const uploadsOfDay = await prisma.uplTask.count({ where: { pinSiteId: t.pinSiteId, day: t.day, phase: "upload", status: "DONE" } });
-    const retry = t.day === today && uploadsOfDay < MAX_UPLOADS_PER_DAY;
+    const hold = held.has(t.pinSiteId);
+    const retry = !hold && t.day === today && uploadsOfDay < MAX_UPLOADS_PER_DAY;
     const v: VerifyResult = { ...(prev.verify ?? { published: null, failed: null, processing: true }), missing: true, reupload: retry };
-    await prisma.uplTask.update({ where: { id: t.id }, data: { result: { ...prev, verify: v } as Prisma.InputJsonValue } });
+    await prisma.uplTask.update({ where: { id: t.id }, data: { result: { ...prev, verify: v, ...(hold ? { holdTest: true } : {}) } as Prisma.InputJsonValue } });
     if (retry) {
       // Снимаем «залито» с пинов этого файла и отметку дня — иначе защита от дублей не даст залить их снова.
       const ids = Array.isArray(t.pinIds) ? (t.pinIds as unknown[]).filter((x): x is string => typeof x === "string") : [];
@@ -229,7 +231,7 @@ async function judge(run: UplRun, uploads: UplTask[]): Promise<void> {
       void logEventByPinSite(t.pinSiteId, { kind: "export_verified", refId: `${t.pinSiteId}|${t.day}`, summary: `↻ Через ${hours} ч после заливки за ${t.day} пинов в расписании Pinterest нет — файл заливается заново автоматически`, payload: { scheduled: v.scheduled ?? null, screenshot: v.screenshot ?? null, missing: true, reupload: true } });
     } else {
       await prisma.prjUpload.updateMany({ where: { pinSiteId: t.pinSiteId, day: t.day }, data: { note: `⏳ через ${hours} ч после заливки пинов в расписании нет${uploadsOfDay > 1 ? " (и после перезаливки)" : ""} — ждём Pinterest, невышедшие вернутся в очередь${v.screenshot ? ` · ${v.screenshot}` : ""}` } });
-      void logEventByPinSite(t.pinSiteId, { kind: "export_verified", refId: `${t.pinSiteId}|${t.day}`, summary: `⏳ Пинов нет: через ${hours} ч после заливки за ${t.day} в расписании Pinterest пусто${uploadsOfDay > 1 ? " и после автоперезаливки" : ""} — больше не заливаем, невышедшие пины через сутки вернутся в очередь`, payload: { scheduled: v.scheduled ?? null, screenshot: v.screenshot ?? null, missing: true } });
+      void logEventByPinSite(t.pinSiteId, { kind: "export_verified", refId: `${t.pinSiteId}|${t.day}`, summary: `⏳ Пинов нет: через ${hours} ч после заливки за ${t.day} в расписании Pinterest пусто${uploadsOfDay > 1 ? " и после автоперезаливки" : ""} — ${hold ? "тест: второй раз сегодня не заливаем" : "больше не заливаем"}, невышедшие пины через сутки вернутся в очередь`, payload: { scheduled: v.scheduled ?? null, screenshot: v.screenshot ?? null, missing: true } });
     }
   }
   // Обрыв файла (22.12.2026): Pinterest принял файл, создал первые N пинов по порядку и остановился (20–22.12 — 6 сайтов,
@@ -264,6 +266,20 @@ async function judge(run: UplRun, uploads: UplTask[]): Promise<void> {
     }
   }
   if (retrySites.length) await autoReupload(run, [...new Set(retrySites)]);
+}
+
+/** Сайты теста «без перезаливки» среди этих заданий: свободные места до HOLD_TEST.max, только первая заливка дня. */
+async function holdSites(run: UplRun, pending: UplTask[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (run.day !== HOLD_TEST.day || run.source === "retry" || !pending.length) return out;
+  const day = await prisma.uplTask.findMany({ where: { day: run.day, phase: "upload", status: "DONE" }, select: { pinSiteId: true, result: true } });
+  const taken = new Set(day.filter((t) => (t.result as TaskResult | null)?.holdTest).map((t) => t.pinSiteId));
+  const names = new Map((await prisma.pinSite.findMany({ where: { id: { in: pending.map((t) => t.pinSiteId) } }, select: { id: true, name: true } })).map((s) => [s.id, s.name]));
+  for (const t of pending) {
+    if (taken.size + out.size >= HOLD_TEST.max) break;
+    if (!taken.has(t.pinSiteId) && !HOLD_TEST.exclude.includes(names.get(t.pinSiteId) ?? "")) out.add(t.pinSiteId);
+  }
+  return out;
 }
 
 /** Обрыв файла: судим не раньше чем через столько минут после заливки и отступаем столько строк от созданных. */

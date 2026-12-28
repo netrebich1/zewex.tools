@@ -52,7 +52,7 @@ export function PinsCheckCard({ p }: { p: PinsCheck }) {
       )}
       <ul className="space-y-1">
         {p.reuploading.length > 0 && <li className="text-warn"><b>↻ Перезаливаются автоматически: {p.reuploading.length}</b> <span className="text-ink">— за 4 ч пины не появились: {p.reuploading.join(", ")}</span></li>}
-        {p.late.length > 0 && <li><b className="text-warn">⏳ Файл принят и перезалит, Pinterest ещё создаёт пины: {p.late.length}</b> <span className="help">— делать ничего не нужно, невышедшие пины через сутки сами вернутся в очередь: {p.late.join(", ")}</span></li>}
+        {p.late.length > 0 && <li><b className="text-warn">⏳ Файл принят, Pinterest ещё создаёт пины: {p.late.length}</b> <span className="help">— делать ничего не нужно, невышедшие пины через сутки сами вернутся в очередь: {p.late.join(", ")}</span></li>}
         {p.waiting.length > 0 && <li><b className="text-warn">⏳ Ждём первых пинов, это нормально: {p.waiting.length}</b> — {p.waiting.map((w, i) => <span key={w.site}>{i ? ", " : ""}<b>{w.site}</b>{w.retry ? " (перезалит)" : ""}{w.until ? <span className="help"> до {hm(w.until)}</span> : null}</span>)}</li>}
         {p.recovered.length > 0 && <li className="text-ok"><b>✓ Перезалиты, пины появились: {p.recovered.length}</b> <span className="text-ink">— {p.recovered.join(", ")}</span></li>}
         {p.ok.length > 0 && <li className="text-ok"><b>✓ Пины в расписании: {p.ok.length} из {total}</b></li>}
