@@ -177,7 +177,7 @@ export async function collectGrid(teamSlug: string, today = todayStr(), weeks: M
     if (id) tags?.art.set(id, key);
     if (status !== "COMPLETED" || !wpUrl) return;
     c.pub++;
-    if (fromCopy) c.copy++;
+    if (fromCopy && key !== "copy") c.copy++;
     tagPath(s.domain, urlPath(wpUrl), key, at, niche);
     c.urls.push({ path: urlPath(wpUrl), at });
     const u = nurl(wpUrl);
