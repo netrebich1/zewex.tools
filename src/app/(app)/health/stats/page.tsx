@@ -55,7 +55,7 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
     const d = map.get(w.day);
     if (!d) continue;
     if (w.kind === "recovery") { d.recovery = w.recovery; d.hrv = w.hrv; d.rhr = w.rhr; }
-    else if (w.kind === "cycle") { d.worn = true; d.strain = w.strain; if (w.end) d.out = w.kcal; }
+    else if (w.kind === "cycle") { d.worn = true; d.strain = w.strain; if (w.end && (w.kcal ?? 0) > 0) d.out = w.kcal; }
     else if (w.kind === "sleep" && !w.nap && (w.sleepMin ?? 0) >= (d.sleepMin ?? 0)) {
       const sc = obj(obj(w.data).score), st = obj(sc.stage_summary), need = obj(sc.sleep_needed);
       const ms = (v: unknown) => { const x = n0(v); return x == null ? null : x / 60_000; };
@@ -85,7 +85,8 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
   const pick = (f: (d: Day) => number | null) => buckets.map((b) => avg(b.items.map(f)));
   const recCol = (v: number | null) => (v == null ? null : v >= 67 ? C.good : v >= 34 ? C.warn : C.crit);
   const recs = pick((d) => d.recovery);
-  const full = (d: Day) => (d.eaten != null && !d.partial ? d.eaten : null);
+  // Сегодняшний день ещё не закончен: в средние и в баланс не идёт.
+  const full = (d: Day) => (d.eaten != null && !d.partial && d.day < today ? d.eaten : null);
 
   const worn = days.filter((d) => d.worn);
   const tennisDays = days.filter((d) => d.minutes["Теннис"]);
