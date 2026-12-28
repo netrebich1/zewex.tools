@@ -9,10 +9,15 @@
  *     у темы по признакам — FashionFeatureTopic), поисковые фразы статьи (подсказки Google) и на скольких фото каждое
  *     уточнение видно;
  *  2) модель пишет по нескольку вариантов разного построения: SEO-заголовок, заголовок статьи, описание; вторым вызовом —
- *     карточку для Discover и соцсетей; второй редактор отмечает варианты с языковой ошибкой;
+ *     карточку для Discover и соцсетей; редактор (отдельные вызовы) вычитывает и заголовки, и карточку: вариант с ошибкой
+ *     проигрывает выбор, а если забракованы все варианты какого-то поля карточки, она пишется ещё раз с его замечаниями;
  *  3) код проверяет варианты (длина, запрос, год, чужие числа, запрещённое, уточнения не из статьи, сужение темы до редкого
  *     уточнения, перевёрнутый запрос, латинская буква в слове) и выбирает тот, что покрывает больше ключей и не повторяет
  *     построение уже написанных заголовков сайта и слова заголовков других статей той же темы.
+ * Версия m2-12 (28.12.2026): проба самого шага на 14 статьях показала изъян в 8 полях из 98, пять из них — в карточке,
+ * которую никто не вычитывал. Добавлены вычитка карточки (редактор видит главные правила статьи), вычитка той же моделью,
+ * что пишет заголовки, и правила: вещь в паре, которой в статье почти нет; хвост из одного слова; год вплотную к числу;
+ * «з взуттям» без уточнения; калька «плісировка»; «V-подібний» с прописной.
  * Задания модели и правила выбора — слово в слово со стенда: их правка меняет результат, проверенный на 110 статьях.
  * Учёт по сайту — «отпечатки» (каркас заголовка и слова-связки) в метатегах уже написанных статей: их собирает вызывающий.
  * Модуль не ходит в базу и не знает об очереди: вход — файл статьи, ключи, частоты; вызов модели передаётся снаружи.
@@ -27,7 +32,7 @@ const adjPair = (a: string, b: string) => a.length >= 3 && (b === `${a}ов` || 
 const hasStem = (x: string, list: string[]) => hasStem0(x, list) || list.some((y) => adjPair(x, y) || adjPair(y, x));
 
 const LUNA = "openai/gpt-6-luna-pro";
-const VER = "m2-11";
+const VER = "m2-12";
 
 const arr = (x: any): any[] => (Array.isArray(x) ? x : []);
 const cl = (v: any) => String(v ?? "").replace(/—/g, "–").replace(/\s+/g, " ").replace(/^[«"“]+|[»"”]+$/g, "").replace(/\s+([,.:;])/g, "$1").trim();
@@ -51,7 +56,7 @@ const LEX = stemsOf([
   "кучеряве кучеряві хвилясте хвилясті пряме тонке густе рідке повних невисоких високих худих",
 ].join(" "));
 const META_BAD = /(?<![а-яіїєґ])шок|не повірите|неймовірн|сенсац|вибух|лікує|лікуван|зміцню|оздоров|схудн|стрункіш|молодит|молодш|омолодж|приховує недолік|недолік\S* фігур|ідеальн|найкращ|бездоганн|100\s*%|гарантован|секрет|ось чому|здивуєт|один прийом|!|\?{2,}|[A-ZА-ЯІЇЄҐ]{5,}|…|\.\.\./;
-const JARGON = /(?<![а-яіїєґ])(лук|луки|луків|аутфіт\S*|підворот\S*|укладк\S*|примірочн\S*)(?![а-яіїєґ])/i;
+const JARGON = /(?<![а-яіїєґ])(лук|луки|луків|аутфіт\S*|підворот\S*|укладк\S*|примірочн\S*|плісировк\S*)(?![а-яіїєґ])/i;
 /* пустые хвосты, которыми были набиты прежние заголовки */
 const EMPTY = /за формою (та|й|і) довжиною|за довжиною (та|й|і) формою|і посадк|на щодень|на кожен день|обрати (свій|свою|своє|свої)(\s|$)|на будь-який смак|ідеї та поради|поради та ідеї|для різної довжини|і як носити\s*$|на всі випадки|для будь-як/i;
 const DESC_BAD = /усередині|всередині|у добірці|в добірці|у статті|в статті|у нашій статті|читайте|дізнайтеся|дізнайтесь|дізнаєтеся|відповіді на запитання|підказки допоможуть|запитання перед|у матеріалі|в матеріалі|стаття пояснює|зрозумієте|розберетеся|пояснюємо/i;
@@ -381,6 +386,7 @@ function check(X: Art, f: Field, t: string): string[] {
   if (f === "og" || f === "ogd" || f === "xt" || f === "xd") { if (/\?/.test(t)) v.push("запитання"); if (CARD_BAD.test(t)) v.push(`заборонений зворот «${t.match(CARD_BAD)?.[0]}»`); }
   if (f === "og") { if (CARD_BAD_START.test(t)) v.push("порожній початок"); if (EMPTY.test(t)) v.push("порожній хвіст"); }
   if (f === "ogd" || f === "xd") { if (CARD_BAD_START.test(t)) v.push("вступні слова на початку"); }
+  v.push(...check2(X, f, t));
   return v;
 }
 /** Год в SEO-заголовке, если модель его пропустила: после запроса перед двоеточием или тире, иначе в конце. */
@@ -427,7 +433,7 @@ const specOf = (X: Art, t: string) => uniq(stemsOf(t)).filter((x) => hasStem(x, 
 const tailOf = (t: string) => (/у 2027 році\s*$/i.test(t) ? "у 2027 році" : /2027 року\s*$/i.test(t) ? "2027 року" : /2027\s*$/.test(t) ? "2027" : "");
 const inc = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
 function mk(X: Art, f: Field, t0: any, b = ""): Cand {
-  let t = cl(t0); let fixed = false;
+  let t = typo(cl(t0)); let fixed = false;
   if ((f === "seo" || f === "h1") && t && X.year && !/20\d\d/.test(t)) { const y = addYear(X, t); if (y.length <= LEN[f][1]) { t = y; fixed = true; } }
   const bad = t ? check(X, f, t) : ["порожньо"]; const bb = String(b ?? "").trim().toUpperCase().slice(0, 1);
   if (t && bb && /:/.test(t) && ((f === "seo" && "EFHIJ".includes(bb)) || (f === "h1" && "PQTU".includes(bb)))) bad.push("у цій побудові двокрапки немає: одне речення-назва або тире");
@@ -482,6 +488,8 @@ export const M2_VER = VER;
 /** Варианты заголовков и описаний — Terra с малым рассуждением; карточка и проверка языка — luna-pro. Стенд, 110 статей: 0,49 цента на статью. */
 export const M2_MODEL = "openai/gpt-6.1-terra@low";
 export const M2_MODEL2 = LUNA;
+/** Редактор, который вычитывает варианты (язык; у карточки ещё и спор с правилами статьи). */
+export const M2_MODEL3 = "openai/gpt-6.1-terra@low";
 export type M2Vals = Partial<Record<Field, string | null>>;
 /** Отпечаток значения: каркас (у заголовков) и слова-связки. По отпечаткам следующая статья сайта узнаёт, что уже занято. */
 export type M2Fp = Partial<Record<Field, { sk: string; g: string[] }>>;
@@ -493,7 +501,7 @@ export type M2Call = (modelSpec: string, system: string, user: string, maxTokens
  */
 export type M2Base = { id: string; vertical: string; key: string; year: boolean; A: any; by?: Record<string, string[]> | null; clean?: string[] | null; vol?: number | null; alts?: any[] | null; tails?: any[] | null };
 /** prior — метатеги уже написанных статей того же сайта; sib — метатеги других статей той же темы (на этом и на других сайтах команды). */
-export type M2In = M2Base & { prior: M2Prior[]; sib?: M2Vals | M2Vals[] | null; call: M2Call; say?: (s: string) => void; model?: string; model2?: string; temp?: number };
+export type M2In = M2Base & { prior: M2Prior[]; sib?: M2Vals | M2Vals[] | null; call: M2Call; say?: (s: string) => void; model?: string; model2?: string; model3?: string; temp?: number };
 export type M2Out = {
   vals: Record<Field, string | null>; mv: { seo: string; h1: string }; fp: M2Fp; thing: boolean;
   cost: number; calls: number; retry: string[]; fb: string[]; doubt: string[];
@@ -528,20 +536,141 @@ export function m2Check(I: M2Base, vals: M2Vals): Partial<Record<Field, string[]
 /** Таблица ключей статьи в том виде, в каком её получает модель. */
 export function m2Table(I: M2Base): string { const X = build(I); return X ? tableText(X) : ""; }
 
+/* ---------- вычитка вариантов вторым редактором ---------- */
+const GATE_NAMES: Record<Field, string> = { seo: "ЗАГОЛОВКИ ДЛЯ ПОШУКУ (seo)", h1: "ЗАГОЛОВКИ СТАТТІ (h1)", desc: "ОПИСИ ДЛЯ ПОШУКУ (desc)", og: "ЗАГОЛОВКИ КАРТКИ (og)", ogd: "ОПИСИ КАРТКИ (ogd)", xt: "ПІДПИСИ ДЛЯ X (xt)", xd: "ОПИСИ ДЛЯ X (xd)" };
+/** Разговорные поисковые словосочетания темы: редактор не считает их ошибкой. */
+const allowOf = (X: Art): string[] => uniq([...X.forms.filter((x) => x.vol >= 50).map((x) => x.q), ...X.groups.filter((g) => !g.sub && g.kind !== "other" && g.vol >= 50).map((g) => g.qs[0])]).slice(0, 8);
+/**
+ * Задание редактору для карточки. Проба шага на 14 статьях (28.12.2026): из восьми полей с изъяном пять были в карточке —
+ * её никто не вычитывал, а пишет её другая модель, чем заголовки. Кроме языка редактор смотрит, не спорит ли текст с
+ * правилами статьи («довжина до ключиць відкриває шию» при правиле «короткий боб відкриває шию»).
+ */
+const SYSG2 = (X: Art, allow: string[]) => `Ти – літературна редакторка українського жіночого онлайн-журналу. Перед тобою варіанти текстів картки до статті-добірки з фото за запитом «${X.kd}»: заголовки й описи картки для соцмереж і стрічки Google Discover, підписи й описи для X. Їх писала інша авторка. Після варіантів – головні правила зі статті та її вступ. Знайди варіанти, які не можна друкувати, і назви найвдаліші.
+
+Вада («bad») – тільки одне з такого:
+1) граматична помилка, неузгоджений відмінок, рід чи число («на довгій овалі», «з білим сорочкою»);
+2) у реченні бракує слова, без якого воно не складається: немає присудка там, де без нього незрозуміло, прийменник чи сполучник без продовження, друга частина речення не продовжує першу;
+3) у переліку сполучником з’єднано різне за будовою – прикметник з іменником («на короткі та мигдаль», «білі та пари на підборах»);
+4) слово чи зворот, якого не вживають у живій мові про моду й красу, калька або канцеляризм («адаптувати манікюр», «поєднати з об’ємом одягу», «здійснити вибір відтінку»);
+5) фразу доводиться перечитувати, щоб зрозуміти, або вона двозначна;
+6) твердження суперечить головним правилам чи вступу статті: переплутано, що з чим поєднують, або причину з наслідком («короткий рукав подовжує руку», коли у статті сказано навпаки). Якщо у статті про це нічого немає – це не вада.
+Не вада: стислий стиль заголовка без дієслова; двокрапка чи тире; перелік із двох-трьох різновидів; перелік означень без повтору іменника, якщо його вже названо («Лофери: чорні з пряжкою та коричневі»); число на початку; «2027» на будь-якому місці${allow.length ? `; розмовні пошукові словосполучення, бо саме так шукають люди: ${allow.map((x) => `«${x}»`).join(", ")}` : ""}.
+Вибору слів-запитів не чіпай. Сумніваєшся, чи це вада, – не познач.
+
+Для кожної групи поверни: "bad" – номери варіантів із вадою та коротко, у чому вона (до восьми слів); "best" – один або два номери найприродніших і найзрозуміліших варіантів (не з "bad"). Якщо вад немає, "bad" – порожній список.
+Тільки JSON: {"og":{"bad":[{"n":1,"why":""}],"best":[2]},"ogd":{"bad":[],"best":[1]},"xt":{"bad":[],"best":[1]},"xd":{"bad":[],"best":[1]}}`;
+/**
+ * Вычитка вариантов: вариант с изъяном получает пометку gate и проигрывает выбор, лучший по языку — best.
+ * card — тексты карточки: редактор получает ещё главные правила и вступление статьи.
+ */
+async function gate(X: Art, call: M2Call, model: string, card: boolean, lists: [Field, Cand[]][]): Promise<void> {
+  const ok = (cs: Cand[]) => cs.filter((c) => !c.bad.length);
+  if (!lists.some(([, cs]) => ok(cs).length)) return;
+  const body = lists.map(([f, cs]) => `${GATE_NAMES[f]}:\n${ok(cs).map((x, i) => `${i + 1}. ${x.t}`).join("\n") || "—"}`).join("\n\n");
+  const rules = card ? `\n\nГОЛОВНІ ПРАВИЛА ЗІ СТАТТІ:\n${X.sum.length ? X.sum.map((x) => `- ${x}`).join("\n") : "—"}\nВступ статті: ${X.intro}` : "";
+  const g = await call(model, card ? SYSG2(X, allowOf(X)) : SYSG(X, allowOf(X)), `${body}${rules}`, 900, 0.2);
+  for (const [f, cs] of lists) {
+    const list = ok(cs); const j = g.json?.[f] ?? {};
+    for (const b of arr(j.bad)) { const x = list[Number(typeof b === "object" && b ? b.n : b) - 1]; if (x) x.gate = cl(typeof b === "object" && b ? b.why : "").slice(0, 90) || "вада мови"; }
+    for (const n of arr(j.best)) { const x = list[Number(n) - 1]; if (x && !x.gate) x.best = true; }
+  }
+}
+
+/* ---------- правила, найденные пробой шага на 14 статьях (28.12.2026) ---------- */
+/* общие слова из списка вещей («образи», «взуття», «верх») и «пояс», который бывает частью самой вещи («висота пояса»), — не вещь в паре */
+const PAIR_GEN = stemsOf("образи комплект поєднання гардероб взуття прикраси верх низ пояс");
+/** Мелкая типографика, которую модель теряет, переписывая запрос из таблицы: «v-подібний виріз», «а-силует». */
+function typo(t: string): string {
+  return t.replace(/(?<![A-Za-zА-Яа-яІіЇїЄєҐґ])([vu])-(?=подібн|виріз)/g, (_m, c: string) => `${c.toUpperCase()}-`).replace(/(?<![A-Za-zА-Яа-яІіЇїЄєҐґ])а-силует/g, "А-силует");
+}
+/* «ремінь» в косвенных падежах: «ременем», «ремені» */
+const PAIR_THINGS = uniq([...THINGS, ...stemsOf("ремені ременем")]);
+/* прилагательное: «джинсові» (шорти) — не вещь «джинси»; «джинсова сорочка», «шкіряна куртка» — вещь с уточнением */
+const ADJ_END = /(ов|ев|ськ|зьк|цьк|ан|ян|ен|ат|ит|ст|[бвгґджзклмпрстфхцчшщ]н)(ий|а|е|і|у|ою|ого|ому|им|ій|их|ими)$|(ими|ого|ому)$/i;
+const isAdj = (w: string): boolean => { const s = stemsOf(w)[0] ?? ""; return w.length >= 4 && (ADJ_END.test(w) || (!!s && (hasStem(s, LEX) || hasStem(s, COLORS)) && !hasStem(s, PAIR_THINGS))); };
+const tokSt = (text: string): string[] => wordsOf(text).flatMap((w) => w.split("-")).map((w) => stemsOf(w)[0] ?? "");
+const PAIR_TOK = new WeakMap<Art, { photos: string[][]; own: string[][] }>();
+/** Слова фото (название, подпись, запросы) и «своей» структуры статьи: главных правил и заголовков разделов, кроме названий отдельных фото. */
+function pairTok(X: Art): { photos: string[][]; own: string[][] } {
+  let r = PAIR_TOK.get(X);
+  if (!r) { const names = new Set(X.photos.map((p) => low(p.name))); r = { photos: X.photos.map((p) => tokSt(p.raw)), own: [...X.sum, ...X.heads.filter((h) => !names.has(low(h)))].map(tokSt) }; PAIR_TOK.set(X, r); }
+  return r;
+}
+/**
+ * Дополнение к check(): хвост из одного слова после двоеточия или тире («…: ідеї») и вещь в паре, которой в статье почти
+ * нет («Білі кросівки і джинсова сорочка в образах…» читается как статья про эту пару, а джинсовая рубашка — на одном
+ * фото из 16; «…вечірні сукні з жакетом» — жакет на одном фото). Вещь, названная в главных правилах или в заголовке
+ * раздела, — структура самой статьи, её называть можно.
+ */
+function check2(X: Art, f: Field, t: string): string[] {
+  const v: string[] = [];
+  if (f !== "seo" && f !== "h1") return v;
+  const tail = t.match(/[:–]\s*([^:–]+)$/)?.[1] ?? "";
+  if (tail && wordsOf(tail).length < 2 && !/\d/.test(tail)) v.push("після двокрапки чи тире лише одне слово: назви два-три різновиди або прибери знак");
+  /* «Стиль 90-х 2027 – …»: год вплотную к другому числу */
+  if (/\d[-–]?[а-яіїєґ]{0,3}\s+2027(?!\d)/i.test(t)) v.push("рік стоїть упритул до іншого числа («90-х 2027»): напиши «у 2027 році» або розділи їх словами");
+  /* «…сукні з взуттям», «…кросівки з одягом»: без уточнения это ничего не сообщает («з яким взуттям», «із взуттям на підборах» — сообщают) */
+  const em = t.match(/(?<![а-яіїєґ])(?:з|із|зі)\s+(взуттям|одягом)(?![а-яіїєґ])\s*(.*)$/i);
+  /* «як поєднати колір бандани з одягом» — по делу; пусто только «носити … з одягом» */
+  if (em && !hasStem(stemsOf(em[1])[0] ?? "", X.ks) && !/як(им|ими)\s+(взуттям|одягом)/i.test(t) && (/^взуттям$/i.test(em[1]) || /(?<![а-яіїєґ])(носити|носять|вдягати|одягати)(?![а-яіїєґ])/i.test(t))) {
+    const rest = em[2].replace(/^(?:(?:у|в|на)\s+)?2027(?:\s+ро(?:ці|ку|к))?/i, "").trim();
+    if (!rest || /^[:–,.]/.test(rest) || /^(та|і|й|чи|або)(\s|$)/i.test(rest)) v.push(`«${em[0].trim().split(/\s+/).slice(0, 2).join(" ")}» без уточнення нічого не каже: назви самі речі («з кросівками й босоніжками», «із джинсами та сукнею») або прибери`);
+  }
+  if (!X.thing || X.photos.length < 6) return v;
+  const tk = wordsOf(t).flatMap((w) => w.split("-")); const st = tk.map((w) => stemsOf(w)[0] ?? "");
+  const comps: { noun: string; adj: string; text: string }[] = [];
+  const adjAt = (j: number) => j >= 0 && !!st[j] && isAdj(tk[j]) && !hasStem(st[j], X.ks);
+  st.forEach((x, i) => {
+    if (!x || !hasStem(x, PAIR_THINGS) || hasStem(x, PAIR_GEN) || hasStem(x, X.ks) || isAdj(tk[i])) return;
+    /* уточнение перед вещью, одно или два через союз: «джинсова сорочка», «широкими та вузькими штанами» */
+    const at: number[] = [];
+    if (adjAt(i - 1)) { at.push(i - 1); const j = CONJ.has((tk[i - 2] ?? "").toLowerCase()) ? i - 3 : i - 2; if (adjAt(j)) at.push(j); }
+    if (!at.length) { comps.push({ noun: x, adj: "", text: tk[i] }); return; }
+    const text = tk.slice(Math.min(...at), i + 1).join(" ");
+    for (const j of at) comps.push({ noun: x, adj: st[j], text });
+  });
+  if (!comps.length) return v;
+  const T = pairTok(X);
+  /* уточнение стоит рядом с вещью: до трёх слов перед ней («широкі коричневі штани») или сразу после */
+  const seen = (c: { noun: string; adj: string }, s: string[]) => s.some((y, j) => !!y && hasStem(c.noun, [y]) && (!c.adj || [s[j - 1], s[j - 2], s[j - 3], s[j + 1]].some((z) => !!z && hasStem(c.adj, [z]))));
+  if (comps.some((c) => T.own.some((s) => seen(c, s)))) return v;
+  const N = X.photos.length; const k = T.photos.filter((s) => comps.some((c) => seen(c, s))).length;
+  if (k < Math.max(3, Math.ceil(0.25 * N))) v.push(`${uniq(comps.map((c) => `«${c.text.toLowerCase()}»`)).join(", ")} – це є лише на ${k} із ${N} фото: назви речі, з якими знято більшість образів, або не називай жодної`);
+  return v;
+}
+
+/**
+ * Вычитка готовых значений тем же редактором, что вычитывает варианты шага: для статей, написанных раньше, и для значений,
+ * исправленных руками. Возвращает замечания по полям; пустой объект — замечаний нет.
+ */
+export async function m2Proof(I: M2Base & { call: M2Call; model?: string }, vals: M2Vals): Promise<{ flags: Partial<Record<Field, string>>; cost: number; calls: number }> {
+  const X = build(I); const flags: Partial<Record<Field, string>> = {}; if (!X) return { flags, cost: 0, calls: 0 };
+  let cost = 0, calls = 0;
+  const call: M2Call = async (spec, system, user, maxTokens, temperature) => { calls++; const r = await I.call(spec, system, user, maxTokens, temperature); cost += Number(r.cost ?? 0); return r; };
+  const one = (f: Field): [Field, Cand[]] => { const t = cl(vals[f]); if (!t) return [f, []]; const c = mk(X, f, t); c.t = t; c.bad = []; return [f, [c]]; };
+  const main = (["seo", "h1", "desc"] as Field[]).map(one), card = (["og", "ogd", "xt", "xd"] as Field[]).map(one);
+  const model = I.model ?? M2_MODEL3;
+  await gate(X, call, model, false, main); await gate(X, call, model, true, card);
+  for (const [f, cs] of [...main, ...card]) if (cs[0]?.gate) flags[f] = cs[0].gate;
+  return { flags, cost, calls };
+}
+
 /** Отказ ключа и потолок расхода — не сбой модели: их решает очередь статей, а не запасной вариант. */
 const isHard = (e: any): boolean => !!(e?.fatal || e?.stop);
 const msgOf = (e: any): string => String(e?.message ?? e).slice(0, 160);
 
 /**
- * Метатеги одной статьи. Три вызова модели (варианты заголовков и описаний, проверка языка, карточка), до двух повторных —
- * когда годных вариантов мало. Поле, для которого годного варианта не нашлось, возвращается пустым (null): вызывающий
+ * Метатеги одной статьи. Четыре вызова модели (варианты заголовков и описаний, их вычитка, карточка, её вычитка), до четырёх
+ * повторных — когда годных вариантов мало или редактор забраковал все варианты поля карточки. Поле, для которого годного варианта не нашлось, возвращается пустым (null): вызывающий
  * берёт для него значение прежнего шага. Сбой первого вызова — исключение: шаг повторит очередь.
  */
 export async function meta2(I: M2In): Promise<M2Out> {
   const X = build(I);
   if (!X) throw new Error("метатеги по ключам: у статьи нет текста");
+  /* построение «запрос и близкий запрос» годится только с коротким названием («френч», «подовжене каре»): с длинным («дизайн нігтів френч») выходит набор ключей */
+  if (X.altq && X.altq.trim().split(/\s+/).length > 2) X.altq = null;
   const say = I.say ?? (() => undefined);
-  const model = I.model ?? M2_MODEL, model2 = I.model2 ?? M2_MODEL2, temp = I.temp ?? 0.8;
+  const model = I.model ?? M2_MODEL, model2 = I.model2 ?? M2_MODEL2, model3 = I.model3 ?? M2_MODEL3, temp = I.temp ?? 0.8;
   let cost = 0, calls = 0; const retry: string[] = [];
   const call: M2Call = async (spec, system, user, maxTokens, temperature) => { calls++; const r = await I.call(spec, system, user, maxTokens, temperature); cost += Number(r.cost ?? 0); return r; };
   const table = tableText(X), art = artText(X);
@@ -563,19 +692,9 @@ export async function meta2(I: M2In): Promise<M2Out> {
   }
   seo = dedupe(seo); h1 = dedupe(h1); desc = dedupe(desc);
 
-  /* 1в) проверка языка вторым редактором: вариант с языковой ошибкой проигрывает выбор, лучший по языку получает прибавку */
-  if (okT(seo).length + okT(h1).length + okT(desc).length > 0) {
-    try {
-      const allow = uniq([...X.forms.filter((x) => x.vol >= 50).map((x) => x.q), ...X.groups.filter((g) => !g.sub && g.kind !== "other" && g.vol >= 50).map((g) => g.qs[0])]).slice(0, 8);
-      const L = (name: string, cs: Cand[]) => `${name}:\n${okT(cs).map((x, i) => `${i + 1}. ${x.t}`).join("\n") || "—"}`;
-      const g = await call(model2, SYSG(X, allow), [L("ЗАГОЛОВКИ ДЛЯ ПОШУКУ (seo)", seo), L("ЗАГОЛОВКИ СТАТТІ (h1)", h1), L("ОПИСИ ДЛЯ ПОШУКУ (desc)", desc)].join("\n\n"), 900, 0.2);
-      for (const [f, list] of [["seo", seo], ["h1", h1], ["desc", desc]] as [string, Cand[]][]) {
-        const ok = okT(list); const j = g.json?.[f] ?? {};
-        for (const b of arr(j.bad)) { const x = ok[Number(typeof b === "object" && b ? b.n : b) - 1]; if (x) x.gate = cl(typeof b === "object" && b ? b.why : "").slice(0, 90) || "вада мови"; }
-        for (const n of arr(j.best)) { const x = ok[Number(n) - 1]; if (x && !x.gate) x.best = true; }
-      }
-    } catch (e) { if (isHard(e)) throw e; say(`проверка языка не удалась: ${msgOf(e)}`); }
-  }
+  /* 1в) вычитка вторым редактором: вариант с языковой ошибкой проигрывает выбор, лучший по языку получает прибавку */
+  try { await gate(X, call, model3, false, [["seo", seo], ["h1", h1], ["desc", desc]]); }
+  catch (e) { if (isHard(e)) throw e; say(`проверка языка не удалась: ${msgOf(e)}`); }
 
   /* 2) выбор: больше ключей таблицы; не то построение, что уже занято на сайте; не те слова, что у других статей той же темы */
   const sibs: M2Vals[] = Array.isArray(I.sib) ? I.sib : I.sib ? [I.sib] : []; const sibOf = (f: Field): string[] => sibs.map((s) => cl(s?.[f])).filter(Boolean);
@@ -601,6 +720,25 @@ export async function meta2(I: M2In): Promise<M2Out> {
     } catch (e) { if (isHard(e)) throw e; say(`повтор карточки не удался: ${msgOf(e)}`); }
   }
   og = dedupe(og); ogd = dedupe(ogd); xt = dedupe(xt); xd = dedupe(xd);
+  /* 3б) вычитка карточки: язык и спор с правилами статьи */
+  try { await gate(X, call, model3, true, [["og", og], ["ogd", ogd], ["xt", xt], ["xd", xd]]); }
+  catch (e) { if (isHard(e)) throw e; say(`проверка карточки не удалась: ${msgOf(e)}`); }
+  /* 3в) редактор забраковал все варианты какого-то поля: у карточки их два-четыре, поэтому ещё одна попытка с его замечаниями */
+  const allGated = (cs: Cand[]) => { const v = okT(cs); return v.length > 0 && v.every((c) => !!c.gate); };
+  if ([og, ogd, xt, xd].some(allGated)) {
+    const rem = (name: string, cs: Cand[]) => cs.map((x) => `- ${name} «${x.t}» (${x.t.length} зн.): ${x.bad.length ? x.bad.join("; ") : x.gate ? `зауваження редакторки: ${x.gate}` : "годиться"}`).join("\n");
+    let nw: { og: Cand[]; ogd: Cand[]; xt: Cand[]; xd: Cand[] } | null = null;
+    try {
+      const r = await call(model2, SYS2(X), `${user2}\n\nТвої попередні варіанти та зауваження до них:\n${rem("og_title", og)}\n${rem("og_desc", ogd)}\n${rem("x_title", xt)}\n${rem("x_desc", xd)}\n\n${again}`, 1500, Math.max(0.5, temp - 0.2));
+      const m = parse2(r.json); const had = new Set([...og, ...ogd, ...xt, ...xd].map((c) => low(c.t))); const fresh = (cs: Cand[]) => dedupe(cs).filter((c) => !had.has(low(c.t)));
+      nw = { og: fresh(m.og), ogd: fresh(m.ogd), xt: fresh(m.xt), xd: fresh(m.xd) }; retry.push("карточка после редактора");
+    } catch (e) { if (isHard(e)) throw e; say(`повтор карточки после редактора не удался: ${msgOf(e)}`); }
+    if (nw) {
+      try { await gate(X, call, model3, true, [["og", nw.og], ["ogd", nw.ogd], ["xt", nw.xt], ["xd", nw.xd]]); }
+      catch (e) { if (isHard(e)) throw e; say(`проверка повторной карточки не удалась: ${msgOf(e)}`); }
+      og = [...og, ...nw.og]; ogd = [...ogd, ...nw.ogd]; xt = [...xt, ...nw.xt]; xd = [...xd, ...nw.xd];
+    }
+  }
   const none = new Set<string>();
   const pOg = choose(X, "og", og, stateOf("og", I.prior), { taken: none, sib: sibOf("og"), avoid: [seoT, h1T] });
   const pOgd = choose(X, "ogd", ogd, stateOf("ogd", I.prior), { taken: none, sib: sibOf("ogd"), avoid: pDesc ? [pDesc.t] : [], top: 4 });
@@ -612,9 +750,13 @@ export async function meta2(I: M2In): Promise<M2Out> {
   const fb: string[] = [];
   if (!vals.xt && vals.og && vals.og.length <= LEN.xt[1]) { vals.xt = vals.og; fb.push("xt"); }
   if (!vals.xd && vals.ogd && vals.ogd.length <= LEN.xd[1]) { vals.xd = vals.ogd; fb.push("xd"); }
-  const doubt = ([["seo", pSeo], ["h1", pH1], ["desc", pDesc]] as [string, Cand | null][]).filter(([, c]) => c?.gate).map(([f, c]) => `${f}: ${c?.gate}`);
+  /* у карточки вариантов мало: если редактор забраковал все варианты поля, берём чистое значение парного поля, когда оно подходит по длине */
+  const pickOf: Record<Field, Cand | null> = { seo: pSeo, h1: pH1, desc: pDesc, og: pOg, ogd: pOgd, xt: pXt, xd: pXd };
+  const swap = (f: Field, from: Field) => { const a = pickOf[f], b = pickOf[from]; if (a?.gate && b && !b.gate && b.t.length >= LEN[f][0] && b.t.length <= LEN[f][1] && !check(X, f, b.t).length) { vals[f] = b.t; pickOf[f] = b; fb.push(`${f}←${from}`); } };
+  swap("xt", "og"); swap("xd", "ogd"); swap("og", "xt"); swap("ogd", "xd");
+  const doubt = M2_FIELDS.filter((f) => pickOf[f]?.gate && vals[f] === pickOf[f]?.t).map((f) => `${f}: ${pickOf[f]?.gate}`);
   const covN = (t: string | null) => (t ? X.groups.filter((g) => g.kind !== "other" && !g.sub && covers(X, t, g)).length : 0);
-  const brief = (cs: Cand[]) => cs.map((c) => ({ t: c.t, b: c.b, bad: c.bad, score: Number(c.score.toFixed(2)), why: c.why }));
+  const brief = (cs: Cand[]) => cs.map((c) => ({ t: c.t, b: c.b, bad: c.bad, score: Number(c.score.toFixed(2)), why: c.gate ? `${c.why} | редактор: ${c.gate}` : c.why }));
   return {
     vals, mv: { seo: pSeo?.b ?? "", h1: pH1?.b ?? "" }, fp: fpOf(X, vals), thing: X.thing, cost, calls, retry, fb, doubt,
     cov: { seo: covN(vals.seo), h1: covN(vals.h1), desc: covN(vals.desc) }, table,
@@ -632,7 +774,7 @@ export function m2Note(o: M2Out): string {
     `SEO-заголовок ${len("seo")} зн., ${o.vals.seo ? FORM_RU[formOf(o.vals.seo)] : "нет"}${o.mv.seo ? ` (вид ${o.mv.seo})` : ""}; заголовок статьи ${len("h1")} зн., ${o.vals.h1 ? FORM_RU[formOf(o.vals.h1)] : "нет"}${o.mv.h1 ? ` (вид ${o.mv.h1})` : ""}; описание ${len("desc")}; карточка ${len("og")}`,
     `ключей из таблицы: в SEO-заголовке ${o.cov.seo}, в заголовке статьи ${o.cov.h1}, в описании ${o.cov.desc}`,
     ...(o.doubt.length ? [`язык под сомнением: ${o.doubt.join("; ")}`] : []),
-    ...(o.fb.length ? [`карточка X взята из карточки Discover: ${o.fb.join(", ")}`] : []),
+    ...(o.fb.length ? [`поле карточки взято из парного поля: ${o.fb.join(", ")}`] : []),
     ...(miss.length ? [`без годного варианта: ${miss.join(", ")}`] : []),
   ].join(" | ");
 }
