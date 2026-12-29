@@ -73,6 +73,7 @@ export async function handleHealthUpdate(token: string, u: TgUpdate): Promise<vo
   const day = ymdIn(s.tz, now);
   const msgId = randomUUID();
   const prevWeight = r.entries.some((e) => e.kind === "weight") ? await lastWeightBefore(now) : null;
+  const dupes = await findDupes(day, now, r.entries);
   await prisma.hlEntry.createMany({
     data: r.entries.map((e, i) => ({
       day, at: now, kind: e.kind, title: e.title, amount: e.amount, unit: e.unit, kcal: e.kcal, protein: e.protein, fat: e.fat, carbs: e.carbs,
@@ -84,8 +85,38 @@ export async function handleHealthUpdate(token: string, u: TgUpdate): Promise<vo
 
   const lines = ["<b>Записал</b>", ...r.entries.map((e) => entryLine(e, prevWeight?.amount ?? null))];
   if (r.entries.some((e) => e.estimate)) lines.push("", "<i>≈ вес порции не взвешен, а оценён (по фото или как обычная порция): ошибка обычно 20–30 %. Точно будет с весом в граммах или с фото этикетки. Оценки по фото раз в день пересматривает разбор.</i>");
+  if (dupes.length) {
+    const hm = new Intl.DateTimeFormat("ru-RU", { timeZone: s.tz, hour: "2-digit", minute: "2-digit" });
+    lines.push("", "⚠️ <b>Похоже на дубль.</b> За последние 2 часа уже записано:", ...dupes.map((d) => `• ${hm.format(d.at)} ${esc(d.title)} — ${num(d.kcal)} ккал`), "Если это то же самое блюдо (фото и текст про одно), нажмите «Это дубль, удалить». Если это добавка или второй приём, ничего не делайте.");
+  }
   if (r.entries.some((e) => e.kind === "food" || e.kind === "drink")) lines.push("", await dayText(day, s));
-  await tgSend(token, chatId, lines.join("\n"), [[{ text: "✕ Удалить эту запись", callback_data: `del:${msgId}` }, { text: "Открыть день", url: appUrl(`/health?d=${day}`) }]]);
+  await tgSend(token, chatId, lines.join("\n"), [[{ text: dupes.length ? "✕ Это дубль, удалить" : "✕ Удалить эту запись", callback_data: `del:${msgId}` }, { text: "Открыть день", url: appUrl(`/health?d=${day}`) }]]);
+}
+
+const DUPE_WINDOW_MS = 2 * 60 * 60 * 1000;
+const STOP_STEMS = new Set(["отва", "варе", "свеж", "нату", "жаре", "запе", "туше", "дома", "обыч"]);
+
+/** Основы слов названия: первые 4 буквы слов от 4 букв, без способа приготовления. */
+function stems(title: string): Set<string> {
+  const out = new Set<string>();
+  for (const w of title.toLowerCase().replace(/ё/g, "е").split(/[^a-zа-я]+/)) {
+    if (w.length < 4) continue;
+    const st = w.slice(0, 4);
+    if (!STOP_STEMS.has(st)) out.add(st);
+  }
+  return out;
+}
+
+/** Еда за последние 2 часа из других сообщений с похожим названием: частый случай — фото и текст про одно блюдо. */
+async function findDupes(day: string, now: Date, entries: Parsed[]) {
+  const mine = new Set<string>();
+  for (const e of entries) if (e.kind === "food" || e.kind === "drink") for (const st of stems(e.title)) mine.add(st);
+  if (!mine.size) return [];
+  const recent = await prisma.hlEntry.findMany({
+    where: { day, kind: { in: ["food", "drink"] }, at: { gte: new Date(now.getTime() - DUPE_WINDOW_MS) } },
+    orderBy: { at: "asc" }, select: { title: true, kcal: true, at: true },
+  });
+  return recent.filter((x) => [...stems(x.title)].some((st) => mine.has(st)));
 }
 
 function entryLine(e: Parsed, prevWeight: number | null): string {
