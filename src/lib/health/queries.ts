@@ -1,15 +1,15 @@
 import { prisma } from "@/lib/db";
 
-export type DayTotals = { kcal: number; protein: number; fat: number; carbs: number; items: number; estimates: number };
+export type DayTotals = { kcal: number; protein: number; fat: number; carbs: number; sugar: number | null; fastCarbs: number | null; fiber: number | null; items: number; estimates: number };
 
 const eats = { kind: { in: ["food", "drink"] } };
 
 export async function dayTotals(day: string): Promise<DayTotals> {
   const [sum, estimates] = await Promise.all([
-    prisma.hlEntry.aggregate({ where: { day, ...eats }, _sum: { kcal: true, protein: true, fat: true, carbs: true }, _count: true }),
+    prisma.hlEntry.aggregate({ where: { day, ...eats }, _sum: { kcal: true, protein: true, fat: true, carbs: true, sugar: true, fastCarbs: true, fiber: true }, _count: true }),
     prisma.hlEntry.count({ where: { day, ...eats, estimate: true } }),
   ]);
-  return { kcal: sum._sum.kcal ?? 0, protein: sum._sum.protein ?? 0, fat: sum._sum.fat ?? 0, carbs: sum._sum.carbs ?? 0, items: sum._count, estimates };
+  return { kcal: sum._sum.kcal ?? 0, protein: sum._sum.protein ?? 0, fat: sum._sum.fat ?? 0, carbs: sum._sum.carbs ?? 0, sugar: sum._sum.sugar, fastCarbs: sum._sum.fastCarbs, fiber: sum._sum.fiber, items: sum._count, estimates };
 }
 
 /** Итоги по дням за период: калории и БЖУ, последний вес дня. */

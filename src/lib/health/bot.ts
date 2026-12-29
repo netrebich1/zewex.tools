@@ -4,6 +4,7 @@ import { appUrl, esc, tgAnswerCallback, tgDownload, tgSend, type TgMessage, type
 import { hlSettings } from "./access";
 import { parseMessage, type Parsed } from "./ai";
 import { fmtDay, num, ymdIn } from "./day";
+import { BASIS } from "./nutrients";
 import { dayTotals, lastWeightBefore } from "./queries";
 
 /**
@@ -18,7 +19,8 @@ type HlMessage = TgMessage & { photo?: { file_id: string; file_size?: number; wi
 const HELP = [
   "<b>Что присылать</b>",
   "• Еду текстом: «гречка 180 г, куриная грудка 150 г». С граммами подсчёт точный.",
-  "• Фото тарелки, лучше с подписью: «курица с рисом». Без веса порция оценивается на глаз.",
+  "• Фото тарелки, лучше с подписью: «курица с рисом». Без веса порция оценивается по фото с ошибкой 20–30 %.",
+  "• Фото этикетки или упаковки: вес и состав беру с неё.",
   "• Вес: «вес 96,4».",
   "• Добавки: «креатин 5 г, витамин D 2000».",
   "• Самочувствие: «после обеда клонило в сон», «болит колено».",
@@ -74,12 +76,14 @@ export async function handleHealthUpdate(token: string, u: TgUpdate): Promise<vo
   await prisma.hlEntry.createMany({
     data: r.entries.map((e, i) => ({
       day, at: now, kind: e.kind, title: e.title, amount: e.amount, unit: e.unit, kcal: e.kcal, protein: e.protein, fat: e.fat, carbs: e.carbs,
+      sugar: e.sugar, fastCarbs: e.fastCarbs, fiber: e.fiber, satFat: e.satFat, proteinFull: e.proteinFull, quality: e.quality, basis: e.basis, micro: e.micro ?? undefined,
+      photoId: i === 0 && photo ? photo.file_id : null,
       estimate: e.estimate, source: image ? "photo" : "text", msgId, raw: i === 0 ? text || null : null, costUsd: i === 0 ? r.costUsd || null : null,
     })),
   });
 
   const lines = ["<b>Записал</b>", ...r.entries.map((e) => entryLine(e, prevWeight?.amount ?? null))];
-  if (r.entries.some((e) => e.estimate)) lines.push("", "<i>≈ порция оценена на глаз. Напишите вес в граммах, и я пересчитаю: удалите запись кнопкой и пришлите заново.</i>");
+  if (r.entries.some((e) => e.estimate)) lines.push("", "<i>≈ вес порции не взвешен, а оценён (по фото или как обычная порция): ошибка обычно 20–30 %. Точно будет с весом в граммах или с фото этикетки. Оценки по фото раз в день пересматривает разбор.</i>");
   if (r.entries.some((e) => e.kind === "food" || e.kind === "drink")) lines.push("", await dayText(day, s));
   await tgSend(token, chatId, lines.join("\n"), [[{ text: "✕ Удалить эту запись", callback_data: `del:${msgId}` }, { text: "Открыть день", url: appUrl(`/health?d=${day}`) }]]);
 }
@@ -87,7 +91,8 @@ export async function handleHealthUpdate(token: string, u: TgUpdate): Promise<vo
 function entryLine(e: Parsed, prevWeight: number | null): string {
   const portion = e.amount != null ? ` · ${num(e.amount, 1)} ${esc(e.unit ?? "")}`.trimEnd() : "";
   if (e.kind === "food" || e.kind === "drink") {
-    return `${ICON[e.kind]} ${e.estimate ? "≈ " : ""}${esc(e.title)}${portion} — <b>${num(e.kcal)} ккал</b>, Б ${num(e.protein)} · Ж ${num(e.fat)} · У ${num(e.carbs)}`;
+    const how = e.estimate && e.basis ? ` <i>(${BASIS[e.basis]})</i>` : "";
+    return `${ICON[e.kind]} ${e.estimate ? "≈ " : ""}${esc(e.title)}${portion}${how} — <b>${num(e.kcal)} ккал</b>, Б ${num(e.protein)} · Ж ${num(e.fat)} · У ${num(e.carbs)}`;
   }
   if (e.kind === "weight") {
     const diff = e.amount != null && prevWeight != null ? e.amount - prevWeight : null;
@@ -116,7 +121,8 @@ async function dayText(day: string, s: Goals): Promise<string> {
     goalLine("Жиры", t.fat, s.fatGoal, " г"),
     goalLine("Углеводы", t.carbs, s.carbsGoal, " г"),
   ];
-  if (t.estimates) lines.push(`<i>На глаз: ${t.estimates} из ${t.items} записей.</i>`);
+  if (t.sugar != null || t.fiber != null) lines.push(`Сахара ${num(t.sugar ?? 0)} г · быстрые углеводы ${num(t.fastCarbs ?? 0)} г · клетчатка ${num(t.fiber ?? 0)} г`);
+  if (t.estimates) lines.push(`<i>Вес оценён, а не взвешен: ${t.estimates} из ${t.items} записей.</i>`);
   return lines.join("\n");
 }
 

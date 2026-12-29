@@ -6,6 +6,7 @@ import { dayTotals, daysSummary, whoopDays } from "@/lib/health/queries";
 import { deleteHealthEntry } from "@/actions/health";
 import { TkForm } from "@/components/tasks/TkForm";
 import { Card } from "@/components/ui";
+import { QUALITY } from "@/lib/health/nutrients";
 
 export const dynamic = "force-dynamic";
 
@@ -62,7 +63,8 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
               {w.workouts.map((x, i) => <p key={i} className="mt-1">🎾 {x.sport ?? "тренировка"}{x.minutes != null && ` · ${x.minutes} мин`}{x.strain != null && ` · нагрузка ${num(x.strain, 1)}`}{x.avgHr != null && ` · средний пульс ${x.avgHr}`}{x.kcal != null && ` · ${num(x.kcal)} ккал`}</p>)}
             </div>
           )}
-          {totals.estimates > 0 && <p className="help mb-3">Порция оценена на глаз в {totals.estimates} из {totals.items} записей о еде: итог дня приблизительный.</p>}
+          {(totals.sugar != null || totals.fiber != null) && <p className="mb-3 text-[13px]">Сахара <b>{num(totals.sugar ?? 0)} г</b> · быстрые углеводы <b>{num(totals.fastCarbs ?? 0)} г</b> · клетчатка <b>{num(totals.fiber ?? 0)} г</b></p>}
+          {totals.estimates > 0 && <p className="help mb-3">Вес порции оценён, а не взвешен, в {totals.estimates} из {totals.items} записей о еде: итог дня приблизительный (ошибка таких записей обычно 20–30 %).</p>}
           {entries.length ? (
             <div className="divide-y divide-line/70">
               {entries.map((e) => (
@@ -70,7 +72,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
                   <span className="help w-12 shrink-0 tabular-nums">{timeIn(s.tz, e.at)}</span>
                   <div className="min-w-0 flex-1">
                     <p className="text-[14px] font-medium">{e.estimate ? "≈ " : ""}{e.title}{e.amount != null && <span className="help font-normal"> · {num(e.amount, 1)} {e.unit ?? ""}</span>}</p>
-                    <p className="help">{KIND[e.kind] ?? e.kind}{e.kcal != null && <> · {num(e.kcal)} ккал · Б {num(e.protein)} · Ж {num(e.fat)} · У {num(e.carbs)}</>}{e.source === "photo" && " · по фото"}</p>
+                    <p className="help">{KIND[e.kind] ?? e.kind}{e.kcal != null && <> · {num(e.kcal)} ккал · Б {num(e.protein)} · Ж {num(e.fat)} · У {num(e.carbs)}</>}{e.quality && <> · {QUALITY[e.quality as keyof typeof QUALITY] ?? e.quality}</>}{e.sugar != null && <> · сахара {num(e.sugar)} · клетчатка {num(e.fiber ?? 0)}</>}{e.source === "photo" && " · по фото"}{e.checked && " · пересмотрено"}</p>
                   </div>
                   <TkForm action={deleteHealthEntry} hidden={{ id: e.id }} confirm={`Удалить запись «${e.title}»?`} inline><button type="submit" className="text-muted hover:text-danger text-[13px] px-1" title="Удалить запись">✕</button></TkForm>
                 </div>

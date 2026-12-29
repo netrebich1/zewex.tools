@@ -42,7 +42,9 @@ async function main() {
         kcal: Math.round(eats.reduce((x, e) => x + (e.kcal ?? 0), 0)), protein: r1(eats.reduce((x, e) => x + (e.protein ?? 0), 0)),
         fat: r1(eats.reduce((x, e) => x + (e.fat ?? 0), 0)), carbs: r1(eats.reduce((x, e) => x + (e.carbs ?? 0), 0)),
         estimated: eats.filter((e) => e.estimate).length, imported: eats.some((e) => e.source === "import"),
-        items: eats.map((e) => ({ time: e.at.toISOString().slice(11, 16) + "Z", title: e.title, amount: e.amount, unit: e.unit, kcal: e.kcal, protein: e.protein })),
+        sugar: r1(eats.reduce((x, e) => x + (e.sugar ?? 0), 0)), fastCarbs: r1(eats.reduce((x, e) => x + (e.fastCarbs ?? 0), 0)), fiber: r1(eats.reduce((x, e) => x + (e.fiber ?? 0), 0)), satFat: r1(eats.reduce((x, e) => x + (e.satFat ?? 0), 0)), proteinFull: r1(eats.reduce((x, e) => x + (e.proteinFull ?? 0), 0)),
+        kcalByQuality: { whole: Math.round(eats.filter((e) => e.quality === "whole").reduce((x, e) => x + (e.kcal ?? 0), 0)), processed: Math.round(eats.filter((e) => e.quality === "processed").reduce((x, e) => x + (e.kcal ?? 0), 0)), junk: Math.round(eats.filter((e) => e.quality === "junk").reduce((x, e) => x + (e.kcal ?? 0), 0)), notRated: Math.round(eats.filter((e) => !e.quality).reduce((x, e) => x + (e.kcal ?? 0), 0)) },
+        items: eats.map((e) => ({ id: e.id, msgId: e.msgId, time: e.at.toISOString().slice(11, 16) + "Z", title: e.title, amount: e.amount, unit: e.unit, kcal: e.kcal, protein: e.protein, fat: e.fat, carbs: e.carbs, sugar: e.sugar, fastCarbs: e.fastCarbs, fiber: e.fiber, satFat: e.satFat, proteinFull: e.proteinFull, quality: e.quality, basis: e.basis, micro: e.micro, estimate: e.estimate, checked: e.checked, source: e.source, hasPhoto: !!e.photoId })),
       };
     }
     const weight = es.filter((e) => e.kind === "weight").pop();

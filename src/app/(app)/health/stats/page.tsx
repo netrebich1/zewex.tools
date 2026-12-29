@@ -4,6 +4,7 @@ import { requireHealth, hlSettings } from "@/lib/health/access";
 import { addDays, num, ymdIn } from "@/lib/health/day";
 import { Card } from "@/components/ui";
 import { Chart } from "@/components/health/Chart";
+import { MICRO, QUALITY } from "@/lib/health/nutrients";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +32,9 @@ type Day = {
   /** Расход незавершённых суток на момент последнего сбора (сегодня) */
   outNow: number | null;
   wk: { name: string; min: number; kcal: number }[];
+  /** Качество еды: есть ли оценка, граммы за день, калории по классам продуктов, микроэлементы (еда и добавки) */
+  rated: boolean; sugar: number; fastC: number; fiber: number; satFat: number; protFull: number;
+  q: Record<string, number>; micro: Record<string, number>;
 };
 
 /** Дашборд «Здоровья»: Whoop (восстановление, сон, нагрузка, расход), питание и вес за период. Только владелец раздела. */
@@ -43,15 +47,17 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
   const first = await prisma.hlWhoop.findFirst({ where: { kind: "cycle" }, orderBy: { day: "asc" }, select: { day: true } });
   const from = period[2] ? addDays(today, -(period[2] - 1)) : first?.day ?? addDays(today, -89);
 
-  const [whoop, entries] = await Promise.all([
+  const [whoop, entries, allTime] = await Promise.all([
     prisma.hlWhoop.findMany({ where: { day: { gte: from }, kind: { not: "body" } }, orderBy: { start: "asc" } }),
-    prisma.hlEntry.findMany({ where: { day: { gte: from }, kind: { in: ["food", "drink", "weight"] } }, orderBy: { at: "asc" }, select: { day: true, kind: true, title: true, amount: true, kcal: true, protein: true } }),
+    prisma.hlEntry.findMany({ where: { day: { gte: from }, kind: { in: ["food", "drink", "weight", "supplement"] } }, orderBy: { at: "asc" }, select: { day: true, kind: true, title: true, amount: true, kcal: true, protein: true, sugar: true, fastCarbs: true, fiber: true, satFat: true, proteinFull: true, quality: true, micro: true } }),
+    // Вся история расхода: по ней считается личный уровень покоя.
+    prisma.hlWhoop.findMany({ where: { kind: { in: ["cycle", "workout"] } }, select: { day: true, kind: true, kcal: true, end: true } }),
   ]);
 
   const days: Day[] = [];
   const map = new Map<string, Day>();
   for (let d = from; d <= today; d = addDays(d, 1)) {
-    const x: Day = { day: d, worn: false, recovery: null, hrv: null, rhr: null, sleepMin: null, deep: null, rem: null, light: null, needMin: null, perf: null, strain: null, out: null, workoutKcal: 0, eaten: null, protein: null, partial: false, weight: null, minutes: {}, outNow: null, wk: [] };
+    const x: Day = { day: d, worn: false, recovery: null, hrv: null, rhr: null, sleepMin: null, deep: null, rem: null, light: null, needMin: null, perf: null, strain: null, out: null, workoutKcal: 0, eaten: null, protein: null, partial: false, weight: null, minutes: {}, outNow: null, wk: [], rated: false, sugar: 0, fastC: 0, fiber: 0, satFat: 0, protFull: 0, q: {}, micro: {} };
     days.push(x); map.set(d, x);
   }
   for (const w of whoop) {
@@ -75,9 +81,30 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
   for (const e of entries) {
     const d = map.get(e.day);
     if (!d) continue;
+    for (const [k, v] of Object.entries(obj(e.micro))) { const x = n0(v); if (x != null) d.micro[k] = (d.micro[k] ?? 0) + x; }
+    if (e.kind === "supplement") continue;
+    if (e.kind !== "weight") {
+      if (e.quality || e.sugar != null || e.fiber != null) d.rated = true;
+      d.sugar += e.sugar ?? 0; d.fastC += e.fastCarbs ?? 0; d.fiber += e.fiber ?? 0; d.satFat += e.satFat ?? 0; d.protFull += e.proteinFull ?? 0;
+      const qk = e.quality ?? "none"; d.q[qk] = (d.q[qk] ?? 0) + (e.kcal ?? 0);
+    }
     if (e.kind === "weight") d.weight = e.amount;
     else { d.eaten = (d.eaten ?? 0) + (e.kcal ?? 0); d.protein = (d.protein ?? 0) + (e.protein ?? 0); if (/неполный/.test(e.title)) d.partial = true; }
   }
+
+  // Уровень покоя: расход вне тренировок в самые спокойные 10 % завершённых суток за всю историю. Всё, что выше, считаем движением.
+  const restAll = new Map<string, { out: number; wk: number }>();
+  for (const w of allTime) {
+    const x = restAll.get(w.day) ?? { out: 0, wk: 0 };
+    if (w.kind === "cycle") { if (w.end && (w.kcal ?? 0) > 1200) x.out = w.kcal as number; } else x.wk += w.kcal ?? 0;
+    restAll.set(w.day, x);
+  }
+  const restVals = [...restAll.values()].filter((x) => x.out > 0).map((x) => x.out - x.wk).sort((a, b) => a - b);
+  const restBase = restVals.length >= 20 ? Math.round(restVals[Math.floor(restVals.length * 0.1)]) : null;
+  const other = (d: Day) => (d.out == null ? null : Math.max(0, d.out - d.workoutKcal));
+  const move = (d: Day) => { const o = other(d); return o == null || restBase == null ? null : Math.max(0, o - restBase); };
+  const rest = (d: Day) => { const o = other(d); return o == null ? null : restBase == null ? o : Math.min(o, restBase); };
+  const ratedDays = days.filter((d) => d.rated && d.day < today);
 
   // Короткий период — по дням, длинный — по неделям (средние; минуты тренировок — сумма).
   const weekly = days.length > 100;
@@ -135,13 +162,13 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
       </div>
 
       <div className="mb-4">
-        <Card title="Баланс по дням" description="Расход за сутки по Whoop (тренировки отдельно, остальное — базовый обмен и движение) против съеденного. Минус — дефицит, плюс — профицит. Считается только для завершённых суток с полной записью еды.">
+        <Card title="Баланс по дням" description="Расход за сутки по Whoop против съеденного: тренировки, движение вне тренировок (расход сверх твоего уровня покоя) и покой. Минус — дефицит, плюс — профицит. Считается только для завершённых суток с полной записью еды.">
           {bal7.length > 0 && (
             <p className="mb-3 text-[13px]">За последние 7 завершённых дней посчитано дней: <b>{bal7.length}</b>. Сумма: <b className={sum(bal7) < 0 ? "text-ok" : "text-danger"}>{sum(bal7) > 0 ? "+" : "−"}{num(Math.abs(sum(bal7)))} ккал</b>, в среднем {sum(bal7) > 0 ? "+" : "−"}{num(Math.abs(sum(bal7) / bal7.length))} в день. По расчёту это около {num(Math.abs(sum(bal7)) / 7700, 2)} кг {sum(bal7) < 0 ? "жира в минус" : "в плюс"}.</p>
           )}
           <div className="overflow-x-auto">
             <table className="w-full text-[13px] tabular-nums">
-              <thead><tr className="help text-left"><th className="py-1 pr-2 font-normal">День</th><th className="py-1 pr-2 text-right font-normal">Восст.</th><th className="py-1 pr-2 font-normal">Тренировки и активности</th><th className="py-1 pr-2 text-right font-normal">Тренировки</th><th className="py-1 pr-2 text-right font-normal">Остальное</th><th className="py-1 pr-2 text-right font-normal">Расход всего</th><th className="py-1 pr-2 text-right font-normal">Съедено</th><th className="py-1 pr-2 text-right font-normal">Баланс</th><th className="py-1 font-normal">Оценка</th></tr></thead>
+              <thead><tr className="help text-left"><th className="py-1 pr-2 font-normal">День</th><th className="py-1 pr-2 text-right font-normal">Восст.</th><th className="py-1 pr-2 font-normal">Тренировки и активности</th><th className="py-1 pr-2 text-right font-normal">Тренировки</th><th className="py-1 pr-2 text-right font-normal">Движение</th><th className="py-1 pr-2 text-right font-normal">Покой</th><th className="py-1 pr-2 text-right font-normal">Расход всего</th><th className="py-1 pr-2 text-right font-normal">Съедено</th><th className="py-1 pr-2 text-right font-normal">Баланс</th><th className="py-1 font-normal">Оценка</th></tr></thead>
               <tbody>
                 {balDays.map((d) => {
                   const b = bal(d);
@@ -153,7 +180,8 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
                       <td className={`py-1.5 pr-2 text-right ${d.recovery == null ? "" : d.recovery >= 67 ? "text-ok" : d.recovery >= 34 ? "text-warn" : "text-danger"}`}>{d.recovery == null ? "—" : `${num(d.recovery)}%`}</td>
                       <td className="py-1.5 pr-2">{d.wk.length ? d.wk.map((w) => `${w.name} ${w.min} мин · ${num(w.kcal)} ккал`).join("; ") : d.worn ? <span className="help">без тренировок</span> : <span className="help">браслет не носился</span>}</td>
                       <td className="py-1.5 pr-2 text-right">{out == null ? "—" : num(d.workoutKcal)}</td>
-                      <td className="py-1.5 pr-2 text-right">{out == null ? "—" : num(Math.max(0, out - d.workoutKcal))}</td>
+                      <td className="py-1.5 pr-2 text-right">{d.out == null ? "—" : num(move(d))}</td>
+                      <td className="py-1.5 pr-2 text-right">{d.out == null ? "—" : num(rest(d))}</td>
                       <td className="py-1.5 pr-2 text-right font-medium">{out == null ? "—" : num(out)}{isToday && d.out == null && out != null ? <span className="help"> на сейчас</span> : null}</td>
                       <td className="py-1.5 pr-2 text-right">{d.eaten == null ? "—" : num(d.eaten)}</td>
                       <td className={`py-1.5 pr-2 text-right font-semibold ${b == null ? "" : b < -700 ? "text-danger" : b < -100 ? "text-ok" : b > 100 ? "text-danger" : ""}`}>{b == null ? "—" : `${b > 0 ? "+" : "−"}${num(Math.abs(b))}`}</td>
@@ -168,9 +196,9 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
-        <Card title="Расход и съеденное, ккал" description="Столбец — расход за сутки по Whoop: тренировки и всё остальное (базовый обмен и движение). Линия — съедено по дневнику, только полные дни.">
+        <Card title="Расход и съеденное, ккал" description={`Столбец — расход за сутки по Whoop: покой${restBase ? ` (твой уровень ${restBase} ккал)` : ""}, движение вне тренировок и тренировки. Линия — съедено по дневнику, только полные дни.`}>
           <Chart labels={labels} unit="ккал"
-            bars={[{ name: "Остальной расход", color: C.blue, values: buckets.map((b) => { const o = avg(b.items.map((d) => d.out)); return o == null ? null : Math.max(0, o - (avg(b.items.filter((d) => d.out != null).map((d) => d.workoutKcal)) ?? 0)); }) }, { name: "Тренировки", color: C.orange, values: buckets.map((b) => (avg(b.items.map((d) => d.out)) == null ? null : avg(b.items.filter((d) => d.out != null).map((d) => d.workoutKcal)))) }]}
+            bars={[{ name: "Покой", color: C.blue, values: pick(rest) }, { name: "Движение вне тренировок", color: C.aqua, values: pick(move) }, { name: "Тренировки", color: C.orange, values: pick((d) => (d.out == null ? null : d.workoutKcal)) }]}
             lines={[{ name: "Съедено", color: C.violet, values: pick(full) }]}
             refs={s.kcalGoal ? [{ value: s.kcalGoal, label: `цель ${s.kcalGoal}` }] : []} />
         </Card>
@@ -196,6 +224,52 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
         </Card>
         <Card title="Вес, кг" description="Взвешивания из дневника. Пишите боту «вес 88,4» утром натощак.">
           <Chart labels={labels} unit="кг" digits={1} min="auto" height={160} lines={[{ name: "Вес", color: C.blue, values: buckets.map((b) => { const w = b.items.filter((d) => d.weight != null); return w.length ? w[w.length - 1].weight : null; }) }]} refs={s.weightGoal ? [{ value: s.weightGoal, label: `цель ${num(s.weightGoal, 1)}` }] : []} />
+        </Card>
+      </div>
+
+      <h2 className="mb-2 mt-6 text-lg font-semibold">Качество еды</h2>
+      <p className="help mb-3">Оценка модели по типичному составу продуктов, а не лабораторный замер. Дней с оценкой за период: {ratedDays.length}. Записи до 29.12.2026 и перенесённые из FatSecret без оценки.</p>
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Card title="Откуда калории, ккал" description="Цельная еда — мясо, рыба, яйца, крупы, овощи, фрукты, орехи. Обработанная — хлеб, макароны, сыр, колбасы, соусы. Сладости и фастфуд — включая выпечку, сладкие напитки и алкоголь.">
+          <Chart labels={labels} unit="ккал"
+            bars={[{ name: QUALITY.whole, color: C.aqua, values: pick((d) => (d.rated ? d.q.whole ?? 0 : null)) }, { name: QUALITY.processed, color: C.yellow, values: pick((d) => (d.rated ? d.q.processed ?? 0 : null)) }, { name: QUALITY.junk, color: C.orange, values: pick((d) => (d.rated ? d.q.junk ?? 0 : null)) }, { name: "Без оценки", color: C.violet, values: pick((d) => (d.rated ? d.q.none ?? 0 : null)) }]} />
+        </Card>
+        <Card title="Сахара, быстрые углеводы и клетчатка, г" description="Ориентиры на день: сахара до 50 г, клетчатка от 30 г. Быстрые углеводы — сахара плюс белая мука, белый рис, сладости и выпечка.">
+          <Chart labels={labels} unit="г" lines={[{ name: "Быстрые углеводы", color: C.yellow, values: pick((d) => (d.rated ? d.fastC : null)) }, { name: "Сахара", color: C.orange, values: pick((d) => (d.rated ? d.sugar : null)) }, { name: "Клетчатка", color: C.aqua, values: pick((d) => (d.rated ? d.fiber : null)) }]} />
+        </Card>
+        <Card title="Белок по качеству, г" description="Полноценный — из мяса, птицы, рыбы, яиц, молочных продуктов, сои и протеина: в нём все нужные аминокислоты. Остальной — из круп, хлеба, орехов и овощей.">
+          <Chart labels={labels} unit="г"
+            bars={[{ name: "Полноценный", color: C.blue, values: pick((d) => (d.rated ? d.protFull : null)) }, { name: "Остальной", color: C.yellow, values: pick((d) => (d.rated && d.protein != null ? Math.max(0, d.protein - d.protFull) : null)) }]}
+            refs={s.proteinGoal ? [{ value: s.proteinGoal, label: `цель ${s.proteinGoal}` }] : []} />
+        </Card>
+        <Card title="Микроэлементы, в среднем в день" description="Еда и добавки вместе, по завершённым дням с оценкой. Ориентир — суточная норма для взрослого мужчины; у натрия это потолок.">
+          {ratedDays.length ? (
+            <table className="w-full text-[13px] tabular-nums">
+              <thead><tr className="help text-left"><th className="py-1 pr-2 font-normal">Нутриент</th><th className="py-1 pr-2 text-right font-normal">В день</th><th className="py-1 pr-2 text-right font-normal">Ориентир</th><th className="py-1 pr-2 text-right font-normal">%</th><th className="py-1 font-normal" style={{ width: "34%" }} /></tr></thead>
+              <tbody>
+                {MICRO.map((m) => {
+                  const v = sum(ratedDays.map((d) => d.micro[m.key])) / ratedDays.length;
+                  const pct = (v / m.norm) * 100;
+                  const lim = "limit" in m;
+                  const state = lim ? (pct > 100 ? "выше потолка" : "в пределах") : pct >= 90 ? "хватает" : pct >= 60 ? "маловато" : "мало";
+                  return (
+                    <tr key={m.key} className="border-t border-line/50">
+                      <td className="py-1.5 pr-2">{m.name}</td>
+                      <td className="py-1.5 pr-2 text-right">{num(v, v < 20 ? 1 : 0)} {m.unit}</td>
+                      <td className="py-1.5 pr-2 text-right">{lim ? "до " : ""}{m.norm} {m.unit}</td>
+                      <td className="py-1.5 pr-2 text-right font-medium">{num(pct)}%</td>
+                      <td className="py-1.5">
+                        <div className="flex items-center gap-2">
+                          <div className="h-2 flex-1 overflow-hidden rounded-sm bg-line/40"><div className="h-2 rounded-sm" style={{ width: `${Math.min(100, pct)}%`, background: C.blue }} /></div>
+                          <span className="help w-24 shrink-0">{state}</span>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : <p className="help py-6 text-center">Пока нет завершённых дней с оценкой качества. Появятся после первого полного дня записей.</p>}
         </Card>
       </div>
 

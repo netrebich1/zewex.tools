@@ -4482,6 +4482,22 @@ model HlEntry {
   protein   Float?
   fat       Float?
   carbs     Float?
+  /// Качество еды (оценка модели на порцию, lib/health/nutrients.ts): все сахара, быстрые углеводы, клетчатка, насыщенные жиры, полноценный белок, г
+  sugar       Float?
+  fastCarbs   Float?
+  fiber       Float?
+  satFat      Float?
+  proteinFull Float?
+  /// whole | processed | junk
+  quality     String?  @db.VarChar(10)
+  /// Откуда вес порции: weighed | label | photo | typical
+  basis       String?  @db.VarChar(10)
+  /// Микроэлементы порции или добавки: { vitD: мкг, calcium: мг, ... }
+  micro       Json?
+  /// file_id фото в Telegram (у первой записи сообщения): по нему разбор пересматривает порции
+  photoId     String?  @db.VarChar(200)
+  /// true — запись пересмотрена ежедневным разбором
+  checked     Boolean  @default(false)
   /// true — порция оценена на глаз (по фото или без названного веса)
   estimate  Boolean  @default(false)
   /// text | photo
