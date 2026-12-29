@@ -35,7 +35,13 @@ type Day = {
   /** Качество еды: есть ли оценка, граммы за день, калории по классам продуктов, микроэлементы (еда и добавки) */
   rated: boolean; sugar: number; fastC: number; fiber: number; satFat: number; protFull: number;
   q: Record<string, number>; micro: Record<string, number>;
+  /** Откуда набралось: расход тренировок по видам, сахара и быстрые углеводы по продуктам, микроэлементы по продуктам и добавкам */
+  kcalBy: Record<string, number>; sugarSrc: Record<string, number>; fastSrc: Record<string, number>; microSrc: Record<string, Record<string, number>>;
 };
+const add = (rec: Record<string, number>, k: string, v: number) => { if (v > 0) rec[k] = (rec[k] ?? 0) + v; };
+const merge = (recs: Record<string, number>[]) => { const out: Record<string, number> = {}; for (const r of recs) for (const [k, v] of Object.entries(r)) add(out, k, v); return out; };
+const top = (rec: Record<string, number>, n: number) => Object.entries(rec).sort((a, b) => b[1] - a[1]).slice(0, n);
+const g1 = (v: number) => num(v, v < 10 ? 1 : 0);
 
 /** Дашборд «Здоровья»: Whoop (восстановление, сон, нагрузка, расход), питание и вес за период. Только владелец раздела. */
 export default async function HealthStats({ searchParams }: { searchParams: Promise<{ p?: string }> }) {
@@ -57,7 +63,7 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
   const days: Day[] = [];
   const map = new Map<string, Day>();
   for (let d = from; d <= today; d = addDays(d, 1)) {
-    const x: Day = { day: d, worn: false, recovery: null, hrv: null, rhr: null, sleepMin: null, deep: null, rem: null, light: null, needMin: null, perf: null, strain: null, out: null, workoutKcal: 0, eaten: null, protein: null, partial: false, weight: null, minutes: {}, outNow: null, wk: [], rated: false, sugar: 0, fastC: 0, fiber: 0, satFat: 0, protFull: 0, q: {}, micro: {} };
+    const x: Day = { day: d, worn: false, recovery: null, hrv: null, rhr: null, sleepMin: null, deep: null, rem: null, light: null, needMin: null, perf: null, strain: null, out: null, workoutKcal: 0, eaten: null, protein: null, partial: false, weight: null, minutes: {}, outNow: null, wk: [], rated: false, sugar: 0, fastC: 0, fiber: 0, satFat: 0, protFull: 0, q: {}, micro: {}, kcalBy: {}, sugarSrc: {}, fastSrc: {}, microSrc: {} };
     days.push(x); map.set(d, x);
   }
   for (const w of whoop) {
@@ -75,16 +81,21 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
       const g = group(w.sport);
       d.minutes[g] = (d.minutes[g] ?? 0) + (w.end ? (w.end.getTime() - w.start.getTime()) / 60_000 : 0);
       d.workoutKcal += w.kcal ?? 0;
+      add(d.kcalBy, g, w.kcal ?? 0);
       d.wk.push({ name: SPORT[w.sport ?? ""] ?? w.sport ?? "Тренировка", min: w.end ? Math.round((w.end.getTime() - w.start.getTime()) / 60_000) : 0, kcal: Math.round(w.kcal ?? 0) });
     }
   }
+  const suppTitles = new Set<string>();
   for (const e of entries) {
     const d = map.get(e.day);
     if (!d) continue;
-    for (const [k, v] of Object.entries(obj(e.micro))) { const x = n0(v); if (x != null) d.micro[k] = (d.micro[k] ?? 0) + x; }
+    const title = e.title.trim().toLowerCase();
+    if (e.kind === "supplement") suppTitles.add(title);
+    for (const [k, v] of Object.entries(obj(e.micro))) { const x = n0(v); if (x != null) { d.micro[k] = (d.micro[k] ?? 0) + x; add((d.microSrc[k] ??= {}), title, x); } }
     if (e.kind === "supplement") continue;
     if (e.kind !== "weight") {
       if (e.quality || e.sugar != null || e.fiber != null) d.rated = true;
+      add(d.sugarSrc, title, e.sugar ?? 0); add(d.fastSrc, title, e.fastCarbs ?? 0);
       d.sugar += e.sugar ?? 0; d.fastC += e.fastCarbs ?? 0; d.fiber += e.fiber ?? 0; d.satFat += e.satFat ?? 0; d.protFull += e.proteinFull ?? 0;
       const qk = e.quality ?? "none"; d.q[qk] = (d.q[qk] ?? 0) + (e.kcal ?? 0);
     }
@@ -105,6 +116,11 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
   const move = (d: Day) => { const o = other(d); return o == null || restBase == null ? null : Math.max(0, o - restBase); };
   const rest = (d: Day) => { const o = other(d); return o == null ? null : restBase == null ? o : Math.min(o, restBase); };
   const ratedDays = days.filter((d) => d.rated && d.day < today);
+  // Подсказки графиков: откуда сахара и быстрые углеводы, сколько калорий ушло на тренировки.
+  const srcNote = (name: string, rec: Record<string, number>) => { const t = top(rec, 5); const rest = Object.keys(rec).length - t.length; return t.length ? [`${name}:`, ...t.map(([k, v]) => `${k} — ${g1(v)} г`), ...(rest > 0 ? [`и ещё ${rest}`] : [])] : []; };
+  const sugarAll = merge(days.filter((d) => d.rated).map((d) => d.sugarSrc)), fastAll = merge(days.filter((d) => d.rated).map((d) => d.fastSrc));
+  const sugarTotal = sum(Object.values(sugarAll)), fastTotal = sum(Object.values(fastAll));
+  const srcRows = top(merge([sugarAll, fastAll]), 100).map(([k]) => ({ title: k, sugar: sugarAll[k] ?? 0, fast: fastAll[k] ?? 0 })).sort((a, b) => b.fast + b.sugar - (a.fast + a.sugar)).slice(0, 10);
 
   // Короткий период — по дням, длинный — по неделям (средние; минуты тренировок — сумма).
   const weekly = days.length > 100;
@@ -219,8 +235,8 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
         <Card title="Пульс покоя, уд/мин" description="Рост на несколько ударов подряд несколько дней — признак усталости, недосыпа или начала болезни.">
           <Chart labels={labels} unit="уд/мин" digits={0} min="auto" height={160} lines={[{ name: "Пульс покоя", color: C.crit, values: pick((d) => d.rhr) }]} />
         </Card>
-        <Card title="Тренировки, минут" description={weekly ? "Сумма минут за неделю по видам." : "Минуты за день по видам."}>
-          <Chart labels={labels} unit="мин" bars={GROUPS.map((g, i) => ({ name: g, color: [C.blue, C.orange, C.aqua, C.yellow][i], values: buckets.map((b) => { const v = sum(b.items.map((d) => d.minutes[g])); return v ? Math.round(v) : null; }) }))} />
+        <Card title="Тренировки: минуты и расход" description={weekly ? "Сумма минут за неделю по видам. При наведении — сколько калорий ушло на каждый вид по Whoop." : "Минуты за день по видам. При наведении — сколько калорий ушло на каждый вид по Whoop."}>
+          <Chart labels={labels} unit="мин" notes={buckets.map((b) => { const k = merge(b.items.map((d) => d.kcalBy)); const t = GROUPS.filter((g) => k[g]); return t.length ? ["Расход, ккал:", ...t.map((g) => `${g} — ${num(k[g])} ккал`), ...(t.length > 1 ? [`Всего — ${num(sum(Object.values(k)))} ккал`] : [])] : null; })} bars={GROUPS.map((g, i) => ({ name: g, color: [C.blue, C.orange, C.aqua, C.yellow][i], values: buckets.map((b) => { const v = sum(b.items.map((d) => d.minutes[g])); return v ? Math.round(v) : null; }) }))} />
         </Card>
         <Card title="Вес, кг" description="Взвешивания из дневника. Пишите боту «вес 88,4» утром натощак.">
           <Chart labels={labels} unit="кг" digits={1} min="auto" height={160} lines={[{ name: "Вес", color: C.blue, values: buckets.map((b) => { const w = b.items.filter((d) => d.weight != null); return w.length ? w[w.length - 1].weight : null; }) }]} refs={s.weightGoal ? [{ value: s.weightGoal, label: `цель ${num(s.weightGoal, 1)}` }] : []} />
@@ -235,26 +251,63 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
             bars={[{ name: QUALITY.whole, color: C.aqua, values: pick((d) => (d.rated ? d.q.whole ?? 0 : null)) }, { name: QUALITY.processed, color: C.yellow, values: pick((d) => (d.rated ? d.q.processed ?? 0 : null)) }, { name: QUALITY.junk, color: C.orange, values: pick((d) => (d.rated ? d.q.junk ?? 0 : null)) }, { name: "Без оценки", color: C.violet, values: pick((d) => (d.rated ? d.q.none ?? 0 : null)) }]} />
         </Card>
         <Card title="Сахара, быстрые углеводы и клетчатка, г" description="Ориентиры на день: сахара до 50 г, клетчатка от 30 г. Быстрые углеводы — сахара плюс белая мука, белый рис, сладости и выпечка.">
-          <Chart labels={labels} unit="г" lines={[{ name: "Быстрые углеводы", color: C.yellow, values: pick((d) => (d.rated ? d.fastC : null)) }, { name: "Сахара", color: C.orange, values: pick((d) => (d.rated ? d.sugar : null)) }, { name: "Клетчатка", color: C.aqua, values: pick((d) => (d.rated ? d.fiber : null)) }]} />
+          <Chart labels={labels} unit="г" notes={buckets.map((b) => { const it = b.items.filter((d) => d.rated); return it.length ? [...(weekly ? ["Сумма за неделю ниже."] : []), ...srcNote("Сахара из", merge(it.map((d) => d.sugarSrc))), ...srcNote("Быстрые углеводы из", merge(it.map((d) => d.fastSrc)))] : null; })} lines={[{ name: "Быстрые углеводы", color: C.yellow, values: pick((d) => (d.rated ? d.fastC : null)) }, { name: "Сахара", color: C.orange, values: pick((d) => (d.rated ? d.sugar : null)) }, { name: "Клетчатка", color: C.aqua, values: pick((d) => (d.rated ? d.fiber : null)) }]} />
+          {srcRows.length > 0 && (
+            <div className="mt-3">
+              <p className="mb-1 text-[13px] font-medium">Откуда за весь период ({days.filter((d) => d.rated).length} дн. с оценкой, сегодня включено)</p>
+              <table className="w-full text-[13px] tabular-nums">
+                <thead><tr className="help text-left"><th className="py-1 pr-2 font-normal">Продукт</th><th className="py-1 pr-2 text-right font-normal">Сахара, г</th><th className="py-1 pr-2 text-right font-normal">доля</th><th className="py-1 pr-2 text-right font-normal">Быстрые углеводы, г</th><th className="py-1 text-right font-normal">доля</th></tr></thead>
+                <tbody>
+                  {srcRows.map((r) => (
+                    <tr key={r.title} className="border-t border-line/50">
+                      <td className="py-1 pr-2">{r.title}</td>
+                      <td className="py-1 pr-2 text-right">{r.sugar ? g1(r.sugar) : "—"}</td>
+                      <td className="py-1 pr-2 text-right help">{r.sugar && sugarTotal ? `${num((r.sugar / sugarTotal) * 100)}%` : ""}</td>
+                      <td className="py-1 pr-2 text-right">{r.fast ? g1(r.fast) : "—"}</td>
+                      <td className="py-1 text-right help">{r.fast && fastTotal ? `${num((r.fast / fastTotal) * 100)}%` : ""}</td>
+                    </tr>
+                  ))}
+                  <tr className="border-t border-line font-medium"><td className="py-1 pr-2">Всего</td><td className="py-1 pr-2 text-right">{g1(sugarTotal)}</td><td /><td className="py-1 pr-2 text-right">{g1(fastTotal)}</td><td /></tr>
+                </tbody>
+              </table>
+              <p className="help mt-1">По дням: наведите на точку графика.</p>
+            </div>
+          )}
         </Card>
         <Card title="Белок по качеству, г" description="Полноценный — из мяса, птицы, рыбы, яиц, молочных продуктов, сои и протеина: в нём все нужные аминокислоты. Остальной — из круп, хлеба, орехов и овощей.">
           <Chart labels={labels} unit="г"
             bars={[{ name: "Полноценный", color: C.blue, values: pick((d) => (d.rated ? d.protFull : null)) }, { name: "Остальной", color: C.yellow, values: pick((d) => (d.rated && d.protein != null ? Math.max(0, d.protein - d.protFull) : null)) }]}
             refs={s.proteinGoal ? [{ value: s.proteinGoal, label: `цель ${s.proteinGoal}` }] : []} />
         </Card>
-        <Card title="Микроэлементы, в среднем в день" description="Еда и добавки вместе, по завершённым дням с оценкой. Ориентир — суточная норма для взрослого мужчины; у натрия это потолок.">
+        <Card title="Микроэлементы, в среднем в день" description="Еда и добавки вместе, по завершённым дням с оценкой. Ориентир — суточная норма для взрослого мужчины; у натрия это потолок. Наведите на строку: покажу, из каких продуктов и добавок это набралось.">
           {ratedDays.length ? (
             <table className="w-full text-[13px] tabular-nums">
               <thead><tr className="help text-left"><th className="py-1 pr-2 font-normal">Нутриент</th><th className="py-1 pr-2 text-right font-normal">В день</th><th className="py-1 pr-2 text-right font-normal">Ориентир</th><th className="py-1 pr-2 text-right font-normal">%</th><th className="py-1 font-normal" style={{ width: "34%" }} /></tr></thead>
               <tbody>
-                {MICRO.map((m) => {
+                {MICRO.map((m, mi) => {
+                  const src = merge(ratedDays.map((d) => d.microSrc[m.key] ?? {}));
+                  const nd = ratedDays.length;
+                  const fromSupp = sum(Object.entries(src).filter(([k]) => suppTitles.has(k)).map(([, x]) => x)) / nd;
+                  const mv = (x: number) => `${num(x, x < 20 ? 1 : 0)} ${m.unit}`;
                   const v = sum(ratedDays.map((d) => d.micro[m.key])) / ratedDays.length;
                   const pct = (v / m.norm) * 100;
                   const lim = "limit" in m;
                   const state = lim ? (pct > 100 ? "выше потолка" : "в пределах") : pct >= 90 ? "хватает" : pct >= 60 ? "маловато" : "мало";
                   return (
-                    <tr key={m.key} className="border-t border-line/50">
-                      <td className="py-1.5 pr-2">{m.name}</td>
+                    <tr key={m.key} className="group border-t border-line/50 hover:bg-line/20">
+                      <td className="relative py-1.5 pr-2">
+                        <span className="cursor-help underline decoration-dotted">{m.name}</span>
+                        <div className={`pointer-events-none absolute left-0 z-20 hidden w-[300px] rounded-md border border-line/70 bg-[var(--chart-tip,#fff)] px-2.5 py-1.5 text-[12px] font-normal text-[#191919] shadow-md group-hover:block ${mi < MICRO.length / 2 ? "top-full" : "bottom-full"}`}>
+                          <p className="font-medium">{m.name}: {mv(v)} в день ({nd} дн.)</p>
+                          <p className="flex justify-between gap-3"><span>Из еды</span><b>{mv(Math.max(0, v - fromSupp))}</b></p>
+                          <p className="flex justify-between gap-3"><span>Из добавок</span><b>{mv(fromSupp)}</b></p>
+                          {top(src, 8).length ? <div className="mt-1 border-t border-black/10 pt-1">
+                            <p className="font-medium">Источники, в среднем в день:</p>
+                            {top(src, 8).map(([k, x]) => <p key={k} className="flex justify-between gap-3 opacity-90"><span>{k}{suppTitles.has(k) ? " (добавка)" : ""}</span><span className="shrink-0">{mv(x / nd)} · {num((x / (v * nd || 1)) * 100)}%</span></p>)}
+                            {Object.keys(src).length > 8 ? <p className="opacity-60">и ещё {Object.keys(src).length - 8}</p> : null}
+                          </div> : <p className="opacity-60">Источников нет: в записях этого нутриента не было.</p>}
+                        </div>
+                      </td>
                       <td className="py-1.5 pr-2 text-right">{num(v, v < 20 ? 1 : 0)} {m.unit}</td>
                       <td className="py-1.5 pr-2 text-right">{lim ? "до " : ""}{m.norm} {m.unit}</td>
                       <td className="py-1.5 pr-2 text-right font-medium">{num(pct)}%</td>

@@ -18,6 +18,8 @@ type Props = {
   /** Нижняя граница оси; по умолчанию 0. "auto" — от минимума данных (для веса, пульса). */
   min?: number | "auto";
   max?: number;
+  /** Дополнительные строки подсказки по точкам (например, из каких продуктов набралось) */
+  notes?: (string[] | null | undefined)[];
 };
 
 const W = 900;
@@ -31,7 +33,7 @@ function nice(max: number): number {
 }
 
 /** График по дням или неделям: столбцы (в том числе составные), линии и опорные уровни на одной оси. Подсказка при наведении. */
-export function Chart({ labels, bars = [], barColors, lines = [], refs = [], unit = "", digits = 0, height = 190, min = 0, max }: Props) {
+export function Chart({ labels, bars = [], barColors, lines = [], refs = [], unit = "", digits = 0, height = 190, min = 0, max, notes }: Props) {
   const [hover, setHover] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const n = labels.length;
@@ -113,7 +115,7 @@ export function Chart({ labels, bars = [], barColors, lines = [], refs = [], uni
           })}
         </svg>
         {hover != null && (
-          <div className="pointer-events-none absolute top-0 z-10 min-w-[130px] rounded-md border border-line/70 bg-[var(--chart-tip,#fff)] px-2.5 py-1.5 text-[12px] text-[#191919] shadow-md" style={hover > n / 2 ? { right: `${100 - ((PAD.l + step * hover) / W) * 100 + 1}%` } : { left: `${((PAD.l + step * (hover + 1)) / W) * 100 + 1}%` }}>
+          <div className="pointer-events-none absolute top-0 z-10 min-w-[130px] max-w-[300px] rounded-md border border-line/70 bg-[var(--chart-tip,#fff)] px-2.5 py-1.5 text-[12px] text-[#191919] shadow-md" style={hover > n / 2 ? { right: `${100 - ((PAD.l + step * hover) / W) * 100 + 1}%` } : { left: `${((PAD.l + step * (hover + 1)) / W) * 100 + 1}%` }}>
             <p className="mb-0.5 font-medium">{labels[hover]}</p>
             {legend.every((s) => s.values[hover] == null) && <p className="opacity-60">нет данных</p>}
             {legend.map((s) => (s.values[hover] == null ? null : (
@@ -123,6 +125,7 @@ export function Chart({ labels, bars = [], barColors, lines = [], refs = [], uni
               </p>
             )))}
             {bars.length > 1 && sums[hover] > 0 && <p className="mt-0.5 flex justify-between gap-3 border-t border-black/10 pt-0.5 tabular-nums"><span>Всего</span><b>{fmt(sums[hover])}{unit ? ` ${unit}` : ""}</b></p>}
+            {notes?.[hover]?.length ? <div className="mt-1 border-t border-black/10 pt-1 leading-snug">{notes[hover]!.map((t, i) => <p key={i} className={t.endsWith(":") ? "mt-0.5 font-medium" : "opacity-80"}>{t}</p>)}</div> : null}
           </div>
         )}
       </div>
