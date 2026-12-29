@@ -367,6 +367,48 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
     "cut"
    ],
    "en": "half up|half-up|half updo"
+  },
+  {
+   "id": "lob",
+   "kind": "cut",
+   "fields": [
+    "cut"
+   ],
+   "en": "\\blob\\b|long bob"
+  },
+  {
+   "id": "dreads",
+   "kind": "style",
+   "fields": [
+    "styling",
+    "cut",
+    "texture"
+   ],
+   "en": "dread|locs\\b"
+  },
+  {
+   "id": "anystyle",
+   "kind": "any",
+   "fields": [
+    "styling"
+   ],
+   "en": "\\w"
+  },
+  {
+   "id": "anycut",
+   "kind": "any",
+   "fields": [
+    "cut"
+   ],
+   "en": "\\w"
+  },
+  {
+   "id": "anycolour",
+   "kind": "any",
+   "fields": [
+    "colour"
+   ],
+   "en": "\\w"
   }
  ],
  "nails": [
@@ -762,6 +804,51 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
     "standout"
    ],
    "en": "butterfl"
+  },
+  {
+   "id": "3d",
+   "kind": "design",
+   "fields": [
+    "decor",
+    "standout"
+   ],
+   "en": "3d"
+  },
+  {
+   "id": "foil",
+   "kind": "design",
+   "fields": [
+    "decor",
+    "finish"
+   ],
+   "en": "foil"
+  },
+  {
+   "id": "aura",
+   "kind": "design",
+   "fields": [
+    "decor",
+    "standout"
+   ],
+   "en": "aura"
+  },
+  {
+   "id": "checker",
+   "kind": "design",
+   "fields": [
+    "decor"
+   ],
+   "en": "checker"
+  },
+  {
+   "id": "anynails",
+   "kind": "any",
+   "fields": [
+    "shape_length",
+    "colors",
+    "finish"
+   ],
+   "en": "\\w"
   }
  ],
  "outfits": [
@@ -1294,6 +1381,432 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
     "occasion"
    ],
    "en": "sport|athleisure|gym"
+  },
+  {
+   "id": "bomber",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "bomber"
+  },
+  {
+   "id": "blouse",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "blouse"
+  },
+  {
+   "id": "turtleneck",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "turtleneck|roll[- ]neck|mock[- ]neck"
+  },
+  {
+   "id": "croptop",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "crop(ped)? (top|tee|tank)"
+  },
+  {
+   "id": "bandeau",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "bandeau|tube top"
+  },
+  {
+   "id": "tank",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "tank top|camisole|\\bcami\\b"
+  },
+  {
+   "id": "top",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "\\btop\\b"
+  },
+  {
+   "id": "bodysuit",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "bodysuit"
+  },
+  {
+   "id": "puffer",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "puffer|down jacket|quilted jacket"
+  },
+  {
+   "id": "furcoat",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "fur[\\w\\- ]* coat|faux[- ]fur|shearling|teddy coat"
+  },
+  {
+   "id": "joggers",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "jogger|sweatpants|track pants"
+  },
+  {
+   "id": "suit",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "\\bsuit\\b|pantsuit|co-ord|matching set"
+  },
+  {
+   "id": "culottes",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "culotte"
+  },
+  {
+   "id": "shirtdress",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "shirt\\s*dress"
+  },
+  {
+   "id": "slipdress",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "slip dress"
+  },
+  {
+   "id": "sundress",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "sundress"
+  },
+  {
+   "id": "swim",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "swimsuit|bikini|swimwear"
+  },
+  {
+   "id": "capri",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "capri|bermuda"
+  },
+  {
+   "id": "poncho",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "poncho"
+  },
+  {
+   "id": "longsleeve",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "long[- ]sleeve"
+  },
+  {
+   "id": "cargo",
+   "kind": "fit",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "cargo"
+  },
+  {
+   "id": "baggy",
+   "kind": "fit",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "baggy"
+  },
+  {
+   "id": "flare",
+   "kind": "fit",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "flare|bootcut|boot-cut|bell[- ]bottom"
+  },
+  {
+   "id": "straight",
+   "kind": "fit",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "straight"
+  },
+  {
+   "id": "skinny",
+   "kind": "fit",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "skinny"
+  },
+  {
+   "id": "palazzo",
+   "kind": "fit",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "palazzo"
+  },
+  {
+   "id": "pleated",
+   "kind": "fit",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "pleat"
+  },
+  {
+   "id": "pencil",
+   "kind": "fit",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "pencil"
+  },
+  {
+   "id": "lace",
+   "kind": "fabric",
+   "fields": [
+    "fabrics",
+    "hero_piece",
+    "layers"
+   ],
+   "en": "\\blace\\b"
+  },
+  {
+   "id": "velvet",
+   "kind": "fabric",
+   "fields": [
+    "fabrics",
+    "hero_piece",
+    "layers"
+   ],
+   "en": "velvet"
+  },
+  {
+   "id": "tweed",
+   "kind": "fabric",
+   "fields": [
+    "fabrics",
+    "hero_piece",
+    "layers"
+   ],
+   "en": "tweed"
+  },
+  {
+   "id": "sequin",
+   "kind": "fabric",
+   "fields": [
+    "fabrics",
+    "hero_piece",
+    "layers"
+   ],
+   "en": "sequin"
+  },
+  {
+   "id": "mules",
+   "kind": "shoes",
+   "fields": [
+    "shoes",
+    "hero_piece"
+   ],
+   "en": "\\bmules?\\b"
+  },
+  {
+   "id": "clogs",
+   "kind": "shoes",
+   "fields": [
+    "shoes",
+    "hero_piece"
+   ],
+   "en": "\\bclogs?\\b"
+  },
+  {
+   "id": "slides",
+   "kind": "shoes",
+   "fields": [
+    "shoes",
+    "hero_piece"
+   ],
+   "en": "\\bslides?\\b|flip[- ]flop"
+  },
+  {
+   "id": "maryjane",
+   "kind": "shoes",
+   "fields": [
+    "shoes",
+    "hero_piece"
+   ],
+   "en": "mary[- ]jane"
+  },
+  {
+   "id": "kneeboots",
+   "kind": "shoes",
+   "fields": [
+    "shoes",
+    "hero_piece"
+   ],
+   "en": "knee[- ]high|over[- ]the[- ]knee|thigh[- ]high"
+  },
+  {
+   "id": "platform",
+   "kind": "fit",
+   "fields": [
+    "shoes",
+    "hero_piece"
+   ],
+   "en": "platform"
+  },
+  {
+   "id": "scarf",
+   "kind": "item",
+   "fields": [
+    "accessories",
+    "layers"
+   ],
+   "en": "scarf"
+  },
+  {
+   "id": "beret",
+   "kind": "item",
+   "fields": [
+    "accessories"
+   ],
+   "en": "beret"
+  },
+  {
+   "id": "cap",
+   "kind": "item",
+   "fields": [
+    "accessories"
+   ],
+   "en": "baseball cap|\\bcap\\b"
+  },
+  {
+   "id": "beanie",
+   "kind": "item",
+   "fields": [
+    "accessories"
+   ],
+   "en": "beanie"
+  },
+  {
+   "id": "buckethat",
+   "kind": "item",
+   "fields": [
+    "accessories"
+   ],
+   "en": "bucket hat"
+  },
+  {
+   "id": "tights",
+   "kind": "item",
+   "fields": [
+    "accessories",
+    "layers",
+    "hero_piece",
+    "shoes"
+   ],
+   "en": "tights|pantyhose|stockings"
   }
  ]
 };
