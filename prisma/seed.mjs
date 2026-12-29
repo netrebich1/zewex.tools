@@ -363,8 +363,9 @@ const discovery = await prisma.section.findUnique({ where: { slug: "discovery" }
 if (discovery) {
   const deeplProject = await prisma.project.upsert({
     where: { slug: "deepl" },
-    update: {},
-    create: { sectionId: discovery.id, slug: "deepl", name: "DeepL Articler", description: "Пакетная адаптация статей WordPress: перевод DeepL по цепочке языков, H2, постредактура, ключи, публикация", url: "/discovery/deepl", status: "ACTIVE", order: 1 },
+    // 29.12.2026: инструмент переделан в «DeepL Keys» (реестр ключей, автозамена на сайтах, закономерности блокировок).
+    update: { name: "DeepL Keys", description: "Ключи DeepL: реестр с метками, проверка и автозамена на сайтах, закономерности блокировок", url: "/discovery/deepl/keys" },
+    create: { sectionId: discovery.id, slug: "deepl", name: "DeepL Keys", description: "Ключи DeepL: реестр с метками, проверка и автозамена на сайтах, закономерности блокировок", url: "/discovery/deepl/keys", status: "ACTIVE", order: 1 },
   });
   await prisma.slot.upsert({
     where: { projectId_key: { projectId: deeplProject.id, key: "text_main" } },

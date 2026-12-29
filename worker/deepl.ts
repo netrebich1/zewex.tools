@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { claimItem, failItem, refreshJobStatus, requeueStaleItems } from "@/lib/deepl/jobs";
 import { processItem } from "@/lib/deepl/process";
-import { refreshDeeplUsage } from "@/lib/deepl/deepl";
+import { scheduledTick } from "@/lib/deepl/keysync";
 import { log } from "./log";
 
 /**
@@ -69,10 +69,18 @@ export async function deeplPurgeCache(): Promise<void> {
   if (r.count) log.info(`deepl: purged ${r.count} cached translations`);
 }
 
-/** Автопроверка ключей DeepL: принимает ли DeepL ключ, расход, включение исчерпанных в новом месяце. /v2/usage бесплатен. */
-export async function deeplCheckKeys(): Promise<void> {
-  const r = await refreshDeeplUsage();
-  if (r.failed || r.revived) log.info(`deepl keys check: ok ${r.ok}, failed ${r.failed}, revived ${r.revived}${r.notes.length ? ` (${r.notes.join("; ")})` : ""}`);
+let keysBusy = false;
+
+/** DeepL Keys: раз в минуту смотрим, не пора ли обходить сайты (расписание или кнопка). Сам обход идёт 2–5 минут. */
+export async function deeplKeysTick(): Promise<void> {
+  if (keysBusy) return;
+  keysBusy = true;
+  try {
+    const note = await scheduledTick();
+    if (note) log.info(`deepl keys run: ${note}`);
+  } finally {
+    keysBusy = false;
+  }
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

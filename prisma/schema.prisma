@@ -1648,6 +1648,83 @@ model DeeplKey {
   deletedAt     DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+  /// DeepL Keys (29.12.2026): sha256 ключа в нижнем регистре — сопоставление с ключами на сайтах без расшифровки
+  secretHash    String?   @db.Char(64)
+  /// Метки для поиска закономерностей блокировок: почта регистрации аккаунта DeepL и три произвольные
+  email         String?   @db.VarChar(190)
+  tag1          String?   @db.VarChar(120)
+  tag2          String?   @db.VarChar(120)
+  tag3          String?   @db.VarChar(120)
+  /// manual — добавлен в портале (createdAt = точное время добавления); site — найден на сайте, когда он заведён, неизвестно
+  source        String    @default("manual") @db.VarChar(16)
+  sites         DeeplKeySite[]
+
+  @@index([secretHash])
+}
+
+/// Сайт с плагином «ZFX DeepL Keys» (3.4+): портал читает и меняет список ключей через REST сайта (доступ из «Сайтов»).
+model DeeplSite {
+  id          String    @id @default(uuid()) @db.Char(36)
+  /// SiteAccess.id
+  accessId    String    @unique @db.Char(36)
+  domain      String    @db.VarChar(190)
+  /// Выключен — сайт не проверяется и ключи на нём не меняются
+  enabled     Boolean   @default(true)
+  plugin      String?   @db.VarChar(16)
+  lastSyncAt  DateTime?
+  lastSyncOk  Boolean?
+  lastSyncNote String?  @db.Text
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+/// Ключ стоит (или стоял) на сайте. removedAt пусто — стоит сейчас.
+model DeeplKeySite {
+  id           String    @id @default(uuid()) @db.Char(36)
+  keyId        String    @db.Char(36)
+  accessId     String    @db.Char(36)
+  domain       String    @db.VarChar(190)
+  installedAt  DateTime  @default(now())
+  /// portal — поставлен порталом (время точное); found — уже стоял, когда портал впервые прочитал сайт
+  installedBy  String    @default("found") @db.VarChar(16)
+  removedAt    DateTime?
+  /// replaced — заменён порталом; gone — убран на сайте руками
+  removeReason String?   @db.VarChar(16)
+  /// Состояние по плагину: new | ok | quota | invalid | error
+  status       String    @default("new") @db.VarChar(16)
+  charUsed     Float?
+  charLimit    Float?
+  checkedAt    DateTime?
+  key          DeeplKey  @relation(fields: [keyId], references: [id], onDelete: Cascade)
+
+  @@index([keyId])
+  @@index([accessId, removedAt])
+}
+
+/// Журнал DeepL Keys: added | found | installed | removed | blocked | quota | revived | no_reserve | sync_error | run
+model DeeplKeyEvent {
+  id       String   @id @default(uuid()) @db.Char(36)
+  at       DateTime @default(now())
+  keyId    String?  @db.Char(36)
+  accessId String?  @db.Char(36)
+  domain   String?  @db.VarChar(190)
+  type     String   @db.VarChar(24)
+  note     String?  @db.Text
+
+  @@index([at])
+  @@index([keyId])
+}
+
+/// Настройки DeepL Keys (одна строка id = "main")
+model DeeplKeysSettings {
+  id          String    @id @default("main")
+  /// Как часто воркер обходит сайты: 12, 24 или 72 часа
+  everyHours  Int       @default(24)
+  /// Менять заблокированные ключи на сайтах ключами из резерва
+  autoReplace Boolean   @default(true)
+  lastRunAt   DateTime?
+  lastRunNote String?   @db.Text
+  updatedAt   DateTime  @updatedAt
 }
 
 /// SOCKS5-прокси, через которые DeepL Articler ходит в API DeepL. Каждый ключ всегда идёт через один и тот же

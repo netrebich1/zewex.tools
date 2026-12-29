@@ -36,7 +36,7 @@ export default async function NewDeeplJob({ searchParams }: { searchParams: Prom
     <>
       <DeeplHeader />
       <PageHeader
-        back={{ href: "/discovery/deepl", label: "Прогоны" }}
+        back={{ href: "/discovery/deepl/runs", label: "Прогоны" }}
         title="Новый прогон"
         subtitle="1) найдите статьи на сайте по статусу и дате публикации; 2) выберите сценарий или настройте цепочку; 3) запустите — статьи обрабатываются параллельно в фоне."
       />

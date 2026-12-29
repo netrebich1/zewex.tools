@@ -12,7 +12,7 @@ import { mediaCleanupNightly } from "@/lib/pins/wp/mediaCleanup";
 import { autoResumeKeyBlockedRuns } from "@/lib/pins/runs/autoResume";
 import { resyncSheets } from "@/lib/articles/sheets";
 import { failedKeywordsTick } from "@/lib/articles/failedKeywords";
-import { deeplCheckKeys, deeplPurgeCache, deeplRequeueStale } from "./deepl";
+import { deeplKeysTick, deeplPurgeCache, deeplRequeueStale } from "./deepl";
 import { analyticsPurge, analyticsRequeueStale } from "./analytics";
 import { gscDatesTick, gscLast24Tick, gscPurge, gscTranslationTick, gscRecrawlCheckTick, gscRecrawlTick, gscRequeueStale } from "./gsc";
 import { keywordsArticleDatesTick, keywordsDaily, keywordsRequeueStale, keywordsStyleTick } from "./keywords";
@@ -84,8 +84,9 @@ export function startCron(): () => void {
   timers.push(setInterval(() => socialRequeueStale().catch((e) => log.warn("social requeueStale failed", e)), 2 * 60_000));
   timers.push(setInterval(() => socialPurgeFiles().catch((e) => log.warn("social purgeFiles failed", e)), 24 * 60 * 60_000));
   timers.push(setInterval(() => deeplPurgeCache().catch((e) => log.warn("deepl purgeCache failed", e)), 24 * 60 * 60_000));
-  // Ключи DeepL: проверка в DeepL раз в час (итог и остаток — в списке ключей).
-  timers.push(setInterval(() => deeplCheckKeys().catch((e) => log.warn("deepl keys check failed", e)), 60 * 60_000));
+  // DeepL Keys: обход сайтов с плагином по расписанию из настроек (12/24/72 ч) или по кнопке «Обойти все сайты сейчас».
+  // Прежняя ежечасная проверка ключей напрямую из портала убрана 29.12.2026: ключи проверяет плагин сайта, со своего IP.
+  timers.push(setInterval(() => deeplKeysTick().catch((e) => log.warn("deepl keys tick failed", e)), 60_000));
   // Трафик сайтов (GA4): зависшие аренды — каждые 5 мин; часы/страницы/разрезы старше 400 дней — раз в сутки.
   timers.push(setInterval(() => analyticsRequeueStale().catch((e) => log.warn("analytics requeueStale failed", e)), 5 * 60_000));
   timers.push(setInterval(() => analyticsPurge().catch((e) => log.warn("analytics purge failed", e)), 24 * 60 * 60_000));

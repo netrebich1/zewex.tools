@@ -2,29 +2,28 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+/**
+ * С 29.12.2026 инструмент — «DeepL Keys»: реестр ключей, сайты, закономерности блокировок.
+ * Страницы прежнего DeepL Articler (прогоны, новый прогон, промты, прокси, проверка) из меню убраны; код и данные остались.
+ */
 const ITEMS = [
-  { href: "/discovery/deepl", label: "Прогоны", exact: true },
-  { href: "/discovery/deepl/new", label: "Новый прогон" },
-  { href: "/discovery/deepl/keys", label: "Ключи DeepL" },
-  { href: "/discovery/deepl/check", label: "Проверка ключей" },
-  { href: "/discovery/deepl/proxies", label: "Прокси" },
-  { href: "/discovery/deepl/settings", label: "Промты и сценарии" },
+  { href: "/discovery/deepl/keys", label: "Ключи" },
+  { href: "/discovery/deepl/sites", label: "Сайты" },
+  { href: "/discovery/deepl/patterns", label: "Закономерности" },
+  { href: "/discovery/deepl/log", label: "Журнал и настройки" },
 ];
 
-/** Подменю инструмента «DeepL Articler» (пилюли под шапкой портала). */
+/** Подменю инструмента «DeepL Keys» (пилюли под шапкой портала). */
 export function DeeplNav() {
   const pathname = usePathname();
   return (
     <div className="mb-5 flex flex-wrap items-center gap-1.5 border-b border-line pb-3">
-      <span className="text-[13px] font-semibold text-muted mr-2">DeepL Articler</span>
-      {ITEMS.map((it) => {
-        const active = it.exact ? pathname === it.href || pathname.startsWith(`${it.href}/runs`) : pathname.startsWith(it.href);
-        return (
-          <Link key={it.href} href={it.href} className={`tab ${active ? "active" : ""}`}>
-            {it.label}
-          </Link>
-        );
-      })}
+      <span className="text-[13px] font-semibold text-muted mr-2">DeepL Keys</span>
+      {ITEMS.map((it) => (
+        <Link key={it.href} href={it.href} className={`tab ${pathname.startsWith(it.href) ? "active" : ""}`}>
+          {it.label}
+        </Link>
+      ))}
     </div>
   );
 }

@@ -30,7 +30,7 @@ export default async function DeeplRunPage({ params }: { params: Promise<{ id: s
     <>
       <DeeplHeader />
       <PageHeader
-        back={{ href: "/discovery/deepl", label: "Прогоны" }}
+        back={{ href: "/discovery/deepl/runs", label: "Прогоны" }}
         title={job.name}
         subtitle={
           <>

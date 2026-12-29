@@ -24,7 +24,7 @@ export default async function DeeplSettingsPage() {
   return (
     <>
       <DeeplHeader />
-      <PageHeader back={{ href: "/discovery/deepl", label: "Прогоны" }} title="Промты и сценарии" subtitle="Промты этапов H2 и постредактуры, сохранённые сценарии. Ключи DeepL — на вкладке «Ключи DeepL»." />
+      <PageHeader back={{ href: "/discovery/deepl/runs", label: "Прогоны" }} title="Промты и сценарии" subtitle="Промты этапов H2 и постредактуры, сохранённые сценарии. Ключи DeepL — на вкладке «Ключи DeepL»." />
 
       <div className="space-y-5">
         <Card title="Ключ OpenRouter для редактуры" description="H2, постредактура и добор ключей идут через слот «Редактура (OpenRouter)» проекта DeepL Articler; модель можно задать в прогоне.">

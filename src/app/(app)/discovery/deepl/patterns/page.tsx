@@ -1,0 +1,93 @@
+import { requireUser } from "@/lib/auth";
+import { Alert, Card, PageHeader } from "@/components/ui";
+import { DeeplNav } from "@/components/deepl/DeeplNav";
+import { fmtLife, keyPatterns } from "@/lib/deepl/keysync";
+
+export const dynamic = "force-dynamic";
+
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+
+/** Закономерности блокировок: по почте, меткам, времени добавления, сайтам, расходу. */
+export default async function DeeplPatternsPage() {
+  await requireUser();
+  const p = await keyPatterns();
+
+  return (
+    <>
+      <DeeplNav />
+      <PageHeader
+        title="Закономерности блокировок"
+        subtitle="Где и когда DeepL блокирует ключи. «Заблокирован» — DeepL отклонил ключ (ответ 403); исчерпанный месячный лимит блокировкой не считается. Срок жизни считается от добавления ключа в портал до блокировки."
+      />
+
+      <div className="grid grid-cols-2 gap-3 mb-5 sm:grid-cols-4">
+        {[
+          { label: "Ключей в расчёте", value: String(p.total) },
+          { label: `Заблокировано (${pct(p.share)})`, value: String(p.blocked) },
+          { label: `Срок жизни в середине (по ${p.exactBlocked} ключам с точным временем)`, value: fmtLife(p.medianLife) },
+          { label: "Ключей с точным временем добавления", value: String(p.exactTotal) },
+        ].map((s) => (
+          <div key={s.label} className="kpi">
+            <div className="kpi-value">{s.value}</div>
+            <div className="help">{s.label}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-5">
+        <Card title="Что бросается в глаза" description="Группы от 3 ключей, у которых доля блокировок отличается от общей на 25 процентных пунктов и больше. Это наблюдение, а не доказанная причина: чем меньше ключей в группе, тем легче совпадению выглядеть закономерностью.">
+          {p.findings.length ? (
+            <ul className="list-disc pl-5 space-y-1.5 text-[14.5px]">{p.findings.map((f) => <li key={f}>{f}</li>)}</ul>
+          ) : (
+            <Alert tone="neutral">Пока заметных отличий нет. Они появятся, когда наберётся хотя бы по 3 ключа на метку и часть из них заблокируют. Сейчас в расчёте {p.total} ключей, с точным временем добавления — {p.exactTotal}.</Alert>
+          )}
+        </Card>
+
+        {p.legacy.length > 0 && (
+          <Card title="Ключи прежнего инструмента (до 29.12.2026)" description="Эти ключи добавлялись в DeepL Articler для перевода статей: меток у них нет, на сайтах они не стояли, поэтому в таблицы ниже они не входят. Срок жизни округлён: ключи одной пачки добавлялись в течение нескольких минут.">
+            <ul className="list-disc pl-5 space-y-1 text-[14.5px]">{p.legacy.map((l) => <li key={l}>{l}</li>)}</ul>
+          </Card>
+        )}
+
+        {p.exactBlocked > 0 && (
+          <Card title="Через сколько блокируют" description="Только ключи, добавленные в портале: у них известно точное время добавления.">
+            <div className="table-wrap">
+              <table className="table">
+                <thead><tr><th>Прожил до блокировки</th><th>Ключей</th><th>Доля</th></tr></thead>
+                <tbody>
+                  {p.life.map((b) => (
+                    <tr key={b.label}><td>{b.label}</td><td>{b.count}</td><td>{pct(b.count / p.exactBlocked)}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        )}
+
+        {p.dims.map((d) => (
+          <Card key={d.title} title={d.title} description={d.hint}>
+            <div className="table-wrap">
+              <table className="table">
+                <thead><tr><th>Значение</th><th>Ключей</th><th>Заблокировано</th><th>Доля</th><th>Прожили в середине</th><th>Работают</th><th>Возраст работающих в середине</th></tr></thead>
+                <tbody>
+                  {d.groups.slice(0, 40).map((g) => (
+                    <tr key={g.value}>
+                      <td>{g.value.replace(/^\d\) /, "")}</td>
+                      <td>{g.total}</td>
+                      <td>{g.blocked}</td>
+                      <td className={g.total >= 3 && g.share - p.share >= 0.25 ? "text-danger font-medium" : g.total >= 3 && p.share - g.share >= 0.25 ? "text-ok font-medium" : ""}>{pct(g.share)}</td>
+                      <td>{fmtLife(g.medianLife)}</td>
+                      <td>{g.alive}</td>
+                      <td>{fmtLife(g.medianAliveAge)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {d.groups.length > 40 && <p className="help mt-2">Показаны первые 40 из {d.groups.length}.</p>}
+          </Card>
+        ))}
+      </div>
+    </>
+  );
+}
