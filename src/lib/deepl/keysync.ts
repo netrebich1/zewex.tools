@@ -465,7 +465,11 @@ export async function listKeys() {
 
 export type PatternGroup = { value: string; total: number; blocked: number; share: number; medianLife: number | null; alive: number; medianAliveAge: number | null };
 export type Pattern = { title: string; hint: string; groups: PatternGroup[] };
-export type Patterns = { total: number; blocked: number; share: number; exactTotal: number; exactBlocked: number; medianLife: number | null; life: { label: string; count: number }[]; dims: Pattern[]; findings: string[]; legacy: string[] };
+export type Patterns = { total: number; blocked: number; share: number; exactTotal: number; exactBlocked: number; medianLife: number | null; life: { label: string; count: number }[]; dims: Pattern[]; findings: string[]; legacy: string[]; matrix: Matrix; blockDays: BlockDay[] };
+/** Почтовый сервис × неделя регистрации: видно, когда сервис начал отключаться, даже если общая доля у него хорошая. */
+export type Matrix = { cols: string[]; rows: { label: string; total: number; blocked: number; cells: ({ total: number; blocked: number } | null)[] }[] };
+/** Блокировки, момент которых портал застал сам: день блокировки и чьи это ключи. */
+export type BlockDay = { day: string; count: number; services: string; medianLife: number | null };
 
 /** Запуск DeepL Keys. Ключи прежнего DeepL Articler (добавлены раньше) в таблицы закономерностей не идут: у них нет меток и они не стояли на сайтах. */
 const LAUNCH = new Date("2026-12-29T00:00:00Z");
@@ -531,8 +535,45 @@ export async function keyPatterns(): Promise<Patterns> {
   const dayKey = (v: string) => v.split(".").reverse().join("-");
   const days = group("По дням регистрации", "Сколько ключей зарегистрировано в этот день и сколько из них DeepL уже заблокировал. Свежие дни сверху; красным — дни, где заблокированы все ключи.", exact, (k) => kyiv(k.createdAt).toLocaleDateString("ru-RU"));
   days.groups.sort((a, b) => dayKey(b.value).localeCompare(dayKey(a.value)));
+  // Пачки: сколько ключей зарегистрировано в тот же день и как близко по времени к соседнему ключу.
+  const iso = (d: Date) => { const k = kyiv(d); return `${k.getFullYear()}-${String(k.getMonth() + 1).padStart(2, "0")}-${String(k.getDate()).padStart(2, "0")}`; };
+  const perDay = new Map<string, number>();
+  for (const k of exact) perDay.set(iso(k.createdAt), (perDay.get(iso(k.createdAt)) ?? 0) + 1);
+  const dayBand = (n: number) => (n <= 5 ? "1) до 5 ключей в день" : n <= 10 ? "2) 6–10 в день" : n <= 20 ? "3) 11–20 в день" : "4) больше 20 в день");
+  const byTime = [...exact].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const gap = new Map<string, number>();
+  for (const [i, k] of byTime.entries()) {
+    const t = k.createdAt.getTime();
+    const near = Math.min(i ? t - byTime[i - 1]!.createdAt.getTime() : Infinity, i < byTime.length - 1 ? byTime[i + 1]!.createdAt.getTime() - t : Infinity);
+    gap.set(k.id, near / 60_000);
+  }
+  const gapBand = (m: number) => (m < 5 ? "1) меньше 5 минут" : m < 15 ? "2) 5–15 минут" : m < 60 ? "3) 15–60 минут" : "4) больше часа");
+  // Почтовый сервис × неделя регистрации.
+  const monday = (d: Date) => { const k = kyiv(d); k.setDate(k.getDate() - ((k.getDay() + 6) % 7)); k.setHours(0, 0, 0, 0); return k; };
+  const dm = (d: Date) => `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}`;
+  const weekOf = (d: Date) => { const m = monday(d); const e = new Date(m); e.setDate(e.getDate() + 6); return { key: m.getTime(), label: `${dm(m)}–${dm(e)}` }; };
+  const weeks = [...new Map(exact.map((k) => weekOf(k.createdAt)).map((w) => [w.key, w.label])).entries()].sort((a, b) => a[0] - b[0]);
+  const svc = new Map<string, (typeof pop)>();
+  for (const k of exact) if (k.tag1) svc.set(k.tag1, [...(svc.get(k.tag1) ?? []), k]);
+  const matrix: Matrix = {
+    cols: weeks.map((w) => w[1]),
+    rows: [...svc.entries()].map(([label, ks]) => ({
+      label, total: ks.length, blocked: ks.filter(isBlocked).length,
+      cells: weeks.map(([key]) => { const c = ks.filter((k) => weekOf(k.createdAt).key === key); return c.length ? { total: c.length, blocked: c.filter(isBlocked).length } : null; }),
+    })).sort((a, b) => b.total - a.total),
+  };
+  // Блокировки по дням (только те, что портал застал сам).
+  const seenBlocks = new Map<string, (typeof pop)>();
+  for (const k of pop) if (isBlocked(k) && k.deadExact && k.deadAt) seenBlocks.set(iso(k.deadAt), [...(seenBlocks.get(iso(k.deadAt)) ?? []), k]);
+  const blockDays: BlockDay[] = [...seenBlocks.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 60).map(([day, ks]) => {
+    const c = new Map<string, number>();
+    for (const k of ks) c.set(k.tag1 ?? "без метки", (c.get(k.tag1 ?? "без метки") ?? 0) + 1);
+    return { day: day.split("-").reverse().join("."), count: ks.length, services: [...c.entries()].sort((a, b) => b[1] - a[1]).map(([s, n]) => `${s} — ${n}`).join(", "), medianLife: median(ks.filter((k) => k.source === "manual").map(life)) };
+  });
   const dims: Pattern[] = [
     days,
+    group("Сколько ключей зарегистрировано в тот же день", "Большие пачки за день против малых.", exact, (k) => dayBand(perDay.get(iso(k.createdAt)) ?? 1), true),
+    group("Перерыв до соседней регистрации", "Сколько минут между этим ключом и ближайшим по времени: ключи, сделанные подряд, против сделанных с паузой.", exact, (k) => gapBand(gap.get(k.id) ?? Infinity), true),
     group("Час регистрации", "По киевскому времени.", exact, (k) => `${String(kyiv(k.createdAt).getHours()).padStart(2, "0")}:00–${String(kyiv(k.createdAt).getHours()).padStart(2, "0")}:59`, true),
     group("Почта регистрации", "По метке «почта» у ключа.", pop, (k) => k.email?.toLowerCase() ?? null),
     group("Почтовый сервис", "Часть адреса после @.", pop, (k) => (k.email?.includes("@") ? k.email.split("@")[1]!.toLowerCase() : null)),
@@ -562,7 +603,7 @@ export async function keyPatterns(): Promise<Patterns> {
     total: pop.length, blocked: blocked.length, share,
     exactTotal: exact.length, exactBlocked: lives.length, medianLife: median(lives),
     life: LIFE_BUCKETS.map(([label, max], i) => ({ label, count: lives.filter((d) => d < max && d >= (i ? LIFE_BUCKETS[i - 1]![1] : -Infinity)).length })),
-    dims, findings, legacy,
+    dims, findings, legacy, matrix, blockDays,
   };
 }
 
