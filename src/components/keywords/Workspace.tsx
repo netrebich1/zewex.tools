@@ -101,7 +101,7 @@ export function Workspace({ rows, total, page, perPage, columns: initialCols, vi
         {NICHES.map((x) => <Chip key={x.key} on={niches.includes(x.key)} onClick={() => toggleList("niche", niches, x.key)}>{x.label}</Chip>)}
       </div>
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
-        {POOLS.map((x) => <Chip key={x.key} title="Пул сбора" on={pools.includes(x.key)} onClick={() => (x.key === "spring-men" && !pools.includes(x.key) ? apply({ pool: [...pools, x.key].join(","), volume_min: "0" }) : toggleList("pool", pools, x.key))}>{x.label}</Chip>)}
+        {POOLS.map((x) => <Chip key={x.key} title="Пул сбора" on={pools.includes(x.key)} onClick={() => ((x.key === "spring-men" || x.key === "spring-kids") && !pools.includes(x.key) ? apply({ pool: [...pools, x.key].join(","), volume_min: "0" }) : toggleList("pool", pools, x.key))}>{x.label}</Chip>)}
         <span className="mx-1 h-5 w-px bg-line" />
         {AUDIENCES.map((x) => <Chip key={x.key} on={auds.includes(x.key)} onClick={() => toggleList("aud", auds, x.key)}>{x.label}</Chip>)}
         <span className="mx-1 h-5 w-px bg-line" />
