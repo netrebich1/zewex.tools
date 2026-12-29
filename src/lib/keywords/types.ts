@@ -29,6 +29,8 @@ export const audienceLabel = (k: string) => AUDIENCES.find((n) => n.key === k)?.
 export const POOLS = [
   { key: "evergreen", label: "Evergreen" },
   { key: "spring", label: "Весна" },
+  /** 29.12.2026: 100 тем мужской весны под статьи (keyword-data/spring27/men_spring100.py). */
+  { key: "spring-men", label: "Весна мужская · 100 под статьи" },
   { key: "outdoor", label: "Outdoor" },
   { key: "tattoo", label: "Тату" },
   { key: "wedding", label: "Свадьба" },
