@@ -262,15 +262,20 @@ async function twinOf(sig: ShotSig | null | undefined, picked: Array<{ url: stri
   return "";
 }
 export type CardSource = "db" | "vision";
+/** Короткая подборка вместо ошибки «мало фото» (30.12.2026): статья выходит на 5–9 идей, если по теме набралось хотя бы 5 годных фото. */
+const SHORT_OK = process.env.FASHION_SHORT_OK === "on";
 
 /**
  * Подбирает 20 фото и закрепляет их за статьёй (`commit` выполняется под той же блокировкой, что и подбор).
  * Ошибка «мало фото» — если подтверждённых меньше 20.
  */
 export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: string; cfg: NCfg; t: NTopic; seq: number; lang?: string; call: CallJson; cards: CardSource; count?: number; dedupe?: boolean; commit: (photos: Ph20[]) => Promise<void> }): Promise<PickResult> {
-  const N = Math.max(5, Math.min(40, Math.round(p.count ?? PHOTOS_PER_ARTICLE)));
+  let N = Math.max(5, Math.min(40, Math.round(p.count ?? PHOTOS_PER_ARTICLE)));
   return exclusive(p.teamId, async () => {
     const { list, articles, total } = await topicCandidates(p);
+    // Слово владельца 30.12.2026 (выключатель FASHION_SHORT_OK=on): когда фото по теме мало, статья не падает, а выходит короткой
+    // подборкой на 5–9 идей — сколько фото есть. Меньше 6 кандидатов — по-прежнему ошибка.
+    if (SHORT_OK && list.length < N && list.length >= 6) N = Math.max(5, list.length - 1);
     if (list.length < N) throw new Error(`Мало свободных фото по теме: ${list.length} из нужных ${N} (статей-доноров ${articles}, фото от ${BIG_WIDTH} px всего ${total}; остальные уже заняты, отклонены или не прошли строгую проверку).`);
     if (p.cards === "db") {
       // Карточки из базы: модель не вызывается. Идём по кандидатам в их порядке, пока не наберём 20 с разбором и открывающимся адресом.
@@ -376,7 +381,7 @@ export async function pickPhotos(p: { teamId: string; vertical: Vertical; core: 
     // Неиспользованный запас этой теме больше не показываем (иначе контролёр платит за те же фото при каждой статье темы).
     if (good.length >= N) for (const x of reserve) { judged++; skips.push({ sha256: x.c.sha, reason: x.reason }); }
     if (skips.length) await prisma.fashionPhotoSkip.createMany({ data: skips.map((s) => ({ teamId: p.teamId, vertical: p.vertical, core: p.core, ...s })), skipDuplicates: true });
-    if (good.length < N) throw new Error(`Модель зрения подтвердила ${good.length} фото из ${checked} показанных, нужно ${N} (не по теме или с помехой: ${rejected}${judged ? `, отклонил контролёр: ${judged}` : ""}${dupes ? `, повторов кадра: ${dupes}` : ""}${visionErrors ? `, ошибок зрения: ${visionErrors} — ${lastError.slice(0, 160)}` : ""}).`);
+    if (good.length < N && !(SHORT_OK && good.length >= 5)) throw new Error(`Модель зрения подтвердила ${good.length} фото из ${checked} показанных, нужно ${N} (не по теме или с помехой: ${rejected}${judged ? `, отклонил контролёр: ${judged}` : ""}${dupes ? `, повторов кадра: ${dupes}` : ""}${visionErrors ? `, ошибок зрения: ${visionErrors} — ${lastError.slice(0, 160)}` : ""}).`);
     const photos: Ph20[] = good.map((g, i) => ({ k: i + 1, id: g.id, sha: g.sha, url: g.url, sourceDomain: g.sourceDomain, creditName: g.creditName, creditUrl: g.creditUrl, card: g.card, visionCost: g.visionCost }));
     await p.commit(photos);
     return { photos, checked, rejected, pool: list.length, noData: 0, dupes, judged, softUsed };

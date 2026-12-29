@@ -273,7 +273,8 @@ function suggestionsOf(c: Ctx): Promise<KeysRaw> {
       const add = known.tails.map(([q]) => String(q).trim().toLowerCase()).filter((q) => q && !have.has(q)).slice(0, 40).map((q) => ({ q, n: 1 }));
       got = { ...got, tails: [...got.tails, ...add] };
     }
-    if (got.tails.length < 5) throw new Error(`подсказки Google: получено ${got.tails.length} — мало, повторю позже`);
+    // FASHION_SHORT_OK=on (30.12.2026): у узкого ключа Google даёт 2–4 подсказки — статья пишется и с ними, а не падает.
+    if (got.tails.length < (process.env.FASHION_SHORT_OK === "on" ? 2 : 5)) throw new Error(`подсказки Google: получено ${got.tails.length} — мало, повторю позже`);
     await prisma.fashionTopicConfig.update({ where: { id: c.cfgRowId }, data: { keysRaw: json(got) } });
     return got;
   });
@@ -314,7 +315,8 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
   const prep = PREP[mode];
   switch (step) {
     case "photos": {
-      if (data.photos?.length === nOf(data)) return { note: "фото уже подобраны", model: L6 };
+      // Короткая подборка (FASHION_SHORT_OK): фото может быть меньше заказанного числа — подобранные второй раз не подбираем.
+      if (data.photos?.length === nOf(data) || (process.env.FASHION_SHORT_OK === "on" && (data.photos?.length ?? 0) >= 5)) return { note: "фото уже подобраны", model: L6 };
       let saved: Ph20[] = [];
       const r = await pickPhotos({
         teamId: a.teamId, vertical, core: a.core, cfg, t: c.topic, seq: a.seq, lang: a.lang, call: c.call, cards: prep.cards, count: nOf(data), dedupe: isQ3(data),
@@ -331,7 +333,8 @@ async function runStep(step: StepKey, c: Ctx): Promise<StepOut> {
     }
     case "tags": {
       const r = await stepTag({ cfg, ps: data.photos ?? [], call: c.call });
-      if (r.photos.length < nOf(data) / 2) throw new Error(`признаки: модель вернула ${r.photos.length} фото из ${nOf(data)}`);
+      const want = data.photos?.length || nOf(data);
+      if (r.photos.length < want / 2) throw new Error(`признаки: модель вернула ${r.photos.length} фото из ${want}`);
       return { data: { tags: r.photos }, note: `признаки для ${r.photos.length} фото`, model: L6 };
     }
     case "know": {
