@@ -1735,6 +1735,12 @@ model DeeplKeysSettings {
   spareActive  Int      @default(3)
   lastRunAt   DateTime?
   lastRunNote String?   @db.Text
+  /// Сбор ключей из таблицы владельца (src/lib/deepl/sheet.ts): последний отработанный час сбора «ГГГГ-ММ-ДД ЧЧ» по Киеву, "now" — запрошен кнопкой
+  sheetLastSlot String? @db.VarChar(20)
+  /// ID таблицы Google с ключами. Хранится только в базе: в таблице лежат сами ключи, в код и репозиторий ID не кладём
+  sheetId       String? @db.VarChar(80)
+  sheetLastAt   DateTime?
+  sheetLastNote String? @db.Text
   updatedAt   DateTime  @updatedAt
 }
 

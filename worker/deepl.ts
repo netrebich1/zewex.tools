@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { claimItem, failItem, refreshJobStatus, requeueStaleItems } from "@/lib/deepl/jobs";
 import { processItem } from "@/lib/deepl/process";
 import { scheduledTick } from "@/lib/deepl/keysync";
+import { sheetTick } from "@/lib/deepl/sheet";
 import { log } from "./log";
 
 /**
@@ -76,6 +77,8 @@ export async function deeplKeysTick(): Promise<void> {
   if (keysBusy) return;
   keysBusy = true;
   try {
+    const sheet = await sheetTick();
+    if (sheet) log.info(`deepl keys sheet: ${sheet}`);
     const note = await scheduledTick();
     if (note) log.info(`deepl keys run: ${note}`);
   } finally {

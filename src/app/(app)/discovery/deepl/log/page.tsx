@@ -4,7 +4,7 @@ import { Badge, Card, PageHeader } from "@/components/ui";
 import { ActionForm } from "@/components/ActionForm";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { DeeplNav } from "@/components/deepl/DeeplNav";
-import { saveDeeplKeysSettings } from "@/actions/deeplKeys";
+import { requestDeeplSheet, saveDeeplKeysSettings } from "@/actions/deeplKeys";
 import { getSettings } from "@/lib/deepl/keysync";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +22,7 @@ const TYPE: Record<string, { label: string; tone: "ok" | "warn" | "danger" | "ne
   no_reserve: { label: "нет резерва", tone: "danger" },
   sync_error: { label: "сайт не ответил", tone: "warn" },
   run: { label: "обход", tone: "neutral" },
+  sheet: { label: "сбор из таблицы", tone: "brand" },
 };
 
 /** Журнал событий по ключам и настройки обхода. */
@@ -36,6 +37,13 @@ export default async function DeeplLogPage() {
       <PageHeader title="Журнал и настройки" subtitle="Всё, что происходило с ключами: добавление, блокировка, замена на сайте. И как часто портал обходит сайты." />
 
       <div className="space-y-5">
+        <Card title="Сбор ключей из таблицы" description="Портал сам забирает новые ключи из таблицы «API» три раза в день: в 13:00, 17:00 и 23:00 по Киеву. Каждый новый ключ получает метки (почтовый сервис, сайт назначения, время регистрации) и сразу проверяется в DeepL.">
+          <p className="text-[14.5px] mb-3">{settings.sheetLastNote ?? "Сборов ещё не было."}</p>
+          <ActionForm action={requestDeeplSheet} className="inline">
+            <SubmitButton className="btn-ghost btn-sm" pendingText="…">Забрать из таблицы сейчас</SubmitButton>
+          </ActionForm>
+        </Card>
+
         <Card title="Настройки обхода" description={settings.lastRunNote ? `Последний обход — ${settings.lastRunNote}` : "Обходов ещё не было."}>
           <ActionForm action={saveDeeplKeysSettings} className="flex flex-wrap items-end gap-4">
             <label className="block">

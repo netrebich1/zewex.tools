@@ -70,12 +70,12 @@ export default async function DeeplPatternsPage() {
               <table className="table">
                 <thead><tr><th>Значение</th><th>Ключей</th><th>Заблокировано</th><th>Доля</th><th>Прожили в середине</th><th>Работают</th><th>Возраст работающих в середине</th></tr></thead>
                 <tbody>
-                  {d.groups.slice(0, 40).map((g) => (
+                  {d.groups.slice(0, 62).map((g) => (
                     <tr key={g.value}>
                       <td>{g.value.replace(/^\d\) /, "")}</td>
                       <td>{g.total}</td>
                       <td>{g.blocked}</td>
-                      <td className={g.total >= 3 && g.share - p.share >= 0.25 ? "text-danger font-medium" : g.total >= 3 && p.share - g.share >= 0.25 ? "text-ok font-medium" : ""}>{pct(g.share)}</td>
+                      <td className={g.total >= 3 && (g.share - p.share >= 0.25 || (g.share === 1 && p.share < 1)) ? "text-danger font-medium" : g.total >= 3 && p.share - g.share >= 0.25 ? "text-ok font-medium" : ""}>{pct(g.share)}</td>
                       <td>{fmtLife(g.medianLife)}</td>
                       <td>{g.alive}</td>
                       <td>{fmtLife(g.medianAliveAge)}</td>
@@ -84,7 +84,7 @@ export default async function DeeplPatternsPage() {
                 </tbody>
               </table>
             </div>
-            {d.groups.length > 40 && <p className="help mt-2">Показаны первые 40 из {d.groups.length}.</p>}
+            {d.groups.length > 62 && <p className="help mt-2">Показаны первые 62 из {d.groups.length}.</p>}
           </Card>
         ))}
       </div>

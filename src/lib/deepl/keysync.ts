@@ -528,7 +528,12 @@ export async function keyPatterns(): Promise<Patterns> {
     return h < 6 ? "1) ночь 00–06" : h < 12 ? "2) утро 06–12" : h < 18 ? "3) день 12–18" : "4) вечер 18–24";
   };
   const usedBand = (n: number) => (n <= 0 ? "1) не использовался" : n < 50_000 ? "2) до 50 тыс. символов" : n < 250_000 ? "3) 50–250 тыс." : n < 450_000 ? "4) 250–450 тыс." : "5) больше 450 тыс.");
+  const dayKey = (v: string) => v.split(".").reverse().join("-");
+  const days = group("По дням регистрации", "Сколько ключей зарегистрировано в этот день и сколько из них DeepL уже заблокировал. Свежие дни сверху; красным — дни, где заблокированы все ключи.", exact, (k) => kyiv(k.createdAt).toLocaleDateString("ru-RU"));
+  days.groups.sort((a, b) => dayKey(b.value).localeCompare(dayKey(a.value)));
   const dims: Pattern[] = [
+    days,
+    group("Час регистрации", "По киевскому времени.", exact, (k) => `${String(kyiv(k.createdAt).getHours()).padStart(2, "0")}:00–${String(kyiv(k.createdAt).getHours()).padStart(2, "0")}:59`, true),
     group("Почта регистрации", "По метке «почта» у ключа.", pop, (k) => k.email?.toLowerCase() ?? null),
     group("Почтовый сервис", "Часть адреса после @.", pop, (k) => (k.email?.includes("@") ? k.email.split("@")[1]!.toLowerCase() : null)),
     group("Метка 1 (у ключей из таблицы — почтовый сервис)", "Первая произвольная метка.", pop, (k) => k.tag1),
@@ -536,7 +541,6 @@ export async function keyPatterns(): Promise<Patterns> {
     group("Метка 3", "Третья произвольная метка.", pop, (k) => k.tag3),
     group("Время суток добавления", "По киевскому времени; только ключи, добавленные в портале.", exact, (k) => hourBand(k.createdAt), true),
     group("День недели добавления", "Только ключи, добавленные в портале.", exact, (k) => `${(kyiv(k.createdAt).getDay() + 6) % 7 + 1}) ${WEEKDAYS[kyiv(k.createdAt).getDay()]}`, true),
-    group("День добавления", "Ключи, добавленные одной пачкой в один день.", exact, (k) => kyiv(k.createdAt).toLocaleDateString("ru-RU"), false),
     group("Сайт, где стоял ключ", "Ключ считается за каждый сайт, на котором стоял.", pop, (k) => [...new Set(k.sites.map((s) => s.domain))]),
     group("Сколько сайтов делили ключ", "Один ключ на нескольких сайтах или на одном.", pop, (k) => { const n = new Set(k.sites.map((s) => s.domain)).size; return n === 0 ? "0) не стоял на сайтах" : n === 1 ? "1) один сайт" : "2) два сайта и больше"; }, true),
     group("Расход символов", "Сколько символов ключ успел перевести (по данным DeepL).", pop, (k) => usedBand(k.charUsed), true),

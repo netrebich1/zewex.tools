@@ -165,6 +165,19 @@ export async function requestDeeplRun(_p: FormState, _f: FormData): Promise<Form
   }
 }
 
+/** Сбор ключей из таблицы владельца вне расписания: воркер заберёт таблицу в ближайшую минуту. */
+export async function requestDeeplSheet(_p: FormState, _f: FormData): Promise<FormState> {
+  try {
+    await requireUser();
+    await getSettings();
+    await prisma.deeplKeysSettings.update({ where: { id: "main" }, data: { sheetLastSlot: "now" } });
+    done();
+    return { ok: "Сбор из таблицы поставлен в очередь: начнётся в течение минуты, итог появится в журнале." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 export async function saveDeeplKeysSettings(_p: FormState, f: FormData): Promise<FormState> {
   try {
     await requireUser();
