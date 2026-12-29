@@ -84,6 +84,23 @@ export async function saveWhoopApp(_p: TkState, f: FormData): Promise<TkState> {
   } catch (e) { return fail(e); }
 }
 
+/** Client ID и Client Secret приложения FatSecret (сверка калорийности). Пустой Client ID — отключить. */
+export async function saveFatSecretApp(_p: TkState, f: FormData): Promise<TkState> {
+  await requireHealth();
+  try {
+    const clientId = str(f, "clientId");
+    const secret = str(f, "secret");
+    if (!clientId) {
+      await prisma.hlSettings.update({ where: { id: "main" }, data: { fsClientId: null, fsSecretEnc: null, fsAccessEnc: null, fsExpiresAt: null, fsError: null } });
+      return done("Сверка с FatSecret отключена");
+    }
+    const s = await prisma.hlSettings.findUniqueOrThrow({ where: { id: "main" } });
+    if (!secret && !s.fsSecretEnc) throw new Error("Вставьте Client Secret");
+    await prisma.hlSettings.update({ where: { id: "main" }, data: { fsClientId: clientId.slice(0, 120), fsAccessEnc: null, fsExpiresAt: null, fsError: null, ...(secret ? { fsSecretEnc: encryptSecret(secret) } : {}) } });
+    return done("Сохранено. Новые записи еды будут сверяться с базой FatSecret.");
+  } catch (e) { return fail(e); }
+}
+
 /** Попросить воркер забрать данные Whoop при ближайшем проходе (до минуты). Сам веб токены не обновляет. */
 export async function whoopSyncNow(_p: TkState, _f: FormData): Promise<TkState> {
   await requireHealth();

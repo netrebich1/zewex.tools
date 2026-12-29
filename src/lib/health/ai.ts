@@ -13,6 +13,8 @@ export type Kind = (typeof KINDS)[number];
 export type Parsed = {
   kind: Kind;
   title: string;
+  /** Английское название для поиска в базе продуктов (сверка с FatSecret) */
+  en: string | null;
   amount: number | null;
   unit: string | null;
   kcal: number | null;
@@ -34,7 +36,7 @@ export type ParseResult = { ok: true; entries: Parsed[]; reply: string | null; c
 
 const SYSTEM = `Ты ведёшь личный дневник питания и здоровья одного человека. Он худеет и играет в теннис.
 Из его сообщения (текст и, возможно, фото) выдели записи дневника. Ответ — только JSON вида
-{"entries":[{"kind":"food","title":"...","amount":150,"unit":"г","kcal":0,"protein":0,"fat":0,"carbs":0,"sugar":0,"fastCarbs":0,"fiber":0,"satFat":0,"proteinFull":0,"quality":"whole","basis":"weighed","micro":{"vitD":0,"vitC":0,"b12":0,"calcium":0,"iron":0,"magnesium":0,"potassium":0,"zinc":0,"omega3":0,"sodium":0},"estimate":false}],"reply":null}
+{"entries":[{"kind":"food","title":"...","en":"...","amount":150,"unit":"г","kcal":0,"protein":0,"fat":0,"carbs":0,"sugar":0,"fastCarbs":0,"fiber":0,"satFat":0,"proteinFull":0,"quality":"whole","basis":"weighed","micro":{"vitD":0,"vitC":0,"b12":0,"calcium":0,"iron":0,"magnesium":0,"potassium":0,"zinc":0,"omega3":0,"sodium":0},"estimate":false}],"reply":null}
 
 Поле kind:
 - food — еда. Каждый продукт или блюдо отдельной записью.
@@ -46,6 +48,7 @@ const SYSTEM = `Ты ведёшь личный дневник питания и 
 
 Правила для еды и напитков:
 - title: коротко по-русски, с уточнением вида и способа приготовления, если это видно или сказано («куриная грудка запечённая», «гречка отварная»).
+- en: название того же продукта по-английски для поиска в базе продуктов: общее название с состоянием («buckwheat groats cooked», «chicken breast boiled skinless», «cottage cheese 2% fat»), у фасованного — бренд и продукт («Activia plain yogurt»). Без веса и лишних слов.
 - amount и unit: порция в граммах ("г"), миллилитрах ("мл") или штуках ("шт").
 - kcal, protein, fat, carbs — числа на всю порцию, а не на 100 г.
 - Если человек назвал вес порции, считай по нему и ставь estimate=false.
@@ -107,6 +110,7 @@ export async function parseMessage(userId: string, input: { text?: string; image
       const eats = kind === "food" || kind === "drink";
       entries.push({
         kind, title,
+        en: eats && typeof e.en === "string" && e.en.trim() ? e.en.trim().slice(0, 200) : null,
         amount: n(e.amount), unit: e.unit ? String(e.unit).trim().slice(0, 12) : null,
         kcal: eats ? n(e.kcal) : null, protein: eats ? n(e.protein) : null, fat: eats ? n(e.fat) : null, carbs: eats ? n(e.carbs) : null,
         sugar: eats ? n(e.sugar) : null, fastCarbs: eats ? n(e.fastCarbs) : null, fiber: eats ? n(e.fiber) : null, satFat: eats ? n(e.satFat) : null, proteinFull: eats ? n(e.proteinFull) : null,

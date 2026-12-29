@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireHealth, hlSettings, HEALTH } from "@/lib/health/access";
-import { issueHealthCode, saveHealthBot, saveHealthGoals, saveWhoopApp, unlinkHealthChat, whoopSyncNow } from "@/actions/health";
+import { issueHealthCode, saveHealthBot, saveFatSecretApp, saveHealthGoals, saveWhoopApp, unlinkHealthChat, whoopSyncNow } from "@/actions/health";
 import { timeIn } from "@/lib/health/day";
 import { whoopRedirectUri } from "@/lib/health/whoop";
 import { TkForm, Btn } from "@/components/tasks/TkForm";
@@ -14,9 +14,11 @@ export default async function HealthSettings({ searchParams }: { searchParams: P
   await requireHealth();
   const s = await hlSettings();
   const sp = await searchParams;
-  const [project, whoopCount] = await Promise.all([
+  const [project, whoopCount, fsChecked, fsFound] = await Promise.all([
     prisma.project.findUnique({ where: { slug: HEALTH }, select: { id: true } }),
     prisma.hlWhoop.count(),
+    prisma.hlEntry.count({ where: { refAt: { not: null } } }),
+    prisma.hlEntry.count({ where: { refKcal100: { not: null } } }),
   ]);
   const whoopOn = !!s.whoopRefreshEnc;
   return (
@@ -93,6 +95,24 @@ export default async function HealthSettings({ searchParams }: { searchParams: P
                 <Btn className="btn-ghost">Сохранить</Btn>
                 {s.whoopClientId && s.whoopSecretEnc && !whoopOn && <a href="/api/health/whoop/start" className="btn-primary">Войти в Whoop</a>}
               </div>
+            </TkForm>
+          </Card>
+
+          <Card title="FatSecret: сверка калорийности" description="Каждая запись еды с весом в граммах сверяется с базой продуктов FatSecret. Расхождение больше 15 % бот и дневник показывают отдельно. Сами записи не меняются.">
+            {s.fsClientId && s.fsSecretEnc
+              ? <p className="mb-3 text-[14px]">Ключ сохранён. Сверено записей: <b>{fsChecked}</b>, из них найдено в базе: <b>{fsFound}</b>.{s.fsError && <span className="text-danger"> Ошибка: {s.fsError}</span>}</p>
+              : (
+                <ol className="mb-3 list-decimal space-y-1 pl-5 text-[14px]">
+                  <li>Откройте <a href="https://platform.fatsecret.com/register" target="_blank" rel="noreferrer" className="underline">platform.fatsecret.com</a> и зарегистрируйте бесплатный доступ (Basic).</li>
+                  <li>В кабинете разработчика откройте раздел с ключами (API Keys, OAuth 2.0) и скопируйте Client ID и Client Secret.</li>
+                  <li>Там же в списке разрешённых IP-адресов (IP Restrictions) добавьте адрес сервера: <code className="rounded bg-ink/5 px-1">45.67.130.161</code>. Изменение начинает действовать в течение суток.</li>
+                  <li>Вставьте Client ID и Client Secret в поля ниже и сохраните.</li>
+                </ol>
+              )}
+            <TkForm action={saveFatSecretApp} className="space-y-2">
+              <div><label className="label" htmlFor="hl-fs-id">Client ID</label><input id="hl-fs-id" name="clientId" defaultValue={s.fsClientId ?? ""} className="input" autoComplete="off" placeholder="Пусто — отключить сверку" /></div>
+              <div><label className="label" htmlFor="hl-fs-secret">Client Secret</label><input id="hl-fs-secret" name="secret" type="password" className="input" autoComplete="off" placeholder={s.fsSecretEnc ? "Сохранён. Вставьте новый, чтобы заменить" : "Client Secret"} /></div>
+              <Btn className="btn-ghost">Сохранить</Btn>
             </TkForm>
           </Card>
 

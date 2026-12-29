@@ -4,6 +4,7 @@ import { appUrl, esc, tgAnswerCallback, tgDownload, tgSend, type TgMessage, type
 import { hlSettings } from "./access";
 import { parseMessage, type Parsed } from "./ai";
 import { fmtDay, num, ymdIn } from "./day";
+import { fsVerify, FS_WARN_PCT } from "./fatsecret";
 import { BASIS } from "./nutrients";
 import { dayTotals, lastWeightBefore } from "./queries";
 
@@ -76,7 +77,7 @@ export async function handleHealthUpdate(token: string, u: TgUpdate): Promise<vo
   const dupes = await findDupes(day, now, r.entries);
   await prisma.hlEntry.createMany({
     data: r.entries.map((e, i) => ({
-      day, at: now, kind: e.kind, title: e.title, amount: e.amount, unit: e.unit, kcal: e.kcal, protein: e.protein, fat: e.fat, carbs: e.carbs,
+      day, at: now, kind: e.kind, title: e.title, en: e.en, amount: e.amount, unit: e.unit, kcal: e.kcal, protein: e.protein, fat: e.fat, carbs: e.carbs,
       sugar: e.sugar, fastCarbs: e.fastCarbs, fiber: e.fiber, satFat: e.satFat, proteinFull: e.proteinFull, quality: e.quality, basis: e.basis, micro: e.micro ?? undefined,
       photoId: i === 0 && photo ? photo.file_id : null,
       estimate: e.estimate, source: image ? "photo" : "text", msgId, raw: i === 0 ? text || null : null, costUsd: i === 0 ? r.costUsd || null : null,
@@ -85,6 +86,14 @@ export async function handleHealthUpdate(token: string, u: TgUpdate): Promise<vo
 
   const lines = ["<b>Записал</b>", ...r.entries.map((e) => entryLine(e, prevWeight?.amount ?? null))];
   if (r.entries.some((e) => e.estimate)) lines.push("", "<i>≈ вес порции не взвешен, а оценён (по фото или как обычная порция): ошибка обычно 20–30 %. Точно будет с весом в граммах или с фото этикетки. Оценки по фото раз в день пересматривает разбор.</i>");
+  // Сверка калорийности с базой FatSecret (если подключён ключ): не дольше 8 секунд, остальное досверит воркер.
+  const checks = await Promise.race([fsVerify({ msgId }).catch(() => null), new Promise<null>((res) => setTimeout(() => res(null), 8000))]);
+  const found = (checks ?? []).filter((c) => c.diffPct != null);
+  if (found.length) {
+    const off = found.filter((c) => Math.abs(c.diffPct as number) >= FS_WARN_PCT);
+    lines.push("", `🔎 <b>Сверка с FatSecret:</b> сходятся ${found.length - off.length} из ${found.length} (до ${FS_WARN_PCT} %)`, ...off.map((c) => `• ${esc(c.title)}: у нас ${num(c.own100)} ккал на 100 г, в базе ${num(c.ref100)} («${esc(c.refName ?? "")}») — ${(c.diffPct as number) > 0 ? "+" : "−"}${num(Math.abs(c.diffPct as number))} %`));
+    if (off.length) lines.push("<i>Расхождение разберёт ежедневный разбор: бывает, что база нашла другой продукт (сухой вместо готового).</i>");
+  }
   if (dupes.length) {
     const hm = new Intl.DateTimeFormat("ru-RU", { timeZone: s.tz, hour: "2-digit", minute: "2-digit" });
     lines.push("", "⚠️ <b>Похоже на дубль.</b> За последние 2 часа уже записано:", ...dupes.map((d) => `• ${hm.format(d.at)} ${esc(d.title)} — ${num(d.kcal)} ккал`), "Если это то же самое блюдо (фото и текст про одно), нажмите «Это дубль, удалить». Если это добавка или второй приём, ничего не делайте.");

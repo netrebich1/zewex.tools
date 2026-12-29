@@ -4486,6 +4486,12 @@ model HlSettings {
   whoopSyncedAt   DateTime?
   whoopFullDone   Boolean   @default(false)
   whoopError      String?   @db.Text
+  /// FatSecret: своё приложение владельца на platform.fatsecret.com — сверка калорийности записей с их базой (lib/health/fatsecret.ts)
+  fsClientId  String?   @db.VarChar(120)
+  fsSecretEnc String?   @db.Text
+  fsAccessEnc String?   @db.Text
+  fsExpiresAt DateTime?
+  fsError     String?   @db.Text
   updatedAt   DateTime @updatedAt
 }
 
@@ -4575,6 +4581,11 @@ model HlEntry {
   photoId     String?  @db.VarChar(200)
   /// true — запись пересмотрена ежедневным разбором
   checked     Boolean  @default(false)
+  /// Английское название для поиска в базе FatSecret; refAt — когда сверяли (null — ещё нет), refKcal100 — калорийность найденного продукта на 100 г
+  en          String?   @db.VarChar(200)
+  refName     String?   @db.VarChar(300)
+  refKcal100  Float?
+  refAt       DateTime?
   /// true — порция оценена на глаз (по фото или без названного веса)
   estimate  Boolean  @default(false)
   /// text | photo
