@@ -90,9 +90,8 @@ export async function updateRegistryKey(_p: FormState, f: FormData): Promise<For
     const id = str(f, "id");
     const op = str(f, "op");
     if (op === "labels") {
-      const email = tag(f, "email", 190);
-      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Почта выглядит неправильно — проверьте адрес");
-      await prisma.deeplKey.update({ where: { id }, data: { email, tag1: tag(f, "tag1"), tag2: tag(f, "tag2"), tag3: tag(f, "tag3") } });
+      // Поле почты из форм убрано (владелец, 29.12.2026): правятся только три метки, сохранённая почта не трогается.
+      await prisma.deeplKey.update({ where: { id }, data: { tag1: tag(f, "tag1"), tag2: tag(f, "tag2"), tag3: tag(f, "tag3") } });
     } else if (op === "hold") {
       // «Занят вне портала» ↔ «можно в резерв».
       const k = await prisma.deeplKey.findUniqueOrThrow({ where: { id }, select: { reserveOk: true } });

@@ -22,7 +22,7 @@ const STATE: Record<KeyRow["state"], { label: string; tone: "ok" | "warn" | "dan
 };
 
 /**
- * Реестр ключей DeepL. Ключ добавляется с метками (почта регистрации и до трёх своих), время добавления ставится само.
+ * Реестр ключей DeepL. Ключ добавляется с метками (до трёх своих; поле почты убрано 29.12.2026), время добавления ставится само.
  * Рабочий ключ, который не стоит ни на одном сайте, лежит в резерве и уходит на сайт, когда там блокируют ключ.
  */
 export default async function DeeplKeysPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
@@ -66,8 +66,7 @@ export default async function DeeplKeysPage({ searchParams }: { searchParams: Pr
         <Card title="Добавить ключи" description="Вставьте один или много ключей одной пачкой — у всех будут одинаковые метки. Дата и точное время добавления запишутся сами. Каждый ключ сразу проверяется в DeepL (через плагин сайта, символы не тратятся).">
           <ActionForm action={addRegistryKeys} className="space-y-3">
             <textarea name="keys" className="input min-h-[120px] font-mono text-[13px]" autoComplete="off" spellCheck={false} placeholder={"xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx:fx\nxxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx:fx"} />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-              <label className="block"><span className="label">Почта регистрации</span><input name="email" className="input" placeholder="name@gmail.com" autoComplete="off" /></label>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <label className="block"><span className="label">Метка 1</span><input name="tag1" className="input" placeholder="например: прокси Польша" autoComplete="off" /></label>
               <label className="block"><span className="label">Метка 2</span><input name="tag2" className="input" placeholder="например: карта Monobank" autoComplete="off" /></label>
               <label className="block"><span className="label">Метка 3</span><input name="tag3" className="input" placeholder="например: кто регистрировал" autoComplete="off" /></label>
@@ -99,7 +98,6 @@ export default async function DeeplKeysPage({ searchParams }: { searchParams: Pr
                               : <span className="text-muted">без меток — добавить</span>}
                           </summary>
                           <ActionForm action={updateRegistryKey} className="mt-2 space-y-1.5" hidden={{ id: k.id, op: "labels" }}>
-                            <input name="email" className="input !py-1 text-[13px]" defaultValue={k.email ?? ""} placeholder="почта регистрации" />
                             <input name="tag1" className="input !py-1 text-[13px]" defaultValue={k.tag1 ?? ""} placeholder="метка 1" />
                             <input name="tag2" className="input !py-1 text-[13px]" defaultValue={k.tag2 ?? ""} placeholder="метка 2" />
                             <input name="tag3" className="input !py-1 text-[13px]" defaultValue={k.tag3 ?? ""} placeholder="метка 3" />
