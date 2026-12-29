@@ -62,7 +62,7 @@ export async function handleHealthUpdate(token: string, u: TgUpdate): Promise<vo
   let image: { buf: Buffer; mime: string } | undefined;
   if (photo) {
     const f = await tgDownload(token, photo.file_id);
-    if (!f.ok) { await tgSend(token, chatId, `Не смог скачать фото: ${esc(f.error)}`); return; }
+    if (!f.ok) { await tgSend(token, chatId, `Не смог скачать фото (три попытки): ${esc(f.error)}. Запись не сделана, пришлите фото ещё раз.`); return; }
     image = { buf: f.buf, mime: /\.png$/i.test(f.path) ? "image/png" : "image/jpeg" };
   }
 

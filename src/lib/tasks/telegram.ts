@@ -85,7 +85,19 @@ export async function tgGetUpdates(token: string, offset: number, timeoutSec = 2
 }
 
 /** Скачать файл (голосовое): до 20 МБ по Bot API. */
+// Сеть до Telegram изредка рвётся на секунду («fetch failed»): пробуем до трёх раз с паузой.
 export async function tgDownload(token: string, fileId: string): Promise<{ ok: true; buf: Buffer; path: string } | { ok: false; error: string }> {
+  let last: { ok: false; error: string } = { ok: false, error: "не скачалось" };
+  for (let i = 0; i < 3; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 1500 * i));
+    const r = await tgDownloadOnce(token, fileId);
+    if (r.ok) return r;
+    last = r;
+  }
+  return last;
+}
+
+async function tgDownloadOnce(token: string, fileId: string): Promise<{ ok: true; buf: Buffer; path: string } | { ok: false; error: string }> {
   const f = await call<{ file_path?: string }>(token, "getFile", { file_id: fileId });
   if (!f.ok) return f;
   if (!f.result.file_path) return { ok: false, error: "Telegram не отдал путь к файлу" };
