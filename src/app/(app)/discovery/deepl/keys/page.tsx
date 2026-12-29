@@ -114,7 +114,7 @@ export default async function DeeplKeysPage({ searchParams }: { searchParams: Pr
                         <Badge tone={STATE[k.state].tone}>{STATE[k.state].label}</Badge>
                         {k.state === "blocked" && (
                           <div className="help">
-                            {k.source === "manual" ? <>с {exact(k.deadAt)} · прожил {fmtLife(k.lifeDays)}</> : <>замечено {exact(k.deadAt)}</>}
+                            {k.source === "manual" && k.deadExact ? <>с {exact(k.deadAt)} · прожил {fmtLife(k.lifeDays)}</> : <>не позже {exact(k.deadAt)} · точное время неизвестно</>}
                           </div>
                         )}
                         {k.state === "quota" && <div className="help">с {exact(k.deadAt)}</div>}

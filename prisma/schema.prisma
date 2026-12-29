@@ -1659,6 +1659,8 @@ model DeeplKey {
   source        String    @default("manual") @db.VarChar(16)
   /// false — ключ занят вне портала (по таблице владельца отдан сайту, которого портал не видит, или софту): в резерв не идёт
   reserveOk     Boolean   @default(true)
+  /// false — ключ уже был заблокирован, когда портал проверил его в первый раз: deadAt = «не позже», в срок жизни не идёт
+  deadExact     Boolean   @default(true)
   sites         DeeplKeySite[]
 
   @@index([secretHash])

@@ -113,7 +113,7 @@ async function ensureKey(secret: string, domain: string, accessId: string): Prom
 
 /** Записать в реестр то, что про ключ сказал DeepL. at — когда это стало известно. */
 async function applyStatus(keyId: string, status: string, at: Date, info: { count?: number | null; limit?: number | null; note?: string; domain?: string | null; accessId?: string | null }): Promise<void> {
-  const k = await prisma.deeplKey.findUnique({ where: { id: keyId }, select: { deadAt: true, deadReason: true, isActive: true } });
+  const k = await prisma.deeplKey.findUnique({ where: { id: keyId }, select: { deadAt: true, deadReason: true, isActive: true, lastCheckedAt: true } });
   if (!k) return;
   const usage = { ...(typeof info.count === "number" ? { charUsed: info.count } : {}), ...(typeof info.limit === "number" && info.limit > 0 ? { charLimit: info.limit } : {}) };
   const base = { lastCheckedAt: now(), usageAt: now() };
@@ -122,9 +122,9 @@ async function applyStatus(keyId: string, status: string, at: Date, info: { coun
     const first = k.deadReason !== "rejected";
     await prisma.deeplKey.update({
       where: { id: keyId },
-      data: { ...base, isActive: false, lastCheckOk: false, lastCheckNote: `DeepL отклонил ключ (403)${info.note && info.note !== "HTTP 403" ? `: ${info.note}` : ""}`.slice(0, 500), ...(first ? { deadAt: at, deadReason: "rejected" } : {}) },
+      data: { ...base, isActive: false, lastCheckOk: false, lastCheckNote: `DeepL отклонил ключ (403)${info.note && info.note !== "HTTP 403" ? `: ${info.note}` : ""}`.slice(0, 500), ...(first ? { deadAt: at, deadReason: "rejected", deadExact: !!k.lastCheckedAt } : {}) },
     });
-    if (first) await logEvent("blocked", { keyId, ...where, at, note: "DeepL отклонил ключ (403)" });
+    if (first) await logEvent("blocked", { keyId, ...where, at, note: k.lastCheckedAt ? "DeepL отклонил ключ (403)" : "DeepL отклонил ключ (403) уже при первой проверке: когда именно заблокирован, неизвестно" });
   } else if (status === "quota") {
     const first = !k.deadAt;
     await prisma.deeplKey.update({
@@ -136,7 +136,7 @@ async function applyStatus(keyId: string, status: string, at: Date, info: { coun
     const revived = !!k.deadAt;
     await prisma.deeplKey.update({
       where: { id: keyId },
-      data: { ...(status === "ok" ? base : {}), ...usage, isActive: true, lastError: null, ...(status === "ok" ? { lastCheckOk: true, lastCheckNote: "ключ работает" } : {}), ...(revived ? { deadAt: null, deadReason: null } : {}) },
+      data: { ...(status === "ok" ? base : {}), ...usage, isActive: true, lastError: null, ...(status === "ok" ? { lastCheckOk: true, lastCheckNote: "ключ работает" } : {}), ...(revived ? { deadAt: null, deadReason: null, deadExact: true } : {}) },
     });
     if (revived) await logEvent("revived", { keyId, ...where, note: k.deadReason === "rejected" ? "DeepL снова принимает ключ" : "лимит обновился, ключ снова работает" });
   } else {
@@ -452,7 +452,7 @@ export async function listKeys() {
     orderBy: { createdAt: "desc" },
     select: {
       id: true, label: true, hint: true, email: true, tag1: true, tag2: true, tag3: true, source: true, reserveOk: true, createdAt: true, deletedAt: true, isActive: true,
-      deadAt: true, deadReason: true, charUsed: true, charLimit: true, lastCheckedAt: true, lastCheckNote: true,
+      deadAt: true, deadReason: true, deadExact: true, charUsed: true, charLimit: true, lastCheckedAt: true, lastCheckNote: true,
       sites: { orderBy: { installedAt: "asc" }, select: { domain: true, installedAt: true, installedBy: true, removedAt: true, status: true } },
     },
   });
@@ -481,7 +481,7 @@ const WEEKDAYS = ["воскресенье", "понедельник", "втор�
  */
 export async function keyPatterns(): Promise<Patterns> {
   const keys = await prisma.deeplKey.findMany({
-    select: { id: true, email: true, tag1: true, tag2: true, tag3: true, source: true, createdAt: true, deadAt: true, deadReason: true, deletedAt: true, charUsed: true, sites: { select: { domain: true, installedAt: true } } },
+    select: { id: true, email: true, tag1: true, tag2: true, tag3: true, source: true, createdAt: true, deadAt: true, deadReason: true, deadExact: true, deletedAt: true, charUsed: true, sites: { select: { domain: true, installedAt: true } } },
   });
   // Удалённые рабочими (не дожили до блокировки под наблюдением) в расчёт не идут: их судьба неизвестна.
   // Ключи из таблицы владельца тоже старше запуска, но у них есть метки — они в расчёт идут.
@@ -514,7 +514,7 @@ export async function keyPatterns(): Promise<Patterns> {
       const a = ks.filter((k) => !isBlocked(k));
       return {
         value, total: ks.length, blocked: b.length, share: b.length / ks.length,
-        medianLife: median(b.filter((k) => k.source === "manual").map(life)),
+        medianLife: median(b.filter((k) => k.source === "manual" && k.deadExact).map(life)),
         alive: a.length,
         medianAliveAge: median(a.filter((k) => k.source === "manual").map((k) => (nowMs - k.createdAt.getTime()) / DAY)),
       };
@@ -531,8 +531,8 @@ export async function keyPatterns(): Promise<Patterns> {
   const dims: Pattern[] = [
     group("Почта регистрации", "По метке «почта» у ключа.", pop, (k) => k.email?.toLowerCase() ?? null),
     group("Почтовый сервис", "Часть адреса после @.", pop, (k) => (k.email?.includes("@") ? k.email.split("@")[1]!.toLowerCase() : null)),
-    group("Метка 1", "Первая произвольная метка.", pop, (k) => k.tag1),
-    group("Метка 2", "Вторая произвольная метка.", pop, (k) => k.tag2),
+    group("Метка 1 (у ключей из таблицы — почтовый сервис)", "Первая произвольная метка.", pop, (k) => k.tag1),
+    group("Метка 2 (у ключей из таблицы — сайт назначения)", "Вторая произвольная метка.", pop, (k) => k.tag2),
     group("Метка 3", "Третья произвольная метка.", pop, (k) => k.tag3),
     group("Время суток добавления", "По киевскому времени; только ключи, добавленные в портале.", exact, (k) => hourBand(k.createdAt), true),
     group("День недели добавления", "Только ключи, добавленные в портале.", exact, (k) => `${(kyiv(k.createdAt).getDay() + 6) % 7 + 1}) ${WEEKDAYS[kyiv(k.createdAt).getDay()]}`, true),
@@ -544,7 +544,7 @@ export async function keyPatterns(): Promise<Patterns> {
 
   const blocked = pop.filter(isBlocked);
   const share = pop.length ? blocked.length / pop.length : 0;
-  const lives = exact.filter(isBlocked).map(life);
+  const lives = exact.filter((k) => isBlocked(k) && k.deadExact).map(life);
   const findings: string[] = [];
   for (const d of dims) {
     for (const g of d.groups) {
