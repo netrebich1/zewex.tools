@@ -93,6 +93,10 @@ export async function updateRegistryKey(_p: FormState, f: FormData): Promise<For
       const email = tag(f, "email", 190);
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Почта выглядит неправильно — проверьте адрес");
       await prisma.deeplKey.update({ where: { id }, data: { email, tag1: tag(f, "tag1"), tag2: tag(f, "tag2"), tag3: tag(f, "tag3") } });
+    } else if (op === "hold") {
+      // «Занят вне портала» ↔ «можно в резерв».
+      const k = await prisma.deeplKey.findUniqueOrThrow({ where: { id }, select: { reserveOk: true } });
+      await prisma.deeplKey.update({ where: { id }, data: { reserveOk: !k.reserveOk } });
     } else if (op === "delete") {
       const on = await prisma.deeplKeySite.count({ where: { keyId: id, removedAt: null } });
       if (on) throw new Error("Ключ сейчас стоит на сайте. Сначала уберите его на сайте — после обхода он освободится");
@@ -124,6 +128,11 @@ export async function toggleDeeplSite(_p: FormState, f: FormData): Promise<FormS
   try {
     await requireUser();
     const s = await prisma.deeplSite.findUniqueOrThrow({ where: { accessId: str(f, "accessId") } });
+    if (str(f, "op") === "active") {
+      await prisma.deeplSite.update({ where: { id: s.id }, data: { active: !s.active } });
+      done();
+      return { ok: s.active ? "Сайт снова на обычной норме ключей" : "Сайт отмечен как активно наполняемый: запасных ключей будет больше" };
+    }
     await prisma.deeplSite.update({ where: { id: s.id }, data: { enabled: !s.enabled } });
     done();
     return { ok: s.enabled ? "Сайт выключен из обхода" : "Сайт включён в обход" };
@@ -163,7 +172,10 @@ export async function saveDeeplKeysSettings(_p: FormState, f: FormData): Promise
     const everyHours = Number(str(f, "everyHours"));
     if (![12, 24, 72].includes(everyHours)) throw new Error("Выберите частоту из списка");
     await getSettings();
-    await prisma.deeplKeysSettings.update({ where: { id: "main" }, data: { everyHours, autoReplace: f.get("autoReplace") === "on" } });
+    const spareDefault = Number(str(f, "spareDefault"));
+    const spareActive = Number(str(f, "spareActive"));
+    if (![spareDefault, spareActive].every((n) => Number.isInteger(n) && n >= 0 && n <= 9)) throw new Error("Число запасных ключей — от 0 до 9");
+    await prisma.deeplKeysSettings.update({ where: { id: "main" }, data: { everyHours, autoReplace: f.get("autoReplace") === "on", spareDefault, spareActive } });
     done();
     return { ok: "Настройки сохранены" };
   } catch (e) {

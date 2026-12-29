@@ -15,6 +15,7 @@ const exact = (d: Date | null | undefined) => (d ? d.toLocaleString("ru-RU", { t
 const STATE: Record<KeyRow["state"], { label: string; tone: "ok" | "warn" | "danger" | "neutral" | "brand" }> = {
   site: { label: "на сайте", tone: "ok" },
   reserve: { label: "в резерве", tone: "brand" },
+  held: { label: "занят вне портала", tone: "neutral" },
   quota: { label: "лимит исчерпан", tone: "warn" },
   blocked: { label: "заблокирован", tone: "danger" },
   deleted: { label: "удалён", tone: "neutral" },
@@ -29,10 +30,11 @@ export default async function DeeplKeysPage({ searchParams }: { searchParams: Pr
   const show = (await searchParams).show ?? "live";
   const all = await listKeys();
   const count = (s: KeyRow["state"]) => all.filter((k) => k.state === s).length;
-  const keys = show === "all" ? all : show === "blocked" ? all.filter((k) => k.state === "blocked") : show === "reserve" ? all.filter((k) => k.state === "reserve") : all.filter((k) => k.state !== "blocked" && k.state !== "deleted");
+  const keys = show === "all" ? all : show === "blocked" ? all.filter((k) => k.state === "blocked") : show === "reserve" ? all.filter((k) => k.state === "reserve") : show === "held" ? all.filter((k) => k.state === "held") : all.filter((k) => k.state !== "blocked" && k.state !== "deleted");
   const tabs = [
-    { id: "live", label: `Рабочие (${count("site") + count("reserve") + count("quota")})` },
+    { id: "live", label: `Рабочие (${count("site") + count("reserve") + count("held") + count("quota")})` },
     { id: "reserve", label: `Резерв (${count("reserve")})` },
+    { id: "held", label: `Заняты вне портала (${count("held")})` },
     { id: "blocked", label: `Заблокированные (${count("blocked")})` },
     { id: "all", label: `Все (${all.length})` },
   ];
@@ -122,7 +124,12 @@ export default async function DeeplKeysPage({ searchParams }: { searchParams: Pr
                         {k.sites.filter((s) => s.removedAt).length > 0 && <div className="help">раньше: {[...new Set(k.sites.filter((s) => s.removedAt).map((s) => s.domain))].join(", ")}</div>}
                       </td>
                       <td className="whitespace-nowrap text-[13px]">{k.charLimit ? `${fmt(k.charUsed)} / ${fmt(k.charLimit)}` : k.charUsed ? fmt(k.charUsed) : "—"}</td>
-                      <td className="text-right">
+                      <td className="text-right whitespace-nowrap">
+                        {(k.state === "reserve" || k.state === "held") && (
+                          <ActionForm action={updateRegistryKey} className="inline" hidden={{ id: k.id, op: "hold" }}>
+                            <SubmitButton className="btn-ghost btn-sm" pendingText="…">{k.state === "held" ? "В резерв" : "Не в резерв"}</SubmitButton>
+                          </ActionForm>
+                        )}
                         {k.on.length === 0 && k.state !== "deleted" && (
                           <ActionForm action={updateRegistryKey} className="inline" hidden={{ id: k.id, op: "delete" }}>
                             <SubmitButton className="btn-ghost btn-sm text-danger" pendingText="…" confirm={`Убрать ключ ${k.hint} из реестра? В статистике блокировок он останется, только если уже заблокирован.`}>Убрать</SubmitButton>

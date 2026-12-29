@@ -147,7 +147,7 @@ async function applyStatus(keyId: string, status: string, at: Date, info: { coun
 /** Резерв: рабочие ключи, которые не стоят ни на одном сайте. Самые старые — первыми. */
 export async function reserveKeys(take?: number): Promise<{ id: string; secretEnc: string; hint: string }[]> {
   return prisma.deeplKey.findMany({
-    where: { deletedAt: null, isActive: true, deadAt: null, sites: { none: { removedAt: null } } },
+    where: { deletedAt: null, isActive: true, deadAt: null, reserveOk: true, sites: { none: { removedAt: null } } },
     orderBy: { createdAt: "asc" },
     select: { id: true, secretEnc: true, hint: true },
     ...(take ? { take } : {}),
@@ -180,15 +180,23 @@ export async function discoverSites(): Promise<{ added: string[]; checked: numbe
 }
 
 export type SyncResult = { domain: string; ok: boolean; note: string; replaced: number; noReserve: number };
+type SiteRead = { accessId: string; domain: string; target: number; c: Creds; st: StatePayload };
+type Fresh = { id: string; secretEnc: string; hint: string };
+
+const isWorking = (k: SiteKeyState) => k.status === "ok" || k.status === "new";
+const workingOf = (r: SiteRead) => r.st.keys.filter(isWorking).length;
+
+/** Норма рабочих ключей на сайте: один в работе плюс запасные (у активно наполняемых сайтов запасных больше). */
+export function targetFor(site: { spare: number | null; active: boolean }, s: { spareDefault: number; spareActive: number }): number {
+  return 1 + Math.max(0, site.spare ?? (site.active ? s.spareActive : s.spareDefault));
+}
 
 /** Отразить ответ сайта в реестре: связи «ключ стоит на сайте», состояние ключей. */
-async function absorb(site: { accessId: string; domain: string }, st: StatePayload, installedByPortal: Set<string>): Promise<Map<string, string>> {
-  const ids = new Map<string, string>();
+async function absorb(site: { accessId: string; domain: string }, st: StatePayload, installedByPortal: Set<string>): Promise<void> {
   const open = await prisma.deeplKeySite.findMany({ where: { accessId: site.accessId, removedAt: null }, select: { id: true, keyId: true } });
   const openByKey = new Map(open.map((l) => [l.keyId, l.id]));
   for (const row of st.keys) {
     const { id: keyId } = await ensureKey(row.key, site.domain, site.accessId);
-    ids.set(row.key, keyId);
     const data = { status: row.status, charUsed: row.count ?? undefined, charLimit: row.limit ?? undefined, checkedAt: row.checked ? new Date(row.checked * 1000) : undefined };
     const linkId = openByKey.get(keyId);
     if (linkId) {
@@ -203,86 +211,98 @@ async function absorb(site: { accessId: string; domain: string }, st: StatePaylo
     const at = row.status === "invalid" || row.status === "quota" ? (row.checked ? new Date(row.checked * 1000) : now()) : now();
     await applyStatus(keyId, row.status, at, { count: row.count, limit: row.limit, note: row.note, ...site });
   }
-  // Связи, которых на сайте больше нет: ключ убрали (портал — пометит сам ниже, иначе — руками на сайте).
+  // Связи, которых на сайте больше нет: ключ убрали руками на сайте (снятые порталом закрыты раньше как «заменён»).
   for (const [keyId, linkId] of openByKey) {
     await prisma.deeplKeySite.update({ where: { id: linkId }, data: { removedAt: now(), removeReason: "gone" } });
     await logEvent("removed", { keyId, ...site, note: "ключа больше нет в списке на сайте (убран не порталом)" });
   }
-  return ids;
+}
+
+/** Прочитать сайт: плагин проверяет свои ключи в DeepL, состояние пишется в реестр. */
+async function readSite(accessId: string, settings: { spareDefault: number; spareActive: number }): Promise<SiteRead> {
+  const site = await prisma.deeplSite.findUnique({ where: { accessId } });
+  if (!site) throw new Error("Сайт не найден в списке DeepL Keys");
+  const c = await creds(accessId);
+  const st = await plugin<StatePayload>(c, "/state?check=1", undefined, 150_000);
+  await absorb({ accessId, domain: site.domain }, st, new Set());
+  return { accessId, domain: site.domain, target: targetFor(site, settings), c, st };
 }
 
 /**
- * Обойти один сайт: попросить плагин проверить ключи в DeepL, записать состояние, при replace — заменить
- * заблокированные ключи ключами из резерва. Сайты обходятся по одному, чтобы один ключ резерва не ушёл на два сайта.
+ * Записать на сайт новый список: заблокированные ключи снять, ключи из резерва (fresh) добавить.
+ * Заблокированный ключ не снимается, только если он последний в списке и заменить его нечем (пустой список плагин не примет).
  */
-export async function syncSite(accessId: string, opts: { replace: boolean }): Promise<SyncResult> {
-  const site = await prisma.deeplSite.findUnique({ where: { accessId } });
-  if (!site) throw new Error("Сайт не найден в списке DeepL Keys");
-  const ref = { accessId, domain: site.domain };
-  const res: SyncResult = { domain: site.domain, ok: true, note: "", replaced: 0, noReserve: 0 };
+async function applySite(r: SiteRead, fresh: Fresh[]): Promise<{ placed: number; removed: number }> {
+  const ref = { accessId: r.accessId, domain: r.domain };
+  const freshSecrets = fresh.map((k) => decryptSecret(k.secretEnc).trim());
+  const stay = r.st.keys.filter((k) => k.status !== "invalid");
+  // Рабочие первыми (плагин берёт первый рабочий по списку), затем новые из резерва, исчерпанные — в конце.
+  const list = [...stay.filter((k) => k.status !== "quota").map((k) => k.key), ...freshSecrets, ...stay.filter((k) => k.status === "quota").map((k) => k.key)];
+  if (!list.length || (!fresh.length && stay.length === r.st.keys.length)) return { placed: 0, removed: 0 };
+  let next: StatePayload;
   try {
-    const c = await creds(accessId);
-    let st = await plugin<StatePayload>(c, "/state?check=1", undefined, 150_000);
-    await absorb(ref, st, new Set());
-
-    const invalid = st.keys.filter((k) => k.status === "invalid");
-    const working = st.keys.filter((k) => k.status === "ok" || k.status === "new");
-    // Сколько ключей нужно из резерва: по одному на каждый заблокированный; все исчерпаны и рабочих нет — один, чтобы перевод не стоял.
-    let need = invalid.length + (invalid.length === 0 && working.length === 0 && st.keys.length > 0 ? 1 : 0);
-    if (need > 0 && opts.replace) {
-      for (let round = 0; round < 3 && need > 0; round++) {
-        const fresh = await reserveKeys(need);
-        if (!fresh.length) break;
-        const freshSecrets = fresh.map((k) => decryptSecret(k.secretEnc).trim());
-        const stay = st.keys.filter((k) => k.status !== "invalid");
-        // Рабочие первыми (плагин берёт первый рабочий по списку), затем новые из резерва, исчерпанные — в конце.
-        const list = [...stay.filter((k) => k.status !== "quota").map((k) => k.key), ...freshSecrets, ...stay.filter((k) => k.status === "quota").map((k) => k.key)];
-        let next: StatePayload;
-        try {
-          next = await plugin<StatePayload>(c, "/keys", { keys: list }, 150_000);
-        } catch (e) {
-          const err = e as { code?: string; data?: { rejected?: string[] } };
-          if (err.code !== "zfx_all_rejected") throw e;
-          // DeepL отклонил все новые ключи, а других в списке не было: список на сайте не изменился.
-          next = { ...st, rejected: err.data?.rejected ?? freshSecrets };
-        }
-        const rejected = new Set(next.rejected ?? []);
-        for (const [i, k] of fresh.entries()) {
-          if (rejected.has(freshSecrets[i]!)) await applyStatus(k.id, "invalid", now(), { note: "отклонён при постановке на сайт", ...ref });
-        }
-        const placed = freshSecrets.filter((s) => next.keys.some((k) => k.key === s));
-        const before = new Set(st.keys.map((k) => k.key));
-        const after = new Set(next.keys.map((k) => k.key));
-        // Снятые порталом ключи: закрываем связь как «заменён», чтобы absorb не записал их как убранные руками.
-        for (const old of st.keys.filter((k) => before.has(k.key) && !after.has(k.key))) {
-          const key = await prisma.deeplKey.findFirst({ where: { secretHash: keyHash(old.key) }, select: { id: true } });
-          if (!key) continue;
-          await prisma.deeplKeySite.updateMany({ where: { keyId: key.id, accessId, removedAt: null }, data: { removedAt: now(), removeReason: "replaced" } });
-          await logEvent("removed", { keyId: key.id, ...ref, note: "заблокированный ключ снят с сайта порталом" });
-        }
-        await absorb(ref, next, new Set(placed));
-        res.replaced += placed.length;
-        need -= placed.length;
-        st = next;
-        if (!rejected.size) break;
-      }
-      if (need > 0) {
-        res.noReserve = need;
-        await logEvent("no_reserve", { ...ref, note: `нужно ключей: ${need}, в резерве рабочих нет` });
-      }
-    } else if (need > 0) {
-      res.noReserve = need;
-    }
-    const c2 = { ok: st.keys.filter((k) => k.status === "ok" || k.status === "new").length, quota: st.keys.filter((k) => k.status === "quota").length, invalid: st.keys.filter((k) => k.status === "invalid").length };
-    res.note = `ключей ${st.keys.length}: рабочих ${c2.ok}, исчерпано ${c2.quota}, заблокировано ${c2.invalid}${res.replaced ? ` · заменено ${res.replaced}` : ""}${res.noReserve ? ` · не хватило резерва: ${res.noReserve}` : ""}`;
-    await prisma.deeplSite.update({ where: { accessId }, data: { lastSyncAt: now(), lastSyncOk: true, lastSyncNote: res.note, plugin: st.version } });
+    next = await plugin<StatePayload>(r.c, "/keys", { keys: list }, 150_000);
   } catch (e) {
-    res.ok = false;
-    res.note = e instanceof Error ? e.message : String(e);
-    await prisma.deeplSite.update({ where: { accessId }, data: { lastSyncAt: now(), lastSyncOk: false, lastSyncNote: res.note.slice(0, 500) } });
-    await logEvent("sync_error", { ...ref, note: res.note });
+    const err = e as { code?: string; data?: { rejected?: string[] } };
+    if (err.code !== "zfx_all_rejected") throw e;
+    // DeepL отклонил все новые ключи, а других в списке не было: список на сайте не изменился.
+    next = { ...r.st, rejected: err.data?.rejected ?? freshSecrets };
   }
-  return res;
+  const rejected = new Set(next.rejected ?? []);
+  for (const [i, k] of fresh.entries()) {
+    if (rejected.has(freshSecrets[i]!)) await applyStatus(k.id, "invalid", now(), { note: "отклонён при постановке на сайт", ...ref });
+  }
+  const placed = freshSecrets.filter((s) => next.keys.some((k) => k.key === s));
+  const after = new Set(next.keys.map((k) => k.key));
+  let removed = 0;
+  for (const old of r.st.keys.filter((k) => !after.has(k.key))) {
+    const key = await prisma.deeplKey.findFirst({ where: { secretHash: keyHash(old.key) }, select: { id: true } });
+    if (!key) continue;
+    await prisma.deeplKeySite.updateMany({ where: { keyId: key.id, accessId: r.accessId, removedAt: null }, data: { removedAt: now(), removeReason: "replaced" } });
+    await logEvent("removed", { keyId: key.id, ...ref, note: "заблокированный ключ снят с сайта порталом" });
+    removed++;
+  }
+  await absorb(ref, next, new Set(placed));
+  r.st = next;
+  return { placed: placed.length, removed };
+}
+
+async function finishSite(r: SiteRead, res: SyncResult): Promise<void> {
+  const k = r.st.keys;
+  const working = k.filter(isWorking).length;
+  res.noReserve = Math.max(0, r.target - working);
+  res.note = `ключей ${k.length}: рабочих ${working} при норме ${r.target}, исчерпано ${k.filter((x) => x.status === "quota").length}, заблокировано ${k.filter((x) => x.status === "invalid").length}${res.replaced ? ` · поставлено из резерва ${res.replaced}` : ""}${res.noReserve ? ` · до нормы не хватает ${res.noReserve}` : ""}`;
+  await prisma.deeplSite.update({ where: { accessId: r.accessId }, data: { lastSyncAt: now(), lastSyncOk: true, lastSyncNote: res.note, plugin: r.st.version } });
+}
+
+async function failSite(accessId: string, domain: string, e: unknown): Promise<SyncResult> {
+  const note = e instanceof Error ? e.message : String(e);
+  await prisma.deeplSite.update({ where: { accessId }, data: { lastSyncAt: now(), lastSyncOk: false, lastSyncNote: note.slice(0, 500) } }).catch(() => {});
+  await logEvent("sync_error", { accessId, domain, note });
+  return { domain, ok: false, note, replaced: 0, noReserve: 0 };
+}
+
+/** Обойти один сайт (кнопка «Проверить сейчас»): проверить ключи и, при replace, довести число рабочих до нормы из резерва. */
+export async function syncSite(accessId: string, opts: { replace: boolean }): Promise<SyncResult> {
+  const site = await prisma.deeplSite.findUnique({ where: { accessId }, select: { domain: true } });
+  if (!site) throw new Error("Сайт не найден в списке DeepL Keys");
+  try {
+    const r = await readSite(accessId, await getSettings());
+    const res: SyncResult = { domain: r.domain, ok: true, note: "", replaced: 0, noReserve: 0 };
+    if (opts.replace) {
+      for (let round = 0; round < 3; round++) {
+        const need = Math.max(0, r.target - workingOf(r));
+        const fresh = need ? await reserveKeys(need) : [];
+        const a = await applySite(r, fresh);
+        res.replaced += a.placed;
+        if (!fresh.length || a.placed === fresh.length) break;
+      }
+    }
+    await finishSite(r, res);
+    return res;
+  } catch (e) {
+    return failSite(accessId, site.domain, e);
+  }
 }
 
 /** Сайт, через который можно спросить DeepL про ключи (последний обход прошёл удачно). */
@@ -303,6 +323,22 @@ export async function probeKeys(secrets: string[]): Promise<{ via: string; rows:
   return { via: site.domain, rows };
 }
 
+/** Проверить в DeepL ключи реестра по id (через плагин сайта) и записать итог. Возвращает число ключей по состояниям. */
+export async function checkKeys(ids: string[]): Promise<Record<string, number>> {
+  const keys = await prisma.deeplKey.findMany({ where: { id: { in: ids } }, select: { id: true, secretEnc: true } });
+  const secrets = keys.map((k) => decryptSecret(k.secretEnc).trim());
+  const out: Record<string, number> = {};
+  const p = keys.length ? await probeKeys(secrets) : null;
+  if (!p) return out;
+  for (const [i, k] of keys.entries()) {
+    const row = p.rows.get(secrets[i]!.toLowerCase());
+    const st = row?.status ?? "error";
+    out[st] = (out[st] ?? 0) + 1;
+    if (row) await applyStatus(k.id, row.status, now(), { count: row.count, limit: row.limit, note: row.note });
+  }
+  return out;
+}
+
 /** Проверить резерв: ключ может быть заблокирован, даже не поработав, — это тоже закономерность. */
 async function checkReserve(): Promise<number> {
   const keys = await reserveKeys();
@@ -319,7 +355,11 @@ async function checkReserve(): Promise<number> {
 
 let running = false;
 
-/** Полный обход: новые сайты, резерв, затем каждый сайт по очереди. */
+/**
+ * Полный обход: новые сайты, резерв, чтение всех сайтов, затем раздача резерва.
+ * Резерв раздаётся по одному ключу за круг сайту, где рабочих ключей меньше всего (и меньше нормы): так при нехватке
+ * резерва сначала получают ключ сайты без рабочих ключей, потом все подтягиваются до 2, до 3 и так далее.
+ */
 export async function runAll(opts: { replace?: boolean; by: string }): Promise<{ sites: SyncResult[]; added: string[]; note: string }> {
   if (running) throw new Error("Обход уже идёт — дождитесь окончания");
   running = true;
@@ -329,13 +369,55 @@ export async function runAll(opts: { replace?: boolean; by: string }): Promise<{
     await backfillHashes();
     const { added } = await discoverSites().catch(() => ({ added: [] as string[] }));
     await checkReserve();
-    const sites = await prisma.deeplSite.findMany({ where: { enabled: true }, orderBy: { domain: "asc" }, select: { accessId: true } });
+    const sites = await prisma.deeplSite.findMany({ where: { enabled: true }, orderBy: { domain: "asc" }, select: { accessId: true, domain: true } });
     const out: SyncResult[] = [];
-    for (const s of sites) out.push(await syncSite(s.accessId, { replace }));
-    // Резерв проверяется ещё раз после замен не нужно: поставленные ключи плагин проверил сам.
+    const reads: { r: SiteRead; res: SyncResult }[] = [];
+    for (const s of sites) {
+      try {
+        const r = await readSite(s.accessId, settings);
+        reads.push({ r, res: { domain: r.domain, ok: true, note: "", replaced: 0, noReserve: 0 } });
+      } catch (e) {
+        out.push(await failSite(s.accessId, s.domain, e));
+      }
+    }
+    if (replace) {
+      // До трёх кругов: ключ резерва, который DeepL отклонил при постановке, заменяется следующим.
+      for (let pass = 0; pass < 3; pass++) {
+        const reserve = await reserveKeys();
+        const plan = new Map<string, Fresh[]>();
+        const count = new Map(reads.map(({ r }) => [r.accessId, workingOf(r)]));
+        while (reserve.length) {
+          const next = reads.map(({ r }) => r).filter((r) => count.get(r.accessId)! < r.target).sort((a, b) => count.get(a.accessId)! - count.get(b.accessId)! || a.domain.localeCompare(b.domain))[0];
+          if (!next) break;
+          plan.set(next.accessId, [...(plan.get(next.accessId) ?? []), reserve.shift()!]);
+          count.set(next.accessId, count.get(next.accessId)! + 1);
+        }
+        let shortfall = false;
+        for (const x of reads) {
+          const fresh = plan.get(x.r.accessId) ?? [];
+          try {
+            const a = await applySite(x.r, fresh);
+            x.res.replaced += a.placed;
+            if (a.placed < fresh.length) shortfall = true;
+          } catch (e) {
+            x.res.ok = false;
+            x.res.note = e instanceof Error ? e.message : String(e);
+            await logEvent("sync_error", { accessId: x.r.accessId, domain: x.r.domain, note: x.res.note });
+          }
+        }
+        if (!shortfall) break;
+      }
+    }
+    for (const x of reads) {
+      if (x.res.ok) await finishSite(x.r, x.res);
+      else await prisma.deeplSite.update({ where: { accessId: x.r.accessId }, data: { lastSyncAt: now(), lastSyncOk: false, lastSyncNote: x.res.note.slice(0, 500) } });
+      if (x.res.ok && workingOf(x.r) === 0 && x.r.st.keys.length > 0) await logEvent("no_reserve", { accessId: x.r.accessId, domain: x.r.domain, note: "на сайте нет рабочих ключей, а резерв пуст" });
+      out.push(x.res);
+    }
+    out.sort((a, b) => a.domain.localeCompare(b.domain));
     const reserve = (await reserveKeys()).length;
     const failed = out.filter((r) => !r.ok);
-    const note = `сайтов ${out.length}${failed.length ? ` (не ответили: ${failed.map((f) => f.domain).join(", ")})` : ""} · заменено ключей ${out.reduce((a, r) => a + r.replaced, 0)} · не хватило резерва ${out.reduce((a, r) => a + r.noReserve, 0)} · в резерве ${reserve}${added.length ? ` · новые сайты: ${added.join(", ")}` : ""}`;
+    const note = `сайтов ${out.length}${failed.length ? ` (не ответили: ${failed.map((f) => f.domain).join(", ")})` : ""} · поставлено ключей из резерва ${out.reduce((a, r) => a + r.replaced, 0)} · до нормы не хватает ${out.reduce((a, r) => a + r.noReserve, 0)} · в резерве ${reserve}${added.length ? ` · новые сайты: ${added.join(", ")}` : ""}`;
     await prisma.deeplKeysSettings.update({ where: { id: "main" }, data: { lastRunAt: now(), lastRunNote: `${opts.by}: ${note}` } });
     await logEvent("run", { note: `${opts.by}: ${note}` });
     return { sites: out, added, note };
@@ -369,14 +451,14 @@ export async function listKeys() {
     where: { OR: [{ deletedAt: null }, { deadAt: { not: null } }] },
     orderBy: { createdAt: "desc" },
     select: {
-      id: true, label: true, hint: true, email: true, tag1: true, tag2: true, tag3: true, source: true, createdAt: true, deletedAt: true, isActive: true,
+      id: true, label: true, hint: true, email: true, tag1: true, tag2: true, tag3: true, source: true, reserveOk: true, createdAt: true, deletedAt: true, isActive: true,
       deadAt: true, deadReason: true, charUsed: true, charLimit: true, lastCheckedAt: true, lastCheckNote: true,
       sites: { orderBy: { installedAt: "asc" }, select: { domain: true, installedAt: true, installedBy: true, removedAt: true, status: true } },
     },
   });
   return keys.map((k) => {
     const on = k.sites.filter((s) => !s.removedAt);
-    const state: "blocked" | "quota" | "site" | "reserve" | "deleted" = k.deadReason === "rejected" ? "blocked" : k.deletedAt ? "deleted" : k.deadReason === "exhausted" ? "quota" : on.length ? "site" : "reserve";
+    const state: "blocked" | "quota" | "site" | "reserve" | "held" | "deleted" = k.deadReason === "rejected" ? "blocked" : k.deletedAt ? "deleted" : k.deadReason === "exhausted" ? "quota" : on.length ? "site" : k.reserveOk ? "reserve" : "held";
     return { ...k, on, state, lifeDays: k.deadAt ? (k.deadAt.getTime() - k.createdAt.getTime()) / DAY : null };
   });
 }
@@ -402,7 +484,8 @@ export async function keyPatterns(): Promise<Patterns> {
     select: { id: true, email: true, tag1: true, tag2: true, tag3: true, source: true, createdAt: true, deadAt: true, deadReason: true, deletedAt: true, charUsed: true, sites: { select: { domain: true, installedAt: true } } },
   });
   // Удалённые рабочими (не дожили до блокировки под наблюдением) в расчёт не идут: их судьба неизвестна.
-  const isLegacy = (k: (typeof keys)[number]) => k.source === "manual" && k.createdAt < LAUNCH;
+  // Ключи из таблицы владельца тоже старше запуска, но у них есть метки — они в расчёт идут.
+  const isLegacy = (k: (typeof keys)[number]) => k.source === "manual" && k.createdAt < LAUNCH && !k.email && !k.tag1 && !k.tag2 && !k.tag3;
   const pop = keys.filter((k) => !isLegacy(k) && (k.deadReason === "rejected" || !k.deletedAt));
   // Прежние ключи — отдельной справкой: когда добавлены и когда DeepL их отклонил (пачками по часу).
   const legacyBy = new Map<string, number>();

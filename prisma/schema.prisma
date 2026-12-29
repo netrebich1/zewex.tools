@@ -1657,6 +1657,8 @@ model DeeplKey {
   tag3          String?   @db.VarChar(120)
   /// manual — добавлен в портале (createdAt = точное время добавления); site — найден на сайте, когда он заведён, неизвестно
   source        String    @default("manual") @db.VarChar(16)
+  /// false — ключ занят вне портала (по таблице владельца отдан сайту, которого портал не видит, или софту): в резерв не идёт
+  reserveOk     Boolean   @default(true)
   sites         DeeplKeySite[]
 
   @@index([secretHash])
@@ -1670,6 +1672,10 @@ model DeeplSite {
   domain      String    @db.VarChar(190)
   /// Выключен — сайт не проверяется и ключи на нём не меняются
   enabled     Boolean   @default(true)
+  /// Сайт сейчас активно наполняется статьями: запасных ключей держим больше (DeeplKeysSettings.spareActive)
+  active      Boolean   @default(false)
+  /// Своё число запасных ключей для сайта; пусто — по общему правилу
+  spare       Int?
   plugin      String?   @db.VarChar(16)
   lastSyncAt  DateTime?
   lastSyncOk  Boolean?
@@ -1722,6 +1728,9 @@ model DeeplKeysSettings {
   everyHours  Int       @default(24)
   /// Менять заблокированные ключи на сайтах ключами из резерва
   autoReplace Boolean   @default(true)
+  /// Сколько запасных рабочих ключей держать на сайте сверх одного работающего: обычный сайт / активно наполняемый
+  spareDefault Int      @default(2)
+  spareActive  Int      @default(3)
   lastRunAt   DateTime?
   lastRunNote String?   @db.Text
   updatedAt   DateTime  @updatedAt

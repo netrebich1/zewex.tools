@@ -5,7 +5,7 @@ import { ActionForm } from "@/components/ActionForm";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { DeeplNav } from "@/components/deepl/DeeplNav";
 import { findDeeplSites, requestDeeplRun, syncDeeplSite, toggleDeeplSite } from "@/actions/deeplKeys";
-import { getSettings, reserveKeys } from "@/lib/deepl/keysync";
+import { getSettings, reserveKeys, targetFor } from "@/lib/deepl/keysync";
 import { fmtDate } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -60,7 +60,7 @@ export default async function DeeplSitesPage() {
         {sites.length === 0 ? <p className="help">Сайтов пока нет. Нажмите «Найти новые сайты».</p> : (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Сайт</th><th>Рабочих</th><th>Исчерпано</th><th>Заблокировано</th><th>Последний обход</th><th></th></tr></thead>
+              <thead><tr><th>Сайт</th><th>Рабочих / норма</th><th>Исчерпано</th><th>Заблокировано</th><th>Последний обход</th><th></th></tr></thead>
               <tbody>
                 {sites.map((s) => {
                   const ok = n(s.accessId, "ok", "new");
@@ -69,9 +69,9 @@ export default async function DeeplSitesPage() {
                     <tr key={s.id} className={s.enabled ? "" : "opacity-60"}>
                       <td>
                         <div className="font-medium">{s.domain}</div>
-                        <div className="help">плагин {s.plugin ?? "?"}{s.enabled ? "" : " · выключен из обхода"}</div>
+                        <div className="help">плагин {s.plugin ?? "?"}{s.active ? " · активно наполняется" : ""}{s.enabled ? "" : " · выключен из обхода"}</div>
                       </td>
-                      <td>{total === 0 ? "—" : <Badge tone={ok === 0 ? "danger" : ok === 1 ? "warn" : "ok"}>{ok} из {total}</Badge>}</td>
+                      <td><Badge tone={ok === 0 ? (total ? "danger" : "neutral") : ok < targetFor(s, settings) ? "warn" : "ok"}>{ok} / {targetFor(s, settings)}</Badge></td>
                       <td>{n(s.accessId, "quota") || "—"}</td>
                       <td>{n(s.accessId, "invalid") ? <Badge tone="danger">{n(s.accessId, "invalid")}</Badge> : "—"}</td>
                       <td className="min-w-[260px]">
@@ -86,6 +86,9 @@ export default async function DeeplSitesPage() {
                       <td className="text-right whitespace-nowrap">
                         <ActionForm action={syncDeeplSite} className="inline" hidden={{ accessId: s.accessId }}>
                           <SubmitButton className="btn-ghost btn-sm" pendingText="Проверяю…">Проверить сейчас</SubmitButton>
+                        </ActionForm>
+                        <ActionForm action={toggleDeeplSite} className="inline" hidden={{ accessId: s.accessId, op: "active" }}>
+                          <SubmitButton className="btn-ghost btn-sm" pendingText="…">{s.active ? "Обычная норма" : "Активно наполняется"}</SubmitButton>
                         </ActionForm>
                         <ActionForm action={toggleDeeplSite} className="inline" hidden={{ accessId: s.accessId }}>
                           <SubmitButton className="btn-ghost btn-sm" pendingText="…">{s.enabled ? "Выключить" : "Включить"}</SubmitButton>

@@ -46,13 +46,21 @@ export default async function DeeplLogPage() {
                 <option value="72">раз в 3 дня</option>
               </select>
             </label>
+            <label className="block">
+              <span className="label">Запасных ключей на сайте</span>
+              <input name="spareDefault" type="number" min={0} max={9} className="input w-28" defaultValue={settings.spareDefault} />
+            </label>
+            <label className="block">
+              <span className="label">Запасных на активно наполняемом сайте</span>
+              <input name="spareActive" type="number" min={0} max={9} className="input w-28" defaultValue={settings.spareActive} />
+            </label>
             <label className="flex items-center gap-2 pb-2">
               <input type="checkbox" name="autoReplace" defaultChecked={settings.autoReplace} />
-              <span>Менять заблокированные ключи на ключи из резерва</span>
+              <span>Снимать заблокированные ключи и докладывать из резерва до нормы</span>
             </label>
             <SubmitButton className="btn-primary" pendingText="…">Сохранить</SubmitButton>
           </ActionForm>
-          <p className="help mt-3">Между обходами сайт сам переключается на следующий рабочий ключ из своего списка — это делает плагин. Портал при обходе убирает заблокированные ключи и докладывает новые из резерва.</p>
+          <p className="help mt-3">Между обходами сайт сам переключается на следующий рабочий ключ из своего списка — это делает плагин. Портал при обходе убирает заблокированные ключи и докладывает новые из резерва. Норма сайта — один работающий ключ плюс запасные; если резерва на всех не хватает, ключи раздаются по одному сайтам, где рабочих меньше всего. Какие сайты считать активно наполняемыми, отмечается на вкладке «Сайты».</p>
         </Card>
 
         <Card title="Журнал" description="Последние 300 событий, время киевское.">
