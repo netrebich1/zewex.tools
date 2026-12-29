@@ -201,7 +201,7 @@ export default async function KeyPage({ params }: { params: Promise<{ id: string
               {canEdit && (
                 <ActionForm action={setKeyCredits} hidden={{ id: key.id }} className={key.creditExpiresAt ? "space-y-3 border-t border-line pt-4" : "space-y-3"}>
                   <Field label="Кредитов в месяц, $" hint="Пустое поле выключает учёт кредитов"><input name="monthly" className="input" inputMode="decimal" defaultValue={key.creditMonthlyUsd ?? 200} /></Field>
-                  <Field label="Сгорают (Expires on)" hint="platform.claude.com → Billing → Promotional credits"><input name="until" type="date" className="input" defaultValue={key.creditExpiresAt ? key.creditExpiresAt.toISOString().slice(0, 10) : ""} /></Field>
+                  <Field label="Сгорают (Expires on): число.месяц.год" hint="Например 08.01.2027 — восьмое января. В кабинете: platform.claude.com → Billing → Promotional credits"><input name="until" type="text" inputMode="numeric" placeholder="дд.мм.гггг" className="input" defaultValue={key.creditExpiresAt ? key.creditExpiresAt.toISOString().slice(0, 10).split("-").reverse().join(".") : ""} /></Field>
                   <Field label="Сейчас осталось, $ (необязательно)" hint="Пусто — вся месячная сумма"><input name="left" className="input" inputMode="decimal" /></Field>
                   <SubmitButton className="btn-ghost w-full" pendingText="Сохраняю…">Сохранить</SubmitButton>
                 </ActionForm>

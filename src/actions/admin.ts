@@ -382,8 +382,12 @@ export async function setKeyCredits(_p: FormState, f: FormData): Promise<FormSta
     return { ok: "Кредиты подписки на этом ключе больше не учитываются" };
   }
   if (monthly == null || monthly <= 0) return { error: "Укажите, сколько кредитов даётся в месяц, например 200" };
-  const exp = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(until) ? new Date(`${until}T12:00:00Z`) : null;
-  if (!exp || Number.isNaN(exp.getTime())) return { error: "Укажите дату, когда сгорают кредиты (Expires on в кабинете)" };
+  // Дата в европейском виде «число.месяц.год» (слово владельца 29.12.2026: поле браузера показывало месяц первым); прежний вид ГГГГ-ММ-ДД тоже принимается.
+  const eu = until.match(/^([0-9]{1,2})[.\/\- ]([0-9]{1,2})[.\/\- ]([0-9]{4})$/);
+  const iso = eu ? `${eu[3]}-${eu[2].padStart(2, "0")}-${eu[1].padStart(2, "0")}` : until;
+  let exp = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(iso) ? new Date(`${iso}T12:00:00Z`) : null;
+  if (exp && exp.toISOString().slice(0, 10) !== iso) exp = null; // 31.02 и подобное
+  if (!exp || Number.isNaN(exp.getTime())) return { error: "Укажите дату, когда сгорают кредиты, в виде число.месяц.год, например 08.01.2027" };
   if (exp < new Date()) return { error: "Эта дата уже прошла: впишите срок текущей порции кредитов" };
   const now = left != null && left >= 0 ? left : monthly;
   await prisma.apiKey.update({ where: { id }, data: { creditMonthlyUsd: monthly, creditExpiresAt: exp, balanceUsd: now, balanceAt: new Date() } });
