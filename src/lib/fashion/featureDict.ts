@@ -409,6 +409,40 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
     "colour"
    ],
    "en": "\\w"
+  },
+  {
+   "id": "afrobraids",
+   "kind": "style",
+   "fields": [
+    "styling",
+    "cut"
+   ],
+   "en": "box braid|cornrow|knotless|fulani|micro braid|goddess braid|feed-in"
+  },
+  {
+   "id": "evening",
+   "kind": "style",
+   "fields": [
+    "styling",
+    "standout"
+   ],
+   "en": "chignon|formal|elegant|evening|red carpet|glam"
+  },
+  {
+   "id": "dark",
+   "kind": "colour",
+   "fields": [
+    "colour"
+   ],
+   "en": "dark brown|brunette|\\bblack\\b|espresso|dark chocolate"
+  },
+  {
+   "id": "auburn",
+   "kind": "colour",
+   "fields": [
+    "colour"
+   ],
+   "en": "auburn|dark red|deep red|dark copper"
   }
  ],
  "nails": [
@@ -849,6 +883,43 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
     "finish"
    ],
    "en": "\\w"
+  },
+  {
+   "id": "solid",
+   "kind": "design",
+   "fields": [
+    "decor",
+    "standout"
+   ],
+   "en": "\\bsolid\\b|plain|single[- ]colou?r|monochrome|no decor"
+  },
+  {
+   "id": "clear",
+   "kind": "finish",
+   "fields": [
+    "finish",
+    "colors"
+   ],
+   "en": "\\bclear\\b|transparent|glass"
+  },
+  {
+   "id": "turquoise",
+   "kind": "colour",
+   "fields": [
+    "colors"
+   ],
+   "en": "turquoise|teal|aqua",
+   "main": true,
+   "maxparts": 3
+  },
+  {
+   "id": "nailart",
+   "kind": "design",
+   "fields": [
+    "decor",
+    "standout"
+   ],
+   "en": "hand[- ]painted|illustration|drawn|drawing"
   }
  ],
  "outfits": [
@@ -1807,6 +1878,179 @@ export const FEATURE_DICT: Record<"hair" | "nails" | "outfits", FeatureDef[]> = 
     "shoes"
    ],
    "en": "tights|pantyhose|stockings"
+  },
+  {
+   "id": "yellow",
+   "kind": "colour",
+   "fields": [
+    "palette"
+   ],
+   "en": "yellow|mustard"
+  },
+  {
+   "id": "purple",
+   "kind": "colour",
+   "fields": [
+    "palette"
+   ],
+   "en": "purple|lilac|lavender|violet"
+  },
+  {
+   "id": "suede",
+   "kind": "fabric",
+   "fields": [
+    "fabrics",
+    "hero_piece",
+    "layers"
+   ],
+   "en": "suede"
+  },
+  {
+   "id": "corduroy",
+   "kind": "fabric",
+   "fields": [
+    "fabrics",
+    "hero_piece",
+    "layers"
+   ],
+   "en": "corduroy"
+  },
+  {
+   "id": "chiffon",
+   "kind": "fabric",
+   "fields": [
+    "fabrics",
+    "hero_piece",
+    "layers"
+   ],
+   "en": "chiffon"
+  },
+  {
+   "id": "wool",
+   "kind": "fabric",
+   "fields": [
+    "fabrics",
+    "hero_piece",
+    "layers"
+   ],
+   "en": "\\bwool"
+  },
+  {
+   "id": "ruffle",
+   "kind": "fit",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "ruffle|frill"
+  },
+  {
+   "id": "oversized",
+   "kind": "fit",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "oversized|oversize"
+  },
+  {
+   "id": "offshoulder",
+   "kind": "fit",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "off[- ](the[- ])?shoulder"
+  },
+  {
+   "id": "backless",
+   "kind": "fit",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "backless|open[- ]back"
+  },
+  {
+   "id": "slit",
+   "kind": "fit",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "\\bslit\\b"
+  },
+  {
+   "id": "ripped",
+   "kind": "fit",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "ripped|distressed"
+  },
+  {
+   "id": "graphic",
+   "kind": "print",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "graphic|printed|band tee|logo"
+  },
+  {
+   "id": "cape",
+   "kind": "item",
+   "fields": [
+    "hero_piece",
+    "layers",
+    "silhouette"
+   ],
+   "en": "\\bcape\\b"
+  },
+  {
+   "id": "cowboyhat",
+   "kind": "item",
+   "fields": [
+    "accessories"
+   ],
+   "en": "cowboy hat|western hat"
+  },
+  {
+   "id": "goth",
+   "kind": "occasion",
+   "fields": [
+    "occasion",
+    "standout",
+    "silhouette"
+   ],
+   "en": "goth"
+  },
+  {
+   "id": "streetstyle",
+   "kind": "occasion",
+   "fields": [
+    "occasion",
+    "standout",
+    "silhouette"
+   ],
+   "en": "street ?style|streetwear"
+  },
+  {
+   "id": "cocktail",
+   "kind": "occasion",
+   "fields": [
+    "occasion",
+    "hero_piece"
+   ],
+   "en": "cocktail"
   }
  ]
 };
