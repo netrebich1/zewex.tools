@@ -79,6 +79,15 @@ export function buildSystemPrompt(boardList: string[], multiBoard: boolean, minB
    Never pick a board from another category (nails / hair color / haircuts and hairstyles / outfits) or another gender.
    Hair COLOR articles go only to hair color boards, haircut articles only to haircut boards, hairstyle articles
    (braids, updos, curls) only to hairstyle boards.
+   SEASONAL and EVERGREEN boards may both be in the list. A seasonal board has a season word in its name
+   (spring, summer, fall, autumn, winter); an evergreen board has none.
+     - a seasonal board qualifies only when THAT season is written in the article title/h1; a board of another
+       season never qualifies ("Fall and Winter ..." is wrong for a spring article).
+     - when the title names a season, put that season's fitting boards first, then you may add evergreen boards
+       that fit by the same rules (same specific attribute or the general board of the category).
+       Do not return evergreen boards only, and do not return two boards that differ only by the season word
+       more than twice.
+     - when the title names no season, use evergreen boards only.
    Typical result: 2-4 boards. Return ${need} only when ${need} boards truly fit.
    Rank the array by relevance: boards[0] must always be the strongest, most specific match.`
       : need >= 2
@@ -220,7 +229,7 @@ function str(v: unknown): string {
 }
 
 /** Нормализует одну строку ответа под список досок и допустимые значения. */
-export function normalizeRow(hit: Row | undefined, page: KeywordPage, boardList: string[], multiBoard: boolean, fallbackNiche: NicheId, minBoards = 0): KeywordResult {
+export function normalizeRow(hit: Row | undefined, page: KeywordPage, boardList: string[], multiBoard: boolean, fallbackNiche: NicheId, minBoards = 0, upTo = false): KeywordResult {
   const boardsRaw: unknown = hit?.boards;
   const boardRaw: unknown = hit?.board;
   const rawBoards: unknown[] = Array.isArray(boardsRaw) ? boardsRaw : boardRaw ? [boardRaw] : [];
@@ -241,9 +250,15 @@ export function normalizeRow(hit: Row | undefined, page: KeywordPage, boardList:
   const topic = TOPIC_IDS.includes(rawTopic) ? rawTopic : "";
   // Ниша: тема от модели главнее словаря; заголовок без подписи сайта, адрес без домена (см. niche.ts, разбор 26.12).
   const niche = nicheForPage({ topic, keyword, title: cleanPageTitle(page.title, page.h1), h1: page.h1, url: page.url }, fallbackNiche);
+  // Режим «до N досок» со смешанным списком (30.12): сезонная доска остаётся, только если её сезон назван в заголовке.
+  // Если после этого досок не осталось (у сайта взяты одни сезонные), список не трогаем.
+  const seasonsIn = (t: string) => ["spring", "summer", "winter"].filter((w) => t.includes(w)).concat(/(^|[^a-z])(fall|autumn)([^a-z]|$)/.test(t) ? ["autumn"] : []);
+  const titleSeasons = seasonsIn(srcText);
+  const bySeason = upTo ? validBoards.filter((b) => { const bs = seasonsIn(b.toLowerCase()); return !bs.length || bs.some((x) => titleSeasons.includes(x)); }) : validBoards;
+  const keptBoards = bySeason.length ? bySeason : validBoards;
   return {
     keyword,
-    boards: Array.from(new Set(validBoards)).slice(0, minBoards >= 2 ? Math.max(3, minBoards) : multiBoard ? 3 : 1),
+    boards: Array.from(new Set(keptBoards)).slice(0, minBoards >= 2 ? Math.max(3, minBoards) : multiBoard ? 3 : 1),
     topic,
     niche,
     season,
@@ -291,7 +306,7 @@ export async function detectKeywords(
         const rows = rowsFromJson(res.json);
         chunk.forEach((p, k) => {
           const hit = rows.find((r) => Number(r.i) === k) ?? rows[k];
-          out.set(p.url, normalizeRow(hit, p, boardList, input.multiBoard, fallbackNiche, input.minBoards ?? 0));
+          out.set(p.url, normalizeRow(hit, p, boardList, input.multiBoard, fallbackNiche, input.minBoards ?? 0, !!input.boardsUpTo));
         });
         done += chunk.length;
         if (opts.onBatch) await opts.onBatch(done, total);
