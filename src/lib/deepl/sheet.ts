@@ -8,7 +8,7 @@
 import { prisma } from "@/lib/db";
 import { encryptSecret } from "@/lib/crypto";
 import { deeplHint } from "./deepl";
-import { checkKeys, getSettings, keyHash, logEvent } from "./keysync";
+import { checkKeys, getSettings, keyHash, logEvent, runAll } from "./keysync";
 
 /** Часы сбора по Киеву. */
 export const SHEET_HOURS = [13, 17, 23];
@@ -129,7 +129,11 @@ export async function sheetTick(): Promise<string | null> {
   const slot = due === undefined ? null : `${k.date} ${due}`;
   if (s.sheetLastSlot === "now") return run("кнопкой", slot ?? "manual");
   if (!slot || s.sheetLastSlot === slot) return null;
-  return run(`по расписанию, ${due}:00`, slot);
+  // По расписанию сразу за сбором идёт обход сайтов: сначала проверены все ключи вне сайтов (сбор) и резерв (обход),
+  // затем прочитаны ключи на каждом сайте, и только потом заблокированные меняются на проверенные.
+  const sheet = await run(`по расписанию, ${due}:00`, slot);
+  const sites = await runAll({ by: `по расписанию, ${due}:00` });
+  return `${sheet} | обход: ${sites.note}`;
 }
 
 async function run(by: string, slot: string): Promise<string> {
