@@ -26,6 +26,7 @@ async function moveSiteData(tx: Tx, accessId: string, teamId: string) {
   const pin = (await tx.pinSite.findMany({ where: { wpConnectionId: accessId }, select: { id: true } })).map((s) => s.id);
   const art = (await tx.artSite.findMany({ where: { accessId }, select: { id: true } })).map((s) => s.id);
   const blog = (await tx.blogSite.findMany({ where: { accessId }, select: { id: true } })).map((s) => s.id);
+  const info = (await tx.infoSite.findMany({ where: { accessId }, select: { id: true } })).map((s) => s.id);
   const data = { teamId };
   await tx.pinJob.updateMany({ where: { run: { siteId: { in: pin } } }, data });
   await tx.pinRun.updateMany({ where: { siteId: { in: pin } }, data });
@@ -44,6 +45,11 @@ async function moveSiteData(tx: Tx, accessId: string, teamId: string) {
   await tx.blogPost.updateMany({ where: { siteId: { in: blog } }, data });
   await tx.blogError.updateMany({ where: { siteId: { in: blog } }, data });
   await tx.blogPhotoFingerprint.updateMany({ where: { siteId: { in: blog } }, data });
+  await tx.infoSite.updateMany({ where: { id: { in: info } }, data });
+  await tx.infoRun.updateMany({ where: { siteId: { in: info } }, data });
+  await tx.infoPost.updateMany({ where: { siteId: { in: info } }, data });
+  await tx.infoError.updateMany({ where: { siteId: { in: info } }, data });
+  await tx.infoPhotoFingerprint.updateMany({ where: { siteId: { in: info } }, data });
   await tx.deeplJob.updateMany({ where: { accessId }, data });
 }
 

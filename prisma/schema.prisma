@@ -512,6 +512,7 @@ model SiteAccess {
   viewers             SiteAccessViewer[]
   artSites            ArtSite[]
   blogSites           BlogSite[]
+  infoSites           InfoSite[]
   /// Карточка проекта (раздел «Проекты»)
   card                PrjCard?
 
@@ -5888,4 +5889,397 @@ model FashionFeatureTopic {
 
   @@unique([teamId, lang, vertical, features])
   @@index([teamId, lang, volume])
+}
+
+// ═══════════════════════════ Инфо-статьи под Google (раздел Discovery, сервис `info`, src/lib/info, worker/info) ═══════════════════════════
+// Копия сервиса Pin Blog Article от 30.12.2026 (решение владельца): отдельный инструмент со своими таблицами, очередью,
+// рецептами и ключами. Дальше развивается сам по себе (другие модели и цена статьи), Blog* не трогает. Все модели с префиксом Info.
+
+
+enum InfoStatus {
+  PENDING
+  RUNNING
+  REVIEW_PENDING
+  NEEDS_REWORK
+  PUBLISHING
+  COMPLETED
+  PUBLISH_ERROR
+  FAILED
+  STOPPED
+}
+
+/// Сайт в сервисе инфо-статей: привязка к доступу WordPress (SiteAccess), рецепт по умолчанию, настройки (InfoSiteSettings)
+model InfoSite {
+  id              String      @id @default(uuid()) @db.Char(36)
+  teamId          String
+  accessId        String?     @db.Char(36)
+  name            String
+  slug            String
+  isActive        Boolean     @default(true)
+  defaultRecipeId String?     @db.Char(36)
+  /// InfoSiteSettings (src/lib/info/types.ts): concurrency, review, publishMode, categories, search
+  settings        Json
+  /// Кэш категорий WordPress [{id, name, slug, parent}]
+  wpCategories    Json?
+  createdById     String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  access          SiteAccess? @relation(fields: [accessId], references: [id], onDelete: SetNull)
+  defaultRecipe   InfoRecipe? @relation(fields: [defaultRecipeId], references: [id], onDelete: SetNull)
+  runs            InfoRun[]
+  posts           InfoPost[]
+
+  @@unique([teamId, slug])
+  @@index([teamId])
+  @@index([accessId])
+}
+
+/// Рецепт инфо-статьи: промты по этапам (JSON {stageKey: {system, text}}), модели, параметры (InfoRecipeParams), поиск фото, публикация
+model InfoRecipe {
+  id          String              @id @default(uuid()) @db.Char(36)
+  number      Int?
+  name        String
+  description String?             @db.Text
+  isActive    Boolean             @default(true)
+  isDefault   Boolean             @default(false)
+  /// {stage_key: "provider:model"}
+  models      Json
+  /// {stage_key: {system, text}}
+  prompts     Json
+  /// InfoRecipeParams
+  params      Json
+  /// InfoPhotoSearch
+  photoSearch Json
+  /// {mode, seoYearUrlPercent, schema}
+  publish     Json
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  sites       InfoSite[]
+  runs        InfoRun[]
+  posts       InfoPost[]
+  versions    InfoRecipeVersion[]
+}
+
+/// История правок рецепта (промты + параметры) — пишется при каждом сохранении в UI
+model InfoRecipeVersion {
+  id            String     @id @default(uuid()) @db.Char(36)
+  recipeId      String     @db.Char(36)
+  version       Int
+  prompts       Json
+  params        Json
+  changeSummary String?
+  createdById   String?
+  createdAt     DateTime   @default(now())
+  recipe        InfoRecipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  @@unique([recipeId, version])
+}
+
+/// Запуск: партия ключей на один сайт с одним рецептом и параметрами
+model InfoRun {
+  id          String      @id @default(uuid()) @db.Char(36)
+  teamId      String
+  siteId      String      @db.Char(36)
+  recipeId    String?     @db.Char(36)
+  createdById String?
+  name        String      @default("")
+  /// InfoRunSettings
+  settings    Json
+  createdAt   DateTime    @default(now())
+  site        InfoSite    @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  recipe      InfoRecipe? @relation(fields: [recipeId], references: [id], onDelete: SetNull)
+  posts       InfoPost[]
+
+  @@index([siteId, createdAt])
+  @@index([teamId, createdAt])
+}
+
+/// Инфо-статья: ключ, состояние конвейера, бриф исследования, план, тексты, мета, публикация. Одновременно строка очереди воркера.
+model InfoPost {
+  id              String               @id @default(uuid()) @db.Char(36)
+  teamId          String
+  siteId          String               @db.Char(36)
+  runId           String?              @db.Char(36)
+  recipeId        String?              @db.Char(36)
+  createdById     String?
+  keyword         String
+  /// Тема статьи от редактора (заголовок, например «25 Clear Skin Tips») — по ней определяется формат и строится H1
+  topic           String               @default("") @db.VarChar(300)
+  focusKeyword    String               @default("")
+  /// Строка и вкладка Google Таблицы, из которой взят ключ (src/lib/info/sheets.ts); итог обратной записи отчёта
+  sheetRow        Int?
+  sheetTab        String?
+  sheetSyncState  String?
+  sheetSyncError  String?              @db.Text
+  /// Снимок рецепта и настроек запуска (InfoRecipeSnapshot) — его исполняет воркер
+  recipe          Json
+  status          InfoStatus           @default(PENDING)
+  /// Текущий этап реестра (research, outline, …, publish, done)
+  stage           String               @default("research")
+  /// Служебные данные этапов (InfoCursor)
+  cursor          Json?
+  /// Исследование темы (InfoBrief): интент, аудитория, факты, вопросы, YMYL
+  brief           Json?
+  /// План статьи (InfoOutline): H1/мета, секции с типами блоков, слоты картинок, флаги
+  outline         Json?
+  introHtml       String?              @db.MediumText
+  takeawaysHtml   String?              @db.MediumText
+  conclusionHtml  String?              @db.MediumText
+  /// [{question, answer}]
+  faq             Json?
+  disclaimerHtml  String?              @db.Text
+  html            String?              @db.LongText
+  /// JSON-LD (Article / FAQPage / HowTo), собирается на сборке
+  schema          Json?
+  /// Видео YouTube (этап video): кандидаты с оценкой, выбранное видео, режим «статья по видео» (src/lib/info/video.ts)
+  video           Json?
+  h1              String               @default("")
+  metaTitle       String               @default("")
+  metaDescription String               @default("") @db.Text
+  slug            String               @default("")
+  wordCount       Int                  @default(0)
+  wpPostId        Int?
+  wpUrl           String?              @db.VarChar(1000)
+  wpCategoryId    Int?
+  wpStatus        String?
+  publishAttempts Int                  @default(0)
+  error           String?              @db.Text
+  errorStage      String?
+  note            String?              @db.Text
+  attempts        Int                  @default(0)
+  priority        Int                  @default(0)
+  nextRunAt       DateTime?
+  leaseUntil      DateTime?
+  workerId        String?
+  stopRequested   Boolean              @default(false)
+  reviewedById    String?
+  reviewedAt      DateTime?
+  reviewNote      String?              @db.Text
+  costUsd         Float                @default(0)
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  publishedAt     DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  site            InfoSite             @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  run             InfoRun?             @relation(fields: [runId], references: [id], onDelete: SetNull)
+  recipeRef       InfoRecipe?          @relation(fields: [recipeId], references: [id], onDelete: SetNull)
+  sections        InfoSection[]
+  slots           InfoImageSlot[]
+  candidates      InfoPhotoCandidate[]
+  photos          InfoPhoto[]
+  stageLogs       InfoStageLog[]
+  errors          InfoError[]
+
+  @@index([siteId, status])
+  @@index([teamId, status])
+  @@index([status, priority, createdAt])
+  @@index([runId])
+  @@index([siteId, keyword])
+}
+
+/// Секция статьи по плану: тип блока (kind из каталога src/lib/info/blocks.ts), заголовок, бриф, HTML
+model InfoSection {
+  id        String   @id @default(uuid()) @db.Char(36)
+  postId    String   @db.Char(36)
+  position  Int
+  kind      String   @default("prose")
+  heading   String   @default("") @db.Text
+  /// План секции: key_points, target_words, notes…
+  brief     Json?
+  html      String?  @db.MediumText
+  wordCount Int      @default(0)
+  /// planned | written | failed
+  status    String   @default("planned")
+  error     String?  @db.Text
+  /// Ключ слота картинки (InfoImageSlot.key), если у секции есть фото
+  slotKey   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  post      InfoPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, position])
+}
+
+/// Слот картинки по плану: что должно быть на фото, к какой секции относится, выбранное фото
+model InfoImageSlot {
+  id              String               @id @default(uuid()) @db.Char(36)
+  postId          String               @db.Char(36)
+  /// hero | s<position> | closing
+  key             String
+  sectionPosition Int?
+  /// Поисковый запрос Google Images (английский) и что обязательно/нельзя видеть в кадре
+  query           String               @db.Text
+  altQuery        String?              @db.Text
+  mustShow        String?              @db.Text
+  avoid           String?              @db.Text
+  /// tall | square | any
+  orientation     String               @default("tall")
+  /// Обязательный слот (hero): без него статья не выходит
+  required        Boolean              @default(false)
+  /// pending | searched | rated | chosen | empty
+  status          String               @default("pending")
+  chosenPhotoId   String?              @db.Char(36)
+  /// Сколько раз искали (основной запрос, запасной)
+  searches        Int                  @default(0)
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  post            InfoPost             @relation(fields: [postId], references: [id], onDelete: Cascade)
+  candidates      InfoPhotoCandidate[]
+
+  @@unique([postId, key])
+}
+
+/// Кандидат фото слота (все найденные, включая отбракованные с причиной)
+model InfoPhotoCandidate {
+  id            String        @id @default(uuid()) @db.Char(36)
+  postId        String        @db.Char(36)
+  slotId        String        @db.Char(36)
+  url           String        @db.VarChar(2000)
+  pageUrl       String        @default("") @db.VarChar(2000)
+  domain        String        @default("")
+  thumbUrl      String        @default("") @db.VarChar(2000)
+  title         String        @default("") @db.Text
+  searchQuery   String        @default("") @db.VarChar(500)
+  position      Int           @default(0)
+  width         Int?
+  height        Int?
+  bytes         Int?
+  sha256        String?
+  phash         String?
+  /// storage/info/<postId>/cand/<id>.jpg и миниатюра
+  path          String        @default("")
+  thumbPath     String        @default("")
+  /// found | downloaded | rejected | keep | chosen | reserve
+  status        String        @default("found")
+  rejectStage   String?
+  rejectReason  String?       @db.Text
+  techScore     Int?
+  techDetails   Json?
+  /// Vision-оценка: релевантность слоту 0–10 и итоговый балл
+  aiScore       Float?
+  relevance     Float?
+  aiBreakdown   Json?
+  aiDescription String?       @db.Text
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  post          InfoPost      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  slot          InfoImageSlot @relation(fields: [slotId], references: [id], onDelete: Cascade)
+
+  @@index([postId, status])
+  @@index([slotId, status])
+  @@index([sha256])
+  // Кэш поиска фото инфо-статей по тому же запросу (worker/info/stages/photoSearch.ts).
+  @@index([searchQuery])
+}
+
+/// Фото статьи (выбранное для слота; position — порядок в статье)
+model InfoPhoto {
+  id               String   @id @default(uuid()) @db.Char(36)
+  postId           String   @db.Char(36)
+  slotKey          String
+  candidateId      String?  @db.Char(36)
+  position         Int
+  path             String   @default("")
+  thumbPath        String   @default("")
+  publicUrl        String   @default("") @db.VarChar(1000)
+  sourceUrl        String   @default("") @db.VarChar(2000)
+  sourcePageUrl    String   @default("") @db.VarChar(2000)
+  sourceDomain     String   @default("")
+  width            Int?
+  height           Int?
+  sha256           String?
+  phash            String?
+  altText          String   @default("") @db.Text
+  caption          String   @default("") @db.Text
+  description      String?  @db.Text
+  /// Описание для пина (data-pin-description): что показано и зачем сохранить, с ключом; пишет этап meta
+  pinDescription   String?  @db.Text
+  /// Плашка с текстом (этап pin_images): {title, kicker, source, variant}; файл info/<postId>/photos/<id>.pin.jpg
+  overlayText      Json?
+  overlayPath      String   @default("")
+  overlayWidth     Int?
+  overlayHeight    Int?
+  overlayWpMediaId Int?
+  overlayWpUrl     String?  @db.VarChar(1000)
+  /// ИИ-картинка шагов (этап ai_images, slotKey ai<position>): без источника, промт генерации — для разбора
+  aiGenerated      Boolean  @default(false)
+  aiPrompt         String?  @db.Text
+  fileName         String   @default("")
+  aiScore          Float?
+  wpMediaId        Int?
+  wpUrl            String?  @db.VarChar(1000)
+  excluded         Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  post             InfoPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId, position])
+  @@index([sha256])
+}
+
+/// Отпечатки использованных фото: уникальность между постами и сайтами
+model InfoPhotoFingerprint {
+  id        String   @id @default(uuid()) @db.Char(36)
+  teamId    String
+  siteId    String   @db.Char(36)
+  postId    String?  @db.Char(36)
+  sha256    String?
+  phash     String?
+  sourceUrl String   @default("") @db.VarChar(2000)
+  createdAt DateTime @default(now())
+
+  @@index([teamId, sha256])
+  @@index([postId])
+  @@index([teamId, createdAt])
+  // Проверка повторов фото инфо-статей по адресу (worker/info/stages/photoSelect.ts).
+  @@index([sourceUrl(length: 191)])
+}
+
+/// Журнал этапов поста
+model InfoStageLog {
+  id         String    @id @default(uuid()) @db.Char(36)
+  postId     String    @db.Char(36)
+  stage      String
+  /// running | done | error | skipped
+  status     String    @default("running")
+  summary    String?   @db.Text
+  error      String?   @db.Text
+  details    Json?
+  costUsd    Float     @default(0)
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  post       InfoPost  @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId, startedAt])
+}
+
+/// Ошибки конвейера инфо-статей: группировка по сигнатуре
+model InfoError {
+  id         String    @id @default(uuid()) @db.Char(36)
+  teamId     String
+  siteId     String?   @db.Char(36)
+  postId     String?   @db.Char(36)
+  stage      String
+  message    String    @db.Text
+  signature  String
+  resolvedAt DateTime?
+  createdAt  DateTime  @default(now())
+  post       InfoPost? @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([teamId, createdAt])
+  @@index([signature, createdAt])
+  @@index([siteId, createdAt])
+}
+
+/// Глобальные настройки сервиса инфо-статей (singleton, id = "main")
+model InfoSettings {
+  id            String   @id @default("main")
+  /// Мастер-выключатель: при false воркер не берёт посты ни одного сайта
+  master        Boolean  @default(true)
+  /// Потолок одновременных постов на всех сайтах (0 — только INFO_WORKER_CONCURRENCY)
+  maxConcurrent Int      @default(0)
+  /// Потолок воркера (INFO_WORKER_CONCURRENCY): воркер пишет при старте
+  workerCap     Int      @default(0)
+  updatedAt     DateTime @updatedAt
 }

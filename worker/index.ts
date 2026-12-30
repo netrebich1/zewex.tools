@@ -15,6 +15,7 @@ import { deeplInflight, deeplLoop, deeplRequeueStale } from "./deepl";
 import { analyticsInflight, analyticsLoop, analyticsRequeueStale } from "./analytics";
 import { gscInflight, gscLoop, gscRequeueStale } from "./gsc";
 import { blogInflight, blogLoop, blogStartup } from "./blog";
+import { infoInflight, infoLoop, infoStartup } from "./info";
 import { newsInflight, newsLoop, newsStartup } from "./news";
 import { tasksPollLoop } from "./tasks";
 import { healthPollLoop } from "./health";
@@ -122,6 +123,7 @@ async function main() {
   await domainsRequeueStale(hostname()).catch((e) => log.warn("domains requeue failed", e));
   await articlesStartup(hostname());
   await blogStartup(hostname());
+  await infoStartup(hostname());
   await deeplRequeueStale(hostname()).catch((e) => log.warn("deepl requeue failed", e));
   await analyticsRequeueStale(hostname()).catch((e) => log.warn("analytics requeue failed", e));
   await gscRequeueStale(true).catch((e) => log.warn("gsc requeue failed", e));
@@ -134,13 +136,13 @@ async function main() {
   const shutdown = async (sig: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
-    log.info(`${sig}: finishing ${inflight.size} job(s), ${domainsInflight().size} domain run(s) and ${articlesInflight().size} article(s), ${blogInflight().size} blog post(s), ${aiModerationInflight().size} AI review(s), ${deeplInflight().size} DeepL article(s), ${analyticsInflight().size} GA sync(s), ${newsInflight().size} news run(s), up to 60s`);
+    log.info(`${sig}: finishing ${inflight.size} job(s), ${domainsInflight().size} domain run(s) and ${articlesInflight().size} article(s), ${blogInflight().size} blog post(s), ${infoInflight().size} info post(s), ${aiModerationInflight().size} AI review(s), ${deeplInflight().size} DeepL article(s), ${analyticsInflight().size} GA sync(s), ${newsInflight().size} news run(s), up to 60s`);
     stopCron();
     const t = setTimeout(() => {
       log.warn("forced exit");
       process.exit(1);
     }, 60_000);
-    await Promise.allSettled([...inflight, ...domainsInflight(), ...articlesInflight(), ...blogInflight(), ...aiModerationInflight(), ...deeplInflight(), ...analyticsInflight(), ...gscInflight(), ...newsInflight(), ...socialInflight(), ...competitorsInflight(), ...stylistInflight(), ...fashionInflight()]);
+    await Promise.allSettled([...inflight, ...domainsInflight(), ...articlesInflight(), ...blogInflight(), ...infoInflight(), ...aiModerationInflight(), ...deeplInflight(), ...analyticsInflight(), ...gscInflight(), ...newsInflight(), ...socialInflight(), ...competitorsInflight(), ...stylistInflight(), ...fashionInflight()]);
     clearTimeout(t);
     await prisma.$disconnect();
     log.info("bye");
@@ -149,7 +151,7 @@ async function main() {
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
   process.on("SIGINT", () => void shutdown("SIGINT"));
   // Очереди подборов доменов и статей работают рядом с очередью пинов в том же процессе.
-  await Promise.all([loop(), domainsLoop(WORKER_ID, () => shuttingDown), articlesLoop(WORKER_ID, () => shuttingDown), blogLoop(WORKER_ID, () => shuttingDown), aiModerationLoop(WORKER_ID, () => shuttingDown), deeplLoop(WORKER_ID, () => shuttingDown), analyticsLoop(WORKER_ID, () => shuttingDown), gscLoop(WORKER_ID, () => shuttingDown), newsLoop(WORKER_ID, () => shuttingDown), socialLoop(WORKER_ID, () => shuttingDown), competitorsLoop(WORKER_ID, () => shuttingDown), stylistLoop(WORKER_ID, () => shuttingDown), fashionLoop(WORKER_ID, () => shuttingDown), stylistSpiritLoop(() => shuttingDown), tasksPollLoop(() => shuttingDown).catch((e) => log.error("tasks poll loop crashed", e)), healthPollLoop(() => shuttingDown).catch((e) => log.error("health poll loop crashed", e))]);
+  await Promise.all([loop(), domainsLoop(WORKER_ID, () => shuttingDown), articlesLoop(WORKER_ID, () => shuttingDown), blogLoop(WORKER_ID, () => shuttingDown), infoLoop(WORKER_ID, () => shuttingDown), aiModerationLoop(WORKER_ID, () => shuttingDown), deeplLoop(WORKER_ID, () => shuttingDown), analyticsLoop(WORKER_ID, () => shuttingDown), gscLoop(WORKER_ID, () => shuttingDown), newsLoop(WORKER_ID, () => shuttingDown), socialLoop(WORKER_ID, () => shuttingDown), competitorsLoop(WORKER_ID, () => shuttingDown), stylistLoop(WORKER_ID, () => shuttingDown), fashionLoop(WORKER_ID, () => shuttingDown), stylistSpiritLoop(() => shuttingDown), tasksPollLoop(() => shuttingDown).catch((e) => log.error("tasks poll loop crashed", e)), healthPollLoop(() => shuttingDown).catch((e) => log.error("health poll loop crashed", e))]);
 }
 
 main().catch((e) => {

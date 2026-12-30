@@ -268,6 +268,59 @@ for (const sl of blogSlots) {
   console.log(`blog seed: ${blogSeed.recipes.length} recipes (${created} new, ${updated} updated)`);
 }
 
+// ───────────────────────────── Инфо-статьи под Google (раздел Discovery) ─────────────────────────────
+// Копия сервиса Pin Blog Article (решение владельца 30.12.2026): отдельный инструмент — проект `info`, свои слоты,
+// свои таблицы Info* и свой рецепт (prisma/seed-data/info/recipes.json). Правила ключей при первом сиде копируются
+// с правил Pin Blog Article (тот же ключ команды и модель); дальше настраиваются отдельно и сидом не трогаются.
+const discoveryInfo = await prisma.section.findUnique({ where: { slug: "discovery" } });
+if (discoveryInfo) {
+  const infoProject = await prisma.project.upsert({
+    where: { slug: "info" },
+    update: {},
+    create: { sectionId: discoveryInfo.id, slug: "info", name: "Инфо-статьи", description: "Информационные статьи под Google («как выбрать», «как ухаживать»): исследование темы → план под вопрос → видео и фото → текст → проверка → WordPress. Отдельно от Pin Blog Article: свои модели и цена", url: "/discovery/info", status: "ACTIVE", order: 6 },
+  });
+  for (const sl of blogSlots) {
+    const slot = await prisma.slot.upsert({ where: { projectId_key: { projectId: infoProject.id, key: sl.key } }, update: { preferProviders: sl.preferProviders }, create: { ...sl, projectId: infoProject.id } });
+    if (await prisma.binding.findFirst({ where: { slotId: slot.id }, select: { id: true } })) continue;
+    const src = await prisma.slot.findUnique({ where: { projectId_key: { projectId: blogProject.id, key: sl.key } }, select: { id: true } });
+    if (!src) continue;
+    const rules = await prisma.binding.findMany({ where: { slotId: src.id } });
+    for (const r of rules) {
+      await prisma.binding.create({ data: { scope: r.scope, slotId: slot.id, userId: r.userId, teamId: r.teamId, capability: r.capability, providerId: r.providerId, modelId: r.modelId, apiKeyId: r.apiKeyId } });
+    }
+    if (rules.length) console.log(`info: ${rules.length} rule(s) copied for slot ${sl.key}`);
+  }
+  {
+    const infoSeed = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "seed-data", "info", "recipes.json"), "utf8"));
+    let created = 0, updated = 0;
+    for (const r of infoSeed.recipes) {
+      const { seedRev, ...data } = r;
+      const ex = await prisma.infoRecipe.findUnique({ where: { id: r.id }, select: { id: true, prompts: true, params: true, versions: { orderBy: { version: "desc" }, take: 1, select: { version: true, changeSummary: true } } } });
+      if (!ex) {
+        await prisma.infoRecipe.create({ data });
+        created++;
+        continue;
+      }
+      const mark = `seed:${seedRev ?? 0}`;
+      const applied = await prisma.infoRecipeVersion.findFirst({ where: { recipeId: r.id, changeSummary: { startsWith: mark } }, select: { id: true } });
+      if (!ex.versions.length) {
+        // Никто не правил в портале — подтягиваем свежие промты и параметры из сида (модели и настройки поиска не трогаем).
+        await prisma.infoRecipe.update({ where: { id: r.id }, data: { prompts: r.prompts, params: r.params } });
+        updated++;
+      } else if (seedRev && !applied) {
+        const next = ex.versions[0].version + 1;
+        await prisma.$transaction([
+          prisma.infoRecipeVersion.create({ data: { recipeId: r.id, version: next, prompts: ex.prompts, params: ex.params, changeSummary: "seed: снимок текущих промтов перед обновлением" } }),
+          prisma.infoRecipe.update({ where: { id: r.id }, data: { prompts: r.prompts, params: r.params } }),
+          prisma.infoRecipeVersion.create({ data: { recipeId: r.id, version: next + 1, prompts: r.prompts, params: r.params, changeSummary: `${mark} — обновление из recipes.json; прежние промты — версия ${next}` } }),
+        ]);
+        updated++;
+      }
+    }
+    console.log(`info seed: ${infoSeed.recipes.length} recipes (${created} new, ${updated} updated)`);
+  }
+}
+
 // ───────────────────────────── Article Copy (мешап статей из одобренных фото) ─────────────────────────────
 await prisma.project.upsert({
   where: { slug: "copy" },

@@ -6,7 +6,7 @@ import { prisma } from "@/lib/db";
 
 export type EventKind =
   | "run_created" | "run_done" | "run_failed" | "export_downloaded" | "export_uploaded" | "export_unmarked" | "export_upload_failed" | "export_verified"
-  | "article_published" | "blog_published"
+  | "article_published" | "blog_published" | "info_published"
   | "status_changed" | "owner_changed" | "step_changed" | "strategy_changed" | "cluster_changed"
   | "task_created" | "task_done" | "finance_added" | "card_changed" | "note";
 
@@ -14,7 +14,7 @@ export const EVENT_LABELS: Record<EventKind, string> = {
   run_created: "Прогон пинов запущен", run_done: "Прогон пинов завершён", run_failed: "Прогон пинов упал",
   export_downloaded: "Выгрузка скачана", export_uploaded: "Залито в Pinterest", export_unmarked: "Отметка заливки снята",
   export_upload_failed: "Заливка не удалась", export_verified: "Заливка проверена",
-  article_published: "Статья опубликована", blog_published: "Блоговая статья опубликована",
+  article_published: "Статья опубликована", blog_published: "Блоговая статья опубликована", info_published: "Инфо-статья под Google опубликована",
   status_changed: "Статус проекта", owner_changed: "Ответственный", step_changed: "Этап", strategy_changed: "Стратегии", cluster_changed: "Кластер",
   task_created: "Задача создана", task_done: "Задача закрыта", finance_added: "Финансы", card_changed: "Карточка", note: "Заметка",
 };
@@ -22,7 +22,7 @@ export const EVENT_LABELS: Record<EventKind, string> = {
 /** Группы для фильтра ленты. */
 export const EVENT_GROUPS: Record<string, { label: string; kinds: EventKind[] }> = {
   pins: { label: "Пины", kinds: ["run_created", "run_done", "run_failed", "export_downloaded", "export_uploaded", "export_unmarked", "export_upload_failed", "export_verified"] },
-  articles: { label: "Статьи", kinds: ["article_published", "blog_published"] },
+  articles: { label: "Статьи", kinds: ["article_published", "blog_published", "info_published"] },
   changes: { label: "Изменения", kinds: ["status_changed", "owner_changed", "step_changed", "strategy_changed", "cluster_changed", "task_created", "task_done", "card_changed"] },
   finance: { label: "Финансы", kinds: ["finance_added"] },
   notes: { label: "Заметки", kinds: ["note"] },
@@ -67,6 +67,14 @@ export async function logEventByArtSite(artSiteId: string | null | undefined, e:
   if (!artSiteId) return;
   try {
     const s = await prisma.artSite.findUnique({ where: { id: artSiteId }, select: { accessId: true } });
+    await logEventByAccess(s?.accessId, e);
+  } catch { /* тихо */ }
+}
+
+export async function logEventByInfoSite(infoSiteId: string | null | undefined, e: EventInput): Promise<void> {
+  if (!infoSiteId) return;
+  try {
+    const s = await prisma.infoSite.findUnique({ where: { id: infoSiteId }, select: { accessId: true } });
     await logEventByAccess(s?.accessId, e);
   } catch { /* тихо */ }
 }
