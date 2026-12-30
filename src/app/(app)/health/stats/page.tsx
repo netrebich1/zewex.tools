@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireHealth, hlSettings } from "@/lib/health/access";
-import { addDays, num, ymdIn } from "@/lib/health/day";
+import { addDays, isYmd, num, ymdIn } from "@/lib/health/day";
 import { Card } from "@/components/ui";
 import { Chart } from "@/components/health/Chart";
-import { MICRO, QUALITY } from "@/lib/health/nutrients";
+import { MICRO, MICRO_FOOD, QUALITY } from "@/lib/health/nutrients";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +44,7 @@ const top = (rec: Record<string, number>, n: number) => Object.entries(rec).sort
 const g1 = (v: number) => num(v, v < 10 ? 1 : 0);
 
 /** Дашборд «Здоровья»: Whoop (восстановление, сон, нагрузка, расход), питание и вес за период. Только владелец раздела. */
-export default async function HealthStats({ searchParams }: { searchParams: Promise<{ p?: string }> }) {
+export default async function HealthStats({ searchParams }: { searchParams: Promise<{ p?: string; mf?: string; mt?: string }> }) {
   await requireHealth();
   const s = await hlSettings();
   const sp = await searchParams;
@@ -116,6 +116,14 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
   const move = (d: Day) => { const o = other(d); return o == null || restBase == null ? null : Math.max(0, o - restBase); };
   const rest = (d: Day) => { const o = other(d); return o == null ? null : restBase == null ? o : Math.min(o, restBase); };
   const ratedDays = days.filter((d) => d.rated && d.day < today);
+  // Микроэлементы за выбранные даты (mf–mt): тогда считаются все дни с оценкой в этих датах, включая сегодняшний.
+  const mf = sp.mf && isYmd(sp.mf) ? sp.mf : null;
+  const mt = sp.mt && isYmd(sp.mt) ? sp.mt : mf;
+  const microPicked = mf != null && mt != null;
+  const microDays = microPicked ? days.filter((d) => d.rated && d.day >= (mf as string) && d.day <= (mt as string)) : ratedDays;
+  const microHref = (a?: string, b?: string) => `/health/stats?p=${period[0]}${a ? `&mf=${a}&mt=${b ?? a}` : ""}#micro`;
+  const microQuick: [string, string | undefined, string | undefined][] = [["Весь период", undefined, undefined], ["Сегодня", today, today], ["Вчера", addDays(today, -1), addDays(today, -1)], ["Позавчера", addDays(today, -2), addDays(today, -2)], ["7 дней", addDays(today, -7), addDays(today, -1)]];
+  const microLow = MICRO.filter((m) => !("limit" in m)).map((m) => { const v = microDays.length ? sum(microDays.map((d) => d.micro[m.key])) / microDays.length : 0; return { m, v, gap: m.norm - v }; }).filter((x) => microDays.length > 0 && x.v / x.m.norm < 0.9);
   // Подсказки графиков: откуда сахара и быстрые углеводы, сколько калорий ушло на тренировки.
   const srcNote = (name: string, rec: Record<string, number>) => { const t = top(rec, 5); const rest = Object.keys(rec).length - t.length; return t.length ? [`${name}:`, ...t.map(([k, v]) => `${k} — ${g1(v)} г`), ...(rest > 0 ? [`и ещё ${rest}`] : [])] : []; };
   const sugarAll = merge(days.filter((d) => d.rated).map((d) => d.sugarSrc)), fastAll = merge(days.filter((d) => d.rated).map((d) => d.fastSrc));
@@ -279,17 +287,26 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
             bars={[{ name: "Полноценный", color: C.blue, values: pick((d) => (d.rated ? d.protFull : null)) }, { name: "Остальной", color: C.yellow, values: pick((d) => (d.rated && d.protein != null ? Math.max(0, d.protein - d.protFull) : null)) }]}
             refs={s.proteinGoal ? [{ value: s.proteinGoal, label: `цель ${s.proteinGoal}` }] : []} />
         </Card>
-        <Card title="Микроэлементы, в среднем в день" description="Еда и добавки вместе, по завершённым дням с оценкой. Ориентир — суточная норма для взрослого мужчины; у натрия это потолок. Наведите на строку: покажу, из каких продуктов и добавок это набралось.">
-          {ratedDays.length ? (
+        <div id="micro"><Card title={microPicked ? (mf === mt ? `Микроэлементы за ${dm(mf as string)}` : `Микроэлементы за ${dm(mf as string)}–${dm(mt as string)}, в среднем в день`) : "Микроэлементы, в среднем в день"} description="Еда и добавки вместе. Без выбора дат — завершённые дни периода с оценкой. Ориентир — суточная норма для взрослого мужчины; у натрия это потолок. У омега-3 норма 1,6 г — вся омега-3 (растительная и рыбная); рыбной (ЭПК+ДГК) достаточно 0,25–0,5 г в день. Наведи на строку: покажу, из каких продуктов и добавок это набралось.">
+          <div className="mb-3 flex flex-wrap items-center gap-2 text-[13px]">
+            {microQuick.map(([label, a, b]) => <Link key={label} href={microHref(a, b)} className={(a ?? null) === mf && (b ?? null) === (microPicked ? mt : null) ? "btn-primary btn-sm" : "btn-ghost btn-sm"}>{label}</Link>)}
+            <form action="/health/stats#micro" method="get" className="flex flex-wrap items-center gap-2">
+              <input type="hidden" name="p" value={period[0]} />
+              <span className="help">с</span><input type="date" name="mf" defaultValue={mf ?? ""} min={from} max={today} className="input h-8 w-[140px] py-0 text-[13px]" />
+              <span className="help">по</span><input type="date" name="mt" defaultValue={mt ?? ""} min={from} max={today} className="input h-8 w-[140px] py-0 text-[13px]" />
+              <button type="submit" className="btn-ghost btn-sm">Показать</button>
+            </form>
+          </div>
+          {microDays.length ? (<>
             <table className="w-full text-[13px] tabular-nums">
               <thead><tr className="help text-left"><th className="py-1 pr-2 font-normal">Нутриент</th><th className="py-1 pr-2 text-right font-normal">В день</th><th className="py-1 pr-2 text-right font-normal">Ориентир</th><th className="py-1 pr-2 text-right font-normal">%</th><th className="py-1 font-normal" style={{ width: "34%" }} /></tr></thead>
               <tbody>
                 {MICRO.map((m, mi) => {
-                  const src = merge(ratedDays.map((d) => d.microSrc[m.key] ?? {}));
-                  const nd = ratedDays.length;
+                  const src = merge(microDays.map((d) => d.microSrc[m.key] ?? {}));
+                  const nd = microDays.length;
                   const fromSupp = sum(Object.entries(src).filter(([k]) => suppTitles.has(k)).map(([, x]) => x)) / nd;
                   const mv = (x: number) => `${num(x, x < 20 ? 1 : 0)} ${m.unit}`;
-                  const v = sum(ratedDays.map((d) => d.micro[m.key])) / ratedDays.length;
+                  const v = sum(microDays.map((d) => d.micro[m.key])) / microDays.length;
                   const pct = (v / m.norm) * 100;
                   const lim = "limit" in m;
                   const state = lim ? (pct > 100 ? "выше потолка" : "в пределах") : pct >= 90 ? "хватает" : pct >= 60 ? "маловато" : "мало";
@@ -306,6 +323,10 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
                             {top(src, 8).map(([k, x]) => <p key={k} className="flex justify-between gap-3 opacity-90"><span>{k}{suppTitles.has(k) ? " (добавка)" : ""}</span><span className="shrink-0">{mv(x / nd)} · {num((x / (v * nd || 1)) * 100)}%</span></p>)}
                             {Object.keys(src).length > 8 ? <p className="opacity-60">и ещё {Object.keys(src).length - 8}</p> : null}
                           </div> : <p className="opacity-60">Источников нет: в записях этого нутриента не было.</p>}
+                          {!lim && pct < 90 && MICRO_FOOD[m.key] ? <div className="mt-1 border-t border-black/10 pt-1">
+                            <p className="font-medium">Чем добрать {mv(m.norm - v)}:</p>
+                            {MICRO_FOOD[m.key].map(([f, x]) => <p key={f} className="flex justify-between gap-3 opacity-90"><span>{f}</span><span className="shrink-0">{mv(x)}</span></p>)}
+                          </div> : null}
                         </div>
                       </td>
                       <td className="py-1.5 pr-2 text-right">{num(v, v < 20 ? 1 : 0)} {m.unit}</td>
@@ -322,8 +343,17 @@ export default async function HealthStats({ searchParams }: { searchParams: Prom
                 })}
               </tbody>
             </table>
-          ) : <p className="help py-6 text-center">Пока нет завершённых дней с оценкой качества. Появятся после первого полного дня записей.</p>}
-        </Card>
+            {microLow.length > 0 && (
+              <div className="mt-3 border-t border-line/50 pt-2 text-[13px]">
+                <p className="mb-1 font-medium">Чего не хватает и чем добрать из еды</p>
+                {microLow.map(({ m, gap }) => (
+                  <p key={m.key} className="py-0.5"><b>{m.name}</b>: не хватает {num(gap, gap < 20 ? 1 : 0)} {m.unit} в день. {(MICRO_FOOD[m.key] ?? []).map(([f, x]) => `${f} — ${num(x, x < 20 ? 1 : 0)} ${m.unit}`).join("; ")}.</p>
+                ))}
+                <p className="help mt-1">Значения в продуктах справочные, по типичному составу. Дней в расчёте: {microDays.length}{microPicked ? "" : " (без сегодняшнего)"}.</p>
+              </div>
+            )}
+          </>) : <p className="help py-6 text-center">{microPicked ? "За выбранные даты нет записей с оценкой качества." : "Пока нет завершённых дней с оценкой качества. Появятся после первого полного дня записей."}</p>}
+        </Card></div>
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-2">

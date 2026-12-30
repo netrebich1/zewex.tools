@@ -1,15 +1,16 @@
 import { prisma } from "@/lib/db";
 
-export type DayTotals = { kcal: number; protein: number; fat: number; carbs: number; sugar: number | null; fastCarbs: number | null; fiber: number | null; items: number; estimates: number };
+export type DayTotals = { kcal: number; protein: number; fat: number; carbs: number; sugar: number | null; fastCarbs: number | null; fiber: number | null; items: number; estimates: number; estKcal: number };
 
 const eats = { kind: { in: ["food", "drink"] } };
 
 export async function dayTotals(day: string): Promise<DayTotals> {
   const [sum, estimates] = await Promise.all([
     prisma.hlEntry.aggregate({ where: { day, ...eats }, _sum: { kcal: true, protein: true, fat: true, carbs: true, sugar: true, fastCarbs: true, fiber: true }, _count: true }),
-    prisma.hlEntry.count({ where: { day, ...eats, estimate: true } }),
+    // Оценка веса у кофе и воды итог дня не меняет: считаем только записи от 15 ккал.
+    prisma.hlEntry.aggregate({ where: { day, ...eats, estimate: true, kcal: { gte: 15 } }, _sum: { kcal: true }, _count: true }),
   ]);
-  return { kcal: sum._sum.kcal ?? 0, protein: sum._sum.protein ?? 0, fat: sum._sum.fat ?? 0, carbs: sum._sum.carbs ?? 0, sugar: sum._sum.sugar, fastCarbs: sum._sum.fastCarbs, fiber: sum._sum.fiber, items: sum._count, estimates };
+  return { kcal: sum._sum.kcal ?? 0, protein: sum._sum.protein ?? 0, fat: sum._sum.fat ?? 0, carbs: sum._sum.carbs ?? 0, sugar: sum._sum.sugar, fastCarbs: sum._sum.fastCarbs, fiber: sum._sum.fiber, items: sum._count, estimates: estimates._count, estKcal: estimates._sum.kcal ?? 0 };
 }
 
 /** Итоги по дням за период: калории и БЖУ, последний вес дня. */

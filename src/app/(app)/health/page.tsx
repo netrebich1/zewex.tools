@@ -64,7 +64,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
             </div>
           )}
           {(totals.sugar != null || totals.fiber != null) && <p className="mb-3 text-[13px]">Сахара <b>{num(totals.sugar ?? 0)} г</b> · быстрые углеводы <b>{num(totals.fastCarbs ?? 0)} г</b> · клетчатка <b>{num(totals.fiber ?? 0)} г</b></p>}
-          {totals.estimates > 0 && <p className="help mb-3">Вес порции оценён, а не взвешен, в {totals.estimates} из {totals.items} записей о еде: итог дня приблизительный (ошибка таких записей обычно 20–30 %).</p>}
+          {totals.estimates > 0 && <p className="help mb-3">Без точного веса (ложки, штуки, на глаз) записей: {totals.estimates}, это {Math.round(totals.estKcal)} из {Math.round(totals.kcal)} ккал за день. Остальное посчитано по названному весу.</p>}
           {entries.length ? (
             <div className="divide-y divide-line/70">
               {entries.map((e) => (

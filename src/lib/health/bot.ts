@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { appUrl, esc, tgAnswerCallback, tgDownload, tgSend, type TgMessage, type TgUpdate } from "@/lib/tasks/telegram";
 import { hlSettings } from "./access";
 import { parseMessage, type Parsed } from "./ai";
+import { cleanCatalog, fromCatalog } from "./catalog";
 import { fmtDay, num, ymdIn } from "./day";
 import { fsVerify, FS_WARN_PCT } from "./fatsecret";
 import { BASIS } from "./nutrients";
@@ -70,6 +71,11 @@ export async function handleHealthUpdate(token: string, u: TgUpdate): Promise<vo
   if (!r.ok) { await tgSend(token, chatId, esc(r.error)); return; }
   if (!r.entries.length) { await tgSend(token, chatId, esc(r.reply ?? "Не нашёл, что записать. Напишите, что вы съели или что хотите отметить.")); return; }
 
+  // Свои продукты и добавки: числа считаются от веса по справочнику, а не моделью.
+  const catalog = cleanCatalog(s.catalog);
+  const byCatalog: string[] = [];
+  for (const e of r.entries) { const c = fromCatalog(catalog, e); if (c) { Object.assign(e, c.set); byCatalog.push(c.item.name); } }
+
   const now = new Date();
   const day = ymdIn(s.tz, now);
   const msgId = randomUUID();
@@ -85,7 +91,9 @@ export async function handleHealthUpdate(token: string, u: TgUpdate): Promise<vo
   });
 
   const lines = ["<b>Записал</b>", ...r.entries.map((e) => entryLine(e, prevWeight?.amount ?? null))];
-  if (r.entries.some((e) => e.estimate)) lines.push("", "<i>≈ вес порции не взвешен, а оценён (по фото или как обычная порция): ошибка обычно 20–30 %. Точно будет с весом в граммах или с фото этикетки. Оценки по фото раз в день пересматривает разбор.</i>");
+  if (byCatalog.length) lines.push("", `📒 По твоему справочнику: ${esc([...new Set(byCatalog)].join(", "))}.`);
+  const est = r.entries.filter((e) => e.estimate && (e.kcal ?? 0) >= 15);
+  if (est.length) lines.push("", `<i>≈ Без точного веса: ${esc(est.map((e) => e.title).join(", "))} — вместе ${num(est.reduce((a, e) => a + (e.kcal ?? 0), 0))} ккал. Всё, для чего ты назвал вес, посчитано по весу.</i>`);
   // Сверка калорийности с базой FatSecret (если подключён ключ): не дольше 8 секунд, остальное досверит воркер.
   const checks = await Promise.race([fsVerify({ msgId }).catch(() => null), new Promise<null>((res) => setTimeout(() => res(null), 8000))]);
   const found = (checks ?? []).filter((c) => c.diffPct != null);
@@ -162,7 +170,7 @@ async function dayText(day: string, s: Goals): Promise<string> {
     goalLine("Углеводы", t.carbs, s.carbsGoal, " г"),
   ];
   if (t.sugar != null || t.fiber != null) lines.push(`Сахара ${num(t.sugar ?? 0)} г · быстрые углеводы ${num(t.fastCarbs ?? 0)} г · клетчатка ${num(t.fiber ?? 0)} г`);
-  if (t.estimates) lines.push(`<i>Вес оценён, а не взвешен: ${t.estimates} из ${t.items} записей.</i>`);
+  if (t.estimates) lines.push(`<i>Без точного веса (ложки, штуки, на глаз): ${t.estimates} зап. на ${num(t.estKcal)} из ${num(t.kcal)} ккал. Остальное по весу.</i>`);
   return lines.join("\n");
 }
 

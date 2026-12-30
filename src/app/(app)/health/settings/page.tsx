@@ -2,7 +2,9 @@ import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireHealth, hlSettings, HEALTH } from "@/lib/health/access";
 import { issueHealthCode, saveHealthBot, saveFatSecretApp, saveHealthGoals, saveWhoopApp, unlinkHealthChat, whoopSyncNow } from "@/actions/health";
-import { timeIn } from "@/lib/health/day";
+import { num, timeIn } from "@/lib/health/day";
+import { cleanCatalog } from "@/lib/health/catalog";
+import { MICRO } from "@/lib/health/nutrients";
 import { whoopRedirectUri } from "@/lib/health/whoop";
 import { TkForm, Btn } from "@/components/tasks/TkForm";
 import { Card } from "@/components/ui";
@@ -21,6 +23,8 @@ export default async function HealthSettings({ searchParams }: { searchParams: P
     prisma.hlEntry.count({ where: { refKcal100: { not: null } } }),
   ]);
   const whoopOn = !!s.whoopRefreshEnc;
+  const catalog = cleanCatalog(s.catalog);
+  const microText = (m?: Record<string, number>) => Object.entries(m ?? {}).map(([k, v]) => { const d = MICRO.find((x) => x.key === k); return d ? `${d.name.toLowerCase()} ${num(v, v < 20 ? 2 : 0)} ${d.unit}` : ""; }).filter(Boolean).join(", ");
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -130,6 +134,32 @@ export default async function HealthSettings({ searchParams }: { searchParams: P
             </TkForm>
           </Card>
         </div>
+      </div>
+
+      <div className="mt-4">
+        <Card title="Свои продукты и добавки" description="То, что ты ешь и принимаешь постоянно. Для этих строк бот не оценивает состав заново, а считает от веса или числа штук по одним и тем же значениям, поэтому одинаковая еда даёт одинаковые цифры. Список пополняет и правит разбор; чтобы добавить продукт точно, пришли боту фото этикетки с составом на 100 г.">
+          {catalog.length ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-[13px] tabular-nums">
+                <thead><tr className="help text-left"><th className="py-1 pr-2 font-normal">Название</th><th className="py-1 pr-2 font-normal">На что</th><th className="py-1 pr-2 text-right font-normal">Ккал</th><th className="py-1 pr-2 text-right font-normal">Б</th><th className="py-1 pr-2 text-right font-normal">Ж</th><th className="py-1 pr-2 text-right font-normal">У</th><th className="py-1 pr-2 font-normal">Микроэлементы</th><th className="py-1 font-normal">Откуда значения</th></tr></thead>
+                <tbody>
+                  {catalog.map((c) => (
+                    <tr key={c.name} className="border-t border-line/50 align-top">
+                      <td className="py-1.5 pr-2">{c.kind === "supplement" ? "💊 " : ""}{c.name}{c.note ? <span className="help block">{c.note}</span> : null}</td>
+                      <td className="py-1.5 pr-2 whitespace-nowrap">{c.per === "100" ? "100 г" : "1 шт"}</td>
+                      <td className="py-1.5 pr-2 text-right">{c.kcal ?? "—"}</td>
+                      <td className="py-1.5 pr-2 text-right">{c.protein ?? "—"}</td>
+                      <td className="py-1.5 pr-2 text-right">{c.fat ?? "—"}</td>
+                      <td className="py-1.5 pr-2 text-right">{c.carbs ?? "—"}</td>
+                      <td className="py-1.5 pr-2">{microText(c.micro) || "—"}</td>
+                      <td className="py-1.5 help">{c.src ?? ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <p className="help">Справочник пока пуст.</p>}
+        </Card>
       </div>
     </>
   );

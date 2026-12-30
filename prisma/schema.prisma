@@ -4509,6 +4509,8 @@ model HlSettings {
   fsAccessEnc String?   @db.Text
   fsExpiresAt DateTime?
   fsError     String?   @db.Text
+  /// Справочник своих продуктов и добавок: постоянные значения на 100 г или на штуку (lib/health/catalog.ts)
+  catalog     Json?
   updatedAt   DateTime @updatedAt
 }
 
