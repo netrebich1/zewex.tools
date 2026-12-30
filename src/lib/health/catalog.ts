@@ -10,7 +10,7 @@ export type CatalogItem = {
   /** Название для показа */
   name: string;
   kind: "food" | "supplement";
-  /** Все эти куски должны встретиться в названии записи (нижний регистр, ё→е) */
+  /** Все эти куски должны встретиться в названии записи (нижний регистр, ё→е); варианты одного куска через «|» */
   match: string[];
   /** Ни один из этих кусков встретиться не должен («сух», «жарен») */
   not?: string[];
@@ -60,7 +60,9 @@ type Entry = {
 export function findInCatalog(catalog: CatalogItem[], e: { kind: string; title: string }): CatalogItem | null {
   const t = norm(e.title);
   const eats = e.kind === "food" || e.kind === "drink";
-  return catalog.find((c) => (c.kind === "supplement" ? e.kind === "supplement" : eats) && c.match.every((m) => t.includes(m)) && !(c.not ?? []).some((m) => t.includes(m))) ?? null;
+  // Блюдо из нескольких продуктов («гречка с курицей», «чай с мёдом») по строке одного продукта не считаем.
+  const mixed = eats && /(^|\s)(с|со|и)\s/.test(t);
+  return catalog.find((c) => (c.kind === "supplement" ? e.kind === "supplement" : eats && !mixed) && c.match.every((m) => m.split("|").some((v) => v.trim() && t.includes(v.trim()))) && !(c.not ?? []).some((m) => t.includes(m))) ?? null;
 }
 
 /**
