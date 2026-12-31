@@ -3,7 +3,7 @@
  * Одно сообщение на обход и только по делу: ключ заблокирован, ключ поставлен из резерва, сайт остался без рабочих
  * ключей, сайт не ответил, сбор из таблицы не удался. Если ничего не случилось, бот молчит; о пустом резерве без других
  * событий напоминает раз в день, в первый час сбора.
- * Бот и чат — те же, что у сводок заливки (строка UplBot "main"): отдельного бота у DeepL Keys нет. Без next/*.
+ * Бот — тот же, что у сводок заливки (строка UplBot "main"); чат — DeeplKeysSettings.tgChatId, пусто — чат сводок заливки. Без next/*.
  */
 import { prisma } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
@@ -21,9 +21,10 @@ export async function runText(f: RunFacts): Promise<string | null> {
   const of = (t: string) => f.events.filter((e) => e.type === t);
   const blocked = of("blocked");
   const installed = of("installed");
+  const quota = of("quota");
   const empty = [...new Set(of("no_reserve").map((e) => e.domain ?? "?"))];
   const lowReserve = f.reserve === 0 && f.shortfall > 0;
-  if (!blocked.length && !installed.length && !empty.length && !f.failed.length && !f.sheetError && !(lowReserve && f.remind)) return null;
+  if (!blocked.length && !quota.length && !installed.length && !empty.length && !f.failed.length && !f.sheetError && !(lowReserve && f.remind)) return null;
 
   const keys = await prisma.deeplKey.findMany({ where: { id: { in: blocked.map((e) => e.keyId).filter((x): x is string => !!x) } }, select: { id: true, hint: true, tag1: true, createdAt: true, source: true } });
   const byId = new Map(keys.map((k) => [k.id, k]));
@@ -37,6 +38,7 @@ export async function runText(f: RunFacts): Promise<string | null> {
     }
     if (blocked.length > 15) lines.push(`• и ещё ${blocked.length - 15}`);
   }
+  if (quota.length) lines.push(`⏳ Исчерпан месячный лимит символов: ${quota.length} (${list([...new Set(quota.map((e) => e.domain ?? "не на сайте"))])})`);
   if (installed.length) lines.push(`🔁 Поставлено из резерва: ${installed.length} (${list([...new Set(installed.map((e) => e.domain ?? "?"))])})`);
   if (empty.length) lines.push(`❌ Нет ни одного рабочего ключа, заменить нечем: ${list(empty)}`);
   if (f.failed.length) lines.push(`⚠️ Сайты не ответили: ${list(f.failed)}`);
@@ -50,10 +52,11 @@ export async function runText(f: RunFacts): Promise<string | null> {
 /** Отправить в чат сводок заливки. Бот не настроен или чат не выбран — молча пропускаем. */
 export async function sendDeepl(html: string): Promise<{ ok: boolean; error?: string }> {
   const bot = await prisma.uplBot.findUnique({ where: { id: "main" }, select: { tokenEnc: true, chatId: true } });
-  if (!bot?.chatId) return { ok: false, error: "бот не настроен или чат не выбран" };
+  const chatId = (await prisma.deeplKeysSettings.findUnique({ where: { id: "main" }, select: { tgChatId: true } }))?.tgChatId || bot?.chatId;
+  if (!bot || !chatId) return { ok: false, error: "бот не настроен или чат не выбран" };
   let token: string;
   try { token = decryptSecret(bot.tokenEnc); } catch { return { ok: false, error: "токен бота не расшифровался" }; }
-  return tgSend(token, bot.chatId, html);
+  return tgSend(token, chatId, html);
 }
 
 export async function notifyRun(f: RunFacts): Promise<string | null> {

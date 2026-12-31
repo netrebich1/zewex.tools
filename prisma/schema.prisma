@@ -1742,6 +1742,8 @@ model DeeplKeysSettings {
   sheetId       String? @db.VarChar(80)
   sheetLastAt   DateTime?
   sheetLastNote String? @db.Text
+  /// Чат Telegram для сообщений DeepL Keys (бот заливки UplBot "main"); пусто — чат сводок заливки
+  tgChatId      String? @db.VarChar(32)
   updatedAt   DateTime  @updatedAt
 }
 
