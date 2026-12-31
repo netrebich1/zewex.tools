@@ -24,6 +24,8 @@ const TYPE: Record<string, { label: string; tone: "ok" | "warn" | "danger" | "ne
   run: { label: "обход", tone: "neutral" },
   sheet: { label: "сбор из таблицы", tone: "brand" },
   notify: { label: "сообщение в бот", tone: "brand" },
+  shared: { label: "общий ключ", tone: "warn" },
+  unshared: { label: "общий ключ снят", tone: "neutral" },
 };
 
 /** Журнал событий по ключам и настройки обхода. */

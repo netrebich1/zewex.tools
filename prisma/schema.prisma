@@ -1694,10 +1694,10 @@ model DeeplKeySite {
   accessId     String    @db.Char(36)
   domain       String    @db.VarChar(190)
   installedAt  DateTime  @default(now())
-  /// portal — поставлен порталом (время точное); found — уже стоял, когда портал впервые прочитал сайт
+  /// portal — поставлен порталом из резерва (время точное); shared — общий ключ: порталом добавлен с другого сайта при пустом резерве, на том сайте он остался; found — уже стоял, когда портал впервые прочитал сайт
   installedBy  String    @default("found") @db.VarChar(16)
   removedAt    DateTime?
-  /// replaced — заменён порталом; gone — убран на сайте руками
+  /// replaced — заменён порталом; unshared — общий ключ снят, когда своих хватило; gone — убран на сайте руками
   removeReason String?   @db.VarChar(16)
   /// Состояние по плагину: new | ok | quota | invalid | error
   status       String    @default("new") @db.VarChar(16)
@@ -1710,7 +1710,17 @@ model DeeplKeySite {
   @@index([accessId, removedAt])
 }
 
-/// Журнал DeepL Keys: added | found | installed | removed | blocked | quota | revived | no_reserve | sync_error | run
+/// Расход символов DeepL по сайту за день (киевская дата): сумма приростов счётчиков ключей сайта между обходами.
+/// Общий ключ (стоит на нескольких сайтах) засчитывается каждому из них целиком.
+model DeeplSiteDay {
+  accessId String @db.Char(36)
+  day      String @db.VarChar(10)
+  chars    Float  @default(0)
+
+  @@id([accessId, day])
+}
+
+/// Журнал DeepL Keys: shared | unshared | added | found | installed | removed | blocked | quota | revived | no_reserve | sync_error | run
 model DeeplKeyEvent {
   id       String   @id @default(uuid()) @db.Char(36)
   at       DateTime @default(now())

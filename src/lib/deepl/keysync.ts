@@ -195,11 +195,39 @@ export async function discoverSites(): Promise<{ added: string[]; checked: numbe
 }
 
 export type SyncResult = { domain: string; ok: boolean; note: string; replaced: number; noReserve: number };
-type SiteRead = { accessId: string; domain: string; target: number; c: Creds; st: StatePayload };
+/** borrowed — общие ключи на этом сайте (секреты): поставлены порталом с другого сайта, в норму «своих» не входят. */
+type SiteRead = { accessId: string; domain: string; target: number; c: Creds; st: StatePayload; borrowed: Set<string> };
 type Fresh = { id: string; secretEnc: string; hint: string };
 
 const isWorking = (k: SiteKeyState) => k.status === "ok" || k.status === "new";
 const workingOf = (r: SiteRead) => r.st.keys.filter(isWorking).length;
+/** Свои рабочие ключи: без общих. По ним считается норма и раздаётся резерв. */
+const ownOf = (r: SiteRead) => r.st.keys.filter((k) => isWorking(k) && !r.borrowed.has(k.key)).length;
+const freeOf = (k: SiteKeyState) => Math.max(0, (k.limit ?? 500_000) - (k.count ?? 0));
+
+/** Общие ключи (при пустом резерве): до скольких рабочих доводим сайт и на скольких сайтах может стоять один ключ. */
+export const SHARE_FLOOR = 2;
+export const SHARE_MAX_SITES = 2;
+/** Сайт с известным расходом, которому запаса символов хватит меньше чем на столько дней, тоже получает общий ключ. */
+export const SHARE_DAYS = 3;
+
+const kyivDay = (d: Date) => d.toLocaleDateString("sv-SE", { timeZone: "Europe/Kyiv" });
+
+/** Расход символов в день по сайтам за последние 7 дней (нужно хотя бы 2 дня записей, иначе расхода «не знаем»). */
+export async function sitePace(): Promise<Map<string, number>> {
+  const from = kyivDay(new Date(Date.now() - 7 * 86_400_000));
+  const rows = await prisma.deeplSiteDay.findMany({ where: { day: { gte: from } }, select: { accessId: true, day: true, chars: true } });
+  const by = new Map<string, { sum: number; days: Set<string> }>();
+  for (const r of rows) {
+    const x = by.get(r.accessId) ?? { sum: 0, days: new Set<string>() };
+    x.sum += r.chars;
+    x.days.add(r.day);
+    by.set(r.accessId, x);
+  }
+  const out = new Map<string, number>();
+  for (const [id, x] of by) if (x.days.size >= 2) out.set(id, x.sum / x.days.size);
+  return out;
+}
 
 /** Норма рабочих ключей на сайте: один в работе плюс запасные (у активно наполняемых сайтов запасных больше). */
 export function targetFor(site: { spare: number | null; active: boolean }, s: { spareDefault: number; spareActive: number }): number {
@@ -207,24 +235,36 @@ export function targetFor(site: { spare: number | null; active: boolean }, s: { 
 }
 
 /** Отразить ответ сайта в реестре: связи «ключ стоит на сайте», состояние ключей. */
-async function absorb(site: { accessId: string; domain: string }, st: StatePayload, installedByPortal: Set<string>): Promise<void> {
-  const open = await prisma.deeplKeySite.findMany({ where: { accessId: site.accessId, removedAt: null }, select: { id: true, keyId: true } });
+async function absorb(site: { accessId: string; domain: string }, st: StatePayload, installedByPortal: Set<string>, shared: Set<string> = new Set()): Promise<void> {
+  const open = await prisma.deeplKeySite.findMany({ where: { accessId: site.accessId, removedAt: null }, select: { id: true, keyId: true, charUsed: true } });
   const openByKey = new Map(open.map((l) => [l.keyId, l.id]));
+  const usedBefore = new Map(open.map((l) => [l.keyId, l.charUsed]));
+  let spent = 0;
   for (const row of st.keys) {
     const { id: keyId } = await ensureKey(row.key, site.domain, site.accessId);
     const data = { status: row.status, charUsed: row.count ?? undefined, charLimit: row.limit ?? undefined, checkedAt: row.checked ? new Date(row.checked * 1000) : undefined };
     const linkId = openByKey.get(keyId);
     if (linkId) {
+      const before = usedBefore.get(keyId);
+      if (typeof before === "number" && typeof row.count === "number" && row.count > before) spent += row.count - before;
       await prisma.deeplKeySite.update({ where: { id: linkId }, data });
       openByKey.delete(keyId);
     } else {
       const byPortal = installedByPortal.has(row.key);
-      await prisma.deeplKeySite.create({ data: { keyId, accessId: site.accessId, domain: site.domain, installedBy: byPortal ? "portal" : "found", ...data } });
-      if (byPortal) await logEvent("installed", { keyId, ...site, note: "поставлен порталом из резерва" });
+      const byShare = shared.has(row.key);
+      await prisma.deeplKeySite.create({ data: { keyId, accessId: site.accessId, domain: site.domain, installedBy: byShare ? "shared" : byPortal ? "portal" : "found", ...data } });
+      if (byShare) {
+        const also = await prisma.deeplKeySite.findMany({ where: { keyId, removedAt: null, accessId: { not: site.accessId } }, select: { domain: true } });
+        await logEvent("shared", { keyId, ...site, note: `резерв пуст: поставлен общий ключ, он же остаётся на ${also.map((a) => a.domain).join(", ") || "другом сайте"}` });
+      } else if (byPortal) await logEvent("installed", { keyId, ...site, note: "поставлен порталом из резерва" });
     }
     // Момент блокировки: плагин ставит отметку в ту секунду, когда DeepL ответил 403 на перевод или проверку.
     const at = row.status === "invalid" || row.status === "quota" ? (row.checked ? new Date(row.checked * 1000) : now()) : now();
     await applyStatus(keyId, row.status, at, { count: row.count, limit: row.limit, note: row.note, ...site });
+  }
+  if (spent > 0) {
+    const day = kyivDay(now());
+    await prisma.deeplSiteDay.upsert({ where: { accessId_day: { accessId: site.accessId, day } }, update: { chars: { increment: spent } }, create: { accessId: site.accessId, day, chars: spent } }).catch(() => {});
   }
   // Связи, которых на сайте больше нет: ключ убрали руками на сайте (снятые порталом закрыты раньше как «заменён»).
   for (const [keyId, linkId] of openByKey) {
@@ -240,17 +280,23 @@ async function readSite(accessId: string, settings: { spareDefault: number; spar
   const c = await creds(accessId);
   const st = await plugin<StatePayload>(c, "/state?check=1", undefined, 150_000);
   await absorb({ accessId, domain: site.domain }, st, new Set());
-  return { accessId, domain: site.domain, target: targetFor(site, settings), c, st };
+  const lent = await prisma.deeplKeySite.findMany({ where: { accessId, removedAt: null, installedBy: "shared" }, select: { key: { select: { secretEnc: true } } } });
+  const borrowed = new Set<string>();
+  for (const l of lent) {
+    try { borrowed.add(decryptSecret(l.key.secretEnc).trim()); } catch { /* не расшифровался */ }
+  }
+  return { accessId, domain: site.domain, target: targetFor(site, settings), c, st, borrowed };
 }
 
 /**
  * Записать на сайт новый список: заблокированные ключи снять, ключи из резерва (fresh) добавить.
  * Заблокированный ключ не снимается, только если он последний в списке и заменить его нечем (пустой список плагин не примет).
  */
-async function applySite(r: SiteRead, fresh: Fresh[]): Promise<{ placed: number; removed: number }> {
+async function applySite(r: SiteRead, fresh: Fresh[], opts: { share?: boolean; drop?: Set<string> } = {}): Promise<{ placed: number; removed: number }> {
   const ref = { accessId: r.accessId, domain: r.domain };
   const freshSecrets = fresh.map((k) => decryptSecret(k.secretEnc).trim());
-  const stay = r.st.keys.filter((k) => k.status !== "invalid");
+  const drop = opts.drop ?? new Set<string>();
+  const stay = r.st.keys.filter((k) => k.status !== "invalid" && !drop.has(k.key));
   // Рабочие первыми (плагин берёт первый рабочий по списку), затем новые из резерва, исчерпанные — в конце.
   const list = [...stay.filter((k) => k.status !== "quota").map((k) => k.key), ...freshSecrets, ...stay.filter((k) => k.status === "quota").map((k) => k.key)];
   if (!list.length || (!fresh.length && stay.length === r.st.keys.length)) return { placed: 0, removed: 0 };
@@ -273,11 +319,14 @@ async function applySite(r: SiteRead, fresh: Fresh[]): Promise<{ placed: number;
   for (const old of r.st.keys.filter((k) => !after.has(k.key))) {
     const key = await prisma.deeplKey.findFirst({ where: { secretHash: keyHash(old.key) }, select: { id: true } });
     if (!key) continue;
-    await prisma.deeplKeySite.updateMany({ where: { keyId: key.id, accessId: r.accessId, removedAt: null }, data: { removedAt: now(), removeReason: "replaced" } });
-    await logEvent("removed", { keyId: key.id, ...ref, note: "заблокированный ключ снят с сайта порталом" });
+    const unshare = drop.has(old.key);
+    await prisma.deeplKeySite.updateMany({ where: { keyId: key.id, accessId: r.accessId, removedAt: null }, data: { removedAt: now(), removeReason: unshare ? "unshared" : "replaced" } });
+    await logEvent(unshare ? "unshared" : "removed", { keyId: key.id, ...ref, note: unshare ? "общий ключ снят с этого сайта: своих рабочих ключей снова хватает" : "заблокированный ключ снят с сайта порталом" });
+    r.borrowed.delete(old.key);
     removed++;
   }
-  await absorb(ref, next, new Set(placed));
+  await absorb(ref, next, opts.share ? new Set() : new Set(placed), opts.share ? new Set(placed) : new Set());
+  if (opts.share) for (const x of placed) r.borrowed.add(x);
   r.st = next;
   return { placed: placed.length, removed };
 }
@@ -285,8 +334,9 @@ async function applySite(r: SiteRead, fresh: Fresh[]): Promise<{ placed: number;
 async function finishSite(r: SiteRead, res: SyncResult): Promise<void> {
   const k = r.st.keys;
   const working = k.filter(isWorking).length;
-  res.noReserve = Math.max(0, r.target - working);
-  res.note = `ключей ${k.length}: рабочих ${working} при норме ${r.target}, исчерпано ${k.filter((x) => x.status === "quota").length}, заблокировано ${k.filter((x) => x.status === "invalid").length}${res.replaced ? ` · поставлено из резерва ${res.replaced}` : ""}${res.noReserve ? ` · до нормы не хватает ${res.noReserve}` : ""}`;
+  const lent = working - ownOf(r);
+  res.noReserve = Math.max(0, r.target - ownOf(r));
+  res.note = `ключей ${k.length}: рабочих ${working}${lent ? ` (из них общих ${lent})` : ""} при норме ${r.target}, исчерпано ${k.filter((x) => x.status === "quota").length}, заблокировано ${k.filter((x) => x.status === "invalid").length}${res.replaced ? ` · поставлено из резерва ${res.replaced}` : ""}${res.noReserve ? ` · до нормы не хватает ${res.noReserve}` : ""}`;
   await prisma.deeplSite.update({ where: { accessId: r.accessId }, data: { lastSyncAt: now(), lastSyncOk: true, lastSyncNote: res.note, plugin: r.st.version } });
 }
 
@@ -306,7 +356,7 @@ export async function syncSite(accessId: string, opts: { replace: boolean }): Pr
     const res: SyncResult = { domain: r.domain, ok: true, note: "", replaced: 0, noReserve: 0 };
     if (opts.replace) {
       for (let round = 0; round < 3; round++) {
-        const need = Math.max(0, r.target - workingOf(r));
+        const need = Math.max(0, r.target - ownOf(r));
         const fresh = need ? await reserveKeys(need) : [];
         const a = await applySite(r, fresh);
         res.replaced += a.placed;
@@ -387,6 +437,13 @@ export async function runAll(opts: { replace?: boolean; by: string }): Promise<{
     const sites = await prisma.deeplSite.findMany({ where: { enabled: true }, orderBy: { domain: "asc" }, select: { accessId: true, domain: true } });
     const out: SyncResult[] = [];
     const reads: { r: SiteRead; res: SyncResult }[] = [];
+    const pace = await sitePace();
+    /** На сколько дней сайту хватит свободных символов; расход неизвестен — считаем по самим символам (меньше запас — раньше в очереди). */
+    const daysLeft = (r: SiteRead) => {
+      const free = r.st.keys.filter(isWorking).reduce((a, k) => a + freeOf(k), 0);
+      const p = pace.get(r.accessId);
+      return p && p > 0 ? free / p : 1000 + free / 1_000_000;
+    };
     for (const s of sites) {
       try {
         const r = await readSite(s.accessId, settings);
@@ -400,9 +457,10 @@ export async function runAll(opts: { replace?: boolean; by: string }): Promise<{
       for (let pass = 0; pass < 3; pass++) {
         const reserve = await reserveKeys();
         const plan = new Map<string, Fresh[]>();
-        const count = new Map(reads.map(({ r }) => [r.accessId, workingOf(r)]));
+        const count = new Map(reads.map(({ r }) => [r.accessId, ownOf(r)]));
         while (reserve.length) {
-          const next = reads.map(({ r }) => r).filter((r) => count.get(r.accessId)! < r.target).sort((a, b) => count.get(a.accessId)! - count.get(b.accessId)! || a.domain.localeCompare(b.domain))[0];
+          // При равном числе ключей первым получает сайт, которому запаса хватит на меньшее число дней.
+          const next = reads.map(({ r }) => r).filter((r) => count.get(r.accessId)! < r.target).sort((a, b) => count.get(a.accessId)! - count.get(b.accessId)! || daysLeft(a) - daysLeft(b) || a.domain.localeCompare(b.domain))[0];
           if (!next) break;
           plan.set(next.accessId, [...(plan.get(next.accessId) ?? []), reserve.shift()!]);
           count.set(next.accessId, count.get(next.accessId)! + 1);
@@ -423,6 +481,47 @@ export async function runAll(opts: { replace?: boolean; by: string }): Promise<{
         if (!shortfall) break;
       }
     }
+    let sharedCount = 0;
+    if (replace) {
+      // Общие ключи сняты там, где своих ключей снова полная норма (резерв пополнился и ключи поставлены выше).
+      for (const x of reads) {
+        if (!x.res.ok || !x.r.borrowed.size || ownOf(x.r) < x.r.target) continue;
+        try { await applySite(x.r, [], { drop: new Set(x.r.borrowed) }); } catch { /* снимем в следующий обход */ }
+      }
+      // Резерв пуст, а у сайта мало рабочих ключей: ставим общий ключ с сайта, где свободных больше всего. С того сайта ключ не снимается.
+      if (!(await reserveKeys(1)).length) {
+        const ok = reads.filter((x) => x.res.ok).map((x) => x.r);
+        const onSites = new Map<string, number>();
+        for (const r of ok) for (const k of r.st.keys) onSites.set(k.key, (onSites.get(k.key) ?? 0) + 1);
+        const since = new Map((await prisma.deeplKeySite.findMany({ where: { removedAt: null }, select: { installedAt: true, key: { select: { secretHash: true } } } })).map((l) => [l.key.secretHash ?? "", l.installedAt.getTime()]));
+        const lentBy = new Map<string, number>();
+        const spare = (d: SiteRead) => ownOf(d) - (lentBy.get(d.accessId) ?? 0);
+        const want = (r: SiteRead) => Math.max(SHARE_FLOOR, pace.has(r.accessId) && daysLeft(r) < SHARE_DAYS ? workingOf(r) + 1 : 0);
+        for (let guard = 0; guard < 60; guard++) {
+          const to = ok.filter((r) => r.st.keys.length > 0 && workingOf(r) < Math.min(want(r), r.target)).sort((a, b) => workingOf(a) - workingOf(b) || daysLeft(a) - daysLeft(b))[0];
+          if (!to) break;
+          // Донор: сайт, у которого своих рабочих больше, чем у получателя; ключ почти не тронут, свободна хотя бы половина лимита.
+          const cands = ok.filter((d) => d !== to && ownOf(d) >= 2 && ownOf(d) > workingOf(to)).flatMap((d) => d.st.keys
+            .filter((k) => isWorking(k) && !d.borrowed.has(k.key) && (onSites.get(k.key) ?? 1) < SHARE_MAX_SITES && !to.st.keys.some((t) => t.key === k.key) && freeOf(k) * 2 >= (k.limit ?? 500_000))
+            .map((k) => ({ d, k })));
+          cands.sort((a, b) => spare(b.d) - spare(a.d) || (a.k.count ?? 0) - (b.k.count ?? 0) || (since.get(keyHash(a.k.key)) ?? 0) - (since.get(keyHash(b.k.key)) ?? 0));
+          const pick = cands[0];
+          if (!pick) break;
+          const row = await prisma.deeplKey.findFirst({ where: { secretHash: keyHash(pick.k.key) }, select: { id: true, secretEnc: true, hint: true } });
+          onSites.set(pick.k.key, SHARE_MAX_SITES);
+          lentBy.set(pick.d.accessId, (lentBy.get(pick.d.accessId) ?? 0) + 1);
+          if (!row) continue;
+          const before = workingOf(to);
+          try {
+            const a = await applySite(to, [row], { share: true });
+            sharedCount += a.placed;
+          } catch (e) {
+            await logEvent("sync_error", { accessId: to.accessId, domain: to.domain, note: e instanceof Error ? e.message : String(e) });
+          }
+          if (workingOf(to) <= before) break;
+        }
+      }
+    }
     for (const x of reads) {
       if (x.res.ok) await finishSite(x.r, x.res);
       else await prisma.deeplSite.update({ where: { accessId: x.r.accessId }, data: { lastSyncAt: now(), lastSyncOk: false, lastSyncNote: x.res.note.slice(0, 500) } });
@@ -432,7 +531,7 @@ export async function runAll(opts: { replace?: boolean; by: string }): Promise<{
     out.sort((a, b) => a.domain.localeCompare(b.domain));
     const reserve = (await reserveKeys()).length;
     const failed = out.filter((r) => !r.ok);
-    const note = `сайтов ${out.length}${failed.length ? ` (не ответили: ${failed.map((f) => f.domain).join(", ")})` : ""} · поставлено ключей из резерва ${out.reduce((a, r) => a + r.replaced, 0)} · до нормы не хватает ${out.reduce((a, r) => a + r.noReserve, 0)} · в резерве ${reserve}${added.length ? ` · новые сайты: ${added.join(", ")}` : ""}`;
+    const note = `сайтов ${out.length}${failed.length ? ` (не ответили: ${failed.map((f) => f.domain).join(", ")})` : ""} · поставлено ключей из резерва ${out.reduce((a, r) => a + r.replaced, 0)} · до нормы не хватает ${out.reduce((a, r) => a + r.noReserve, 0)}${sharedCount ? ` · поставлено общих ключей ${sharedCount}` : ""} · в резерве ${reserve}${added.length ? ` · новые сайты: ${added.join(", ")}` : ""}`;
     await prisma.deeplKeysSettings.update({ where: { id: "main" }, data: { lastRunAt: now(), lastRunNote: `${opts.by}: ${note}` } });
     await logEvent("run", { note: `${opts.by}: ${note}` });
     return { sites: out, added, note };

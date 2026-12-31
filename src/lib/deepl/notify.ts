@@ -22,9 +22,10 @@ export async function runText(f: RunFacts): Promise<string | null> {
   const blocked = of("blocked");
   const installed = of("installed");
   const quota = of("quota");
+  const shared = of("shared");
   const empty = [...new Set(of("no_reserve").map((e) => e.domain ?? "?"))];
   const lowReserve = f.reserve === 0 && f.shortfall > 0;
-  if (!blocked.length && !quota.length && !installed.length && !empty.length && !f.failed.length && !f.sheetError && !(lowReserve && f.remind)) return null;
+  if (!blocked.length && !quota.length && !shared.length && !installed.length && !empty.length && !f.failed.length && !f.sheetError && !(lowReserve && f.remind)) return null;
 
   const keys = await prisma.deeplKey.findMany({ where: { id: { in: blocked.map((e) => e.keyId).filter((x): x is string => !!x) } }, select: { id: true, hint: true, tag1: true, createdAt: true, source: true } });
   const byId = new Map(keys.map((k) => [k.id, k]));
@@ -40,6 +41,7 @@ export async function runText(f: RunFacts): Promise<string | null> {
   }
   if (quota.length) lines.push(`⏳ Исчерпан месячный лимит символов: ${quota.length} (${list([...new Set(quota.map((e) => e.domain ?? "не на сайте"))])})`);
   if (installed.length) lines.push(`🔁 Поставлено из резерва: ${installed.length} (${list([...new Set(installed.map((e) => e.domain ?? "?"))])})`);
+  if (shared.length) lines.push(`🤝 Резерв пуст, поставлены общие ключи: ${shared.length} (${list([...new Set(shared.map((e) => e.domain ?? "?"))])})`);
   if (empty.length) lines.push(`❌ Нет ни одного рабочего ключа, заменить нечем: ${list(empty)}`);
   if (f.failed.length) lines.push(`⚠️ Сайты не ответили: ${list(f.failed)}`);
   if (f.sheetError) lines.push(`⚠️ ${esc(f.sheetError)}`);
