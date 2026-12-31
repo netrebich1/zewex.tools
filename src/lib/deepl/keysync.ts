@@ -70,7 +70,22 @@ async function plugin<T>(c: Creds, path: string, body?: unknown, timeoutMs = 60_
 
 const now = () => new Date();
 
+export type SeenEvent = { type: string; keyId: string | null; domain: string | null; note: string | null };
+let seen: SeenEvent[] | null = null;
+
+/** Выполнить fn и вернуть события журнала, записанные за это время (для сообщения в бот). */
+export async function withEvents<T>(fn: () => Promise<T>): Promise<{ result: T; events: SeenEvent[] }> {
+  const events: SeenEvent[] = [];
+  seen = events;
+  try {
+    return { result: await fn(), events };
+  } finally {
+    seen = null;
+  }
+}
+
 export async function logEvent(type: string, e: { keyId?: string | null; accessId?: string | null; domain?: string | null; note?: string | null; at?: Date } = {}): Promise<void> {
+  seen?.push({ type, keyId: e.keyId ?? null, domain: e.domain ?? null, note: e.note ?? null });
   await prisma.deeplKeyEvent.create({ data: { type, keyId: e.keyId ?? null, accessId: e.accessId ?? null, domain: e.domain ?? null, note: e.note?.slice(0, 1000) ?? null, ...(e.at ? { at: e.at } : {}) } }).catch(() => {});
 }
 

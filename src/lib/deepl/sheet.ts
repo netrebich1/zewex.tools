@@ -8,7 +8,8 @@
 import { prisma } from "@/lib/db";
 import { encryptSecret } from "@/lib/crypto";
 import { deeplHint } from "./deepl";
-import { checkKeys, getSettings, keyHash, logEvent, runAll } from "./keysync";
+import { checkKeys, getSettings, keyHash, logEvent, reserveKeys, runAll, withEvents } from "./keysync";
+import { notifyRun } from "./notify";
 
 /** Часы сбора по Киеву. */
 export const SHEET_HOURS = [13, 17, 23];
@@ -131,9 +132,18 @@ export async function sheetTick(): Promise<string | null> {
   if (!slot || s.sheetLastSlot === slot) return null;
   // По расписанию сразу за сбором идёт обход сайтов: сначала проверены все ключи вне сайтов (сбор) и резерв (обход),
   // затем прочитаны ключи на каждом сайте, и только потом заблокированные меняются на проверенные.
-  const sheet = await run(`по расписанию, ${due}:00`, slot);
-  const sites = await runAll({ by: `по расписанию, ${due}:00` });
-  return `${sheet} | обход: ${sites.note}`;
+  const { result, events } = await withEvents(async () => {
+    const sheet = await run(`по расписанию, ${due}:00`, slot);
+    const sites = await runAll({ by: `по расписанию, ${due}:00` });
+    return { sheet, sites };
+  });
+  const { sheet, sites } = result;
+  const sent = await notifyRun({
+    time: `${due}:00`, events, reserve: (await reserveKeys()).length, shortfall: sites.sites.reduce((a, r) => a + r.noReserve, 0),
+    failed: sites.sites.filter((r) => !r.ok).map((r) => r.domain), sheetError: sheet.includes("не удался") ? sheet : null, remind: due === SHEET_HOURS[0],
+  }).catch((e) => `сообщение в бот не ушло: ${e instanceof Error ? e.message : String(e)}`);
+  if (sent) await logEvent("notify", { note: sent });
+  return `${sheet} | обход: ${sites.note}${sent ? ` | ${sent}` : ""}`;
 }
 
 async function run(by: string, slot: string): Promise<string> {

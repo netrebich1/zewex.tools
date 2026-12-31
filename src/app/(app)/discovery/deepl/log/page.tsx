@@ -23,6 +23,7 @@ const TYPE: Record<string, { label: string; tone: "ok" | "warn" | "danger" | "ne
   sync_error: { label: "сайт не ответил", tone: "warn" },
   run: { label: "обход", tone: "neutral" },
   sheet: { label: "сбор из таблицы", tone: "brand" },
+  notify: { label: "сообщение в бот", tone: "brand" },
 };
 
 /** Журнал событий по ключам и настройки обхода. */
