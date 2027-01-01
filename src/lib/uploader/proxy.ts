@@ -131,6 +131,18 @@ export async function openProxyCase(t: { id: string; pinSiteId: string; profileI
   await note(c, `Dolphin не открыл профиль ${t.profileId}: ${msg.slice(0, 160)} — начинаю проверку прокси`);
 }
 
+/** Может ли портал сам починить прокси профиля: есть ключ Proxyline у команды сайта или профиля и автопочинка не выключена. */
+export async function canFixProxy(pinSiteId: string, profileId: string): Promise<boolean> {
+  const [site, prof] = await Promise.all([
+    prisma.pinSite.findUnique({ where: { id: pinSiteId }, select: { teamId: true } }),
+    prisma.uplProfile.findUnique({ where: { id: profileId }, select: { teamId: true } }),
+  ]);
+  const withKey = await proxyTeamIds([site?.teamId, prof?.teamId].filter((x): x is string => !!x));
+  if (!withKey.length) return false;
+  const off = await prisma.uplProxyKey.count({ where: { teamId: { in: withKey }, auto: false } });
+  return off < withKey.length;
+}
+
 /** Ключи Proxyline, где искать прокси: команда сайта, потом команда профиля (у WexOra профили лежат в Dolphin Zewex). */
 const keyTeams = (c: UplProxyCase) => [...new Set([c.siteTeamId, c.profileTeamId].filter((x): x is string => !!x))];
 

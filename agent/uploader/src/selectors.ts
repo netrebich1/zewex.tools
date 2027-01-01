@@ -14,6 +14,8 @@ export const PINTEREST = {
   /** Признаки «не вошли» */
   loginUrl: /\/login\/?(\?|$)/i,
   loginButtons: ['button:has-text("Log in")', 'a:has-text("Log in")', '[data-test-id="login-button"]', '[data-test-id="simple-login-button"]'],
+  /** Кнопки главной страницы для гостей: у вошедшего их не бывает */
+  guestButtons: ['button:has-text("Join Pinterest for free")', 'a:has-text("Join Pinterest for free")', 'button:has-text("I already have an account")', 'a:has-text("I already have an account")', '[data-test-id="simple-login-button"]', '[data-test-id="simple-signup-button"]'],
   /** Признаки «вошли» */
   loggedIn: ['[data-test-id="header-profile"]', '[data-test-id="profile-avatar"]', 'a[href*="/settings/"]', '[data-test-id="header-create-button"]'],
   /** Имя пользователя на странице настроек */

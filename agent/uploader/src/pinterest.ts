@@ -97,6 +97,8 @@ async function openBulkPage(page: Page, bulkUrl: string | null, h: UplHumanize):
       log.warn(`перезагрузка не удалась ${url}`, e);
     }
   }
+  // Вместо страницы загрузки — главная Pinterest для гостей («Log in / Sign up», 01.01.2027): в профиле нет входа, это не сеть.
+  if (await firstVisible(page, S.guestButtons, 1500)) throw new AgentError("not_logged_in", "в профиле Dolphin нет входа в Pinterest — открылась главная страница для гостей", await screenshot(page));
   // Текста блока загрузки на странице нет — она не загрузилась (сеть/прокси), это временный сбой: портал даст ещё попытку.
   const body = (await page.locator("body").innerText().catch(() => "")).slice(0, 20000);
   if (!S.bulkPageText.test(body)) throw new AgentError("network", "страница массовой загрузки Pinterest не догрузилась (медленный прокси или сбой Pinterest)", await screenshot(page));

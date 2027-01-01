@@ -16,7 +16,7 @@ import { saveTopPins } from "@/lib/projects/toppins";
 import { markDayUploaded, markPinsUploaded } from "@/lib/pins/export/uploaded";
 import { STATS_WITH_UPLOAD_MS } from "./stats";
 import { afterReject, canHandleReject, partStep, settleParts } from "./reject";
-import { openProxyCase } from "./proxy";
+import { canFixProxy, openProxyCase } from "./proxy";
 import { applyVerify, leaseUntil, settleRun, uplSettings, verifyText } from "./runs";
 import { ERROR_LABELS, MAX_ATTEMPTS, PAUSE_HOURS, PROTOCOL, TRANSIENT, UPLOADER, parseHumanize, type AgentTask, type ErrorKind, type Step, type TaskResult, type VerifyResult } from "./types";
 
@@ -317,8 +317,12 @@ export async function fail(ctx: Ctx, b: Body) {
   const prev = (t.result as TaskResult | null) ?? {};
   const result: TaskResult = { ...prev, message: msg, screenshot: shot ?? prev.screenshot ?? null, html: kind === "unknown" || kind === "upload_form_changed" ? str(b.html, 200_000) : prev.html ?? null };
   const stopped = kind === "stopped";
-  // Профиль не открылся (прокси, ядро, не тот аккаунт) — пробуем другой профиль Dolphin с тем же доменом сайта.
-  if (kind === "proxy_failed" || kind === "browser_missing" || kind === "profile_not_found") {
+  // Прокси чиним у профиля, привязанного к сайту (01.01.2027): раньше сбой уводил на старый профиль-двойник — портал продлевал
+  // его прокси, а в нём нет входа в Pinterest («страница не догрузилась»); рабочий профиль так и стоял с истёкшим прокси.
+  const linkedId = kind === "proxy_failed" ? (await prisma.uplAccount.findUnique({ where: { pinSiteId: t.pinSiteId }, select: { profileId: true } }))?.profileId ?? t.profileId : t.profileId;
+  const fixProxy = kind === "proxy_failed" && (await canFixProxy(t.pinSiteId, linkedId));
+  // Профиль не открылся (ядро, не тот аккаунт, прокси без автопочинки) — пробуем другой профиль Dolphin с тем же доменом сайта.
+  if (!fixProxy && (kind === "proxy_failed" || kind === "browser_missing" || kind === "profile_not_found")) {
     const tried = [...(prev.triedProfiles ?? []), t.profileId];
     const twin = await twinProfile(t.pinSiteId, tried, t.profileId);
     if (twin) {
@@ -327,8 +331,8 @@ export async function fail(ctx: Ctx, b: Body) {
       return { ok: true, retry: true };
     }
   }
-  // Двойника нет — чиним прокси самого профиля: проверка срока в Proxyline, продление, замена, повтор заливки (proxy.ts).
-  if (kind === "proxy_failed") await openProxyCase(t, msg).catch((e) => console.error("[uploader] случай прокси", e));
+  // Починка прокси: проверка срока в Proxyline, продление, замена, повтор заливки (proxy.ts).
+  if (kind === "proxy_failed") await openProxyCase({ ...t, profileId: linkedId }, msg).catch((e) => console.error("[uploader] случай прокси", e));
   const retry = !stopped && TRANSIENT.has(kind) && t.attempts < MAX_ATTEMPTS;
   await prisma.uplTask.update({
     where: { id: t.id },
@@ -338,7 +342,7 @@ export async function fail(ctx: Ctx, b: Body) {
   });
   const acc = await prisma.uplAccount.findUnique({ where: { pinSiteId: t.pinSiteId } });
   let rejectAudit = false;
-  if (acc && kind === "not_logged_in") {
+  if (acc && kind === "not_logged_in" && (!acc.profileId || acc.profileId === t.profileId)) {
     await prisma.uplAccount.update({ where: { id: acc.id }, data: { status: "needs_login", lastError: msg } });
     await event(t.pinSiteId, t.id, "login_lost", "error", `${t.day}: ${msg}`);
   } else if (kind === "pinterest_rejected" && (await canHandleReject(t))) {
