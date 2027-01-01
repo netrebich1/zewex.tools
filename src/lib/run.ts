@@ -24,6 +24,11 @@ export type RunRequest = {
   model?: string;
   /** Только Claude: пакетный режим — вдвое дешевле, ответ позже (adapters.ts: ClaudeBatchOpts). Другие провайдеры поле не замечают. */
   batch?: ClaudeBatchOpts;
+  /**
+   * Вызов идёт в счёт бесплатных дневных токенов OpenAI (программа за передачу данных, 31.12.2026): в журнал расхода
+   * пишется $0, токены пишутся как обычно. Ставит только тот, кто сам следит за дневным лимитом (src/lib/info/freeTokens.ts).
+   */
+  free?: boolean;
 };
 
 export type ResolvedSlot = {
@@ -170,6 +175,7 @@ export async function runSlot(req: RunRequest): Promise<RunResponse> {
     else costUsd = estimateCost(result.inputTokens, result.outputTokens, modelRow?.inputPrice ?? null, modelRow?.outputPrice ?? null);
     // Пакетный режим Claude: все токены вдвое дешевле тарифа модели.
     if (costUsd != null && result.costFactor != null) costUsd *= result.costFactor;
+    if (req.free) costUsd = 0;
   }
   const dfsCost = slot.capability === "SEO_DATA" && result.ok ? ((result.data as { cost?: number })?.cost ?? null) : null;
 

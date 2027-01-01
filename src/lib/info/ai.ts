@@ -13,6 +13,7 @@ import { AiError, classifyAiError, type ClassifiedError } from "@/lib/pins/ai/er
 import { acquire, DEFAULT_LIMITS } from "@/lib/pins/ai/limiter";
 import { parseJsonLenient } from "@/lib/pins/ai/json";
 import { PROJECT_SLUG, SLOTS, type SlotKey } from "./types";
+import { freeCheck, freeNote, type FreeGroup } from "./freeTokens";
 
 export type AiCtx = { userId: string; teamId: string; postId?: string; siteId?: string; signal?: AbortSignal };
 
@@ -30,6 +31,8 @@ export type ChatRequest = {
   timeoutMs?: number;
   noReasoning?: boolean;
   cacheSystem?: boolean;
+  /** Глубина размышлений у моделей OpenAI пятой серии на прямом ключе (по умолчанию low: размышления тратят дневной лимит). */
+  effort?: "minimal" | "low" | "medium" | "high";
 };
 
 export type ChatResult = { text: string; json: unknown; costUsd: number | null; model: string | null; inputTokens: number; outputTokens: number; durationMs: number };
@@ -70,8 +73,8 @@ const NO_CREDITS_COOLDOWN_MS = 5 * 60_000;
 const noCredits = new Map<string, { until: number; err: InfoAiError }>();
 
 /** Ключ ищется по команде статьи (`ctx.teamId` = команда сайта): списание только с её ключей. */
-async function resolveOrThrow(ctx: { userId: string; teamId: string }, slotKey: string): Promise<ResolvedSlot> {
-  const r = await resolveSlot(ctx.userId, PROJECT_SLUG, slotKey, ctx.teamId);
+async function resolveOrThrow(ctx: { userId: string; teamId: string }, slotKey: string, wantProvider?: string | null): Promise<ResolvedSlot> {
+  const r = await resolveSlot(ctx.userId, PROJECT_SLUG, slotKey, ctx.teamId, wantProvider);
   if (!r.ok) throw new InfoAiError({ code: r.status === 409 ? "no_binding" : "resolve", kind: "fatal_run", message: r.error }, r.status);
   return r.value;
 }
@@ -124,8 +127,39 @@ export async function aiChat(ctx: AiCtx, req: ChatRequest): Promise<ChatResult> 
   }
 }
 
+/** Провайдер из записи модели сценария: «openai:gpt-5.4-mini» → openai; «google/gemini-…» без приставки → openrouter. */
+function providerOf(spec?: string): string | null {
+  const w = parseModelSpec(spec);
+  if (!w) return null;
+  return w.provider ?? (w.model.includes("/") ? "openrouter" : null);
+}
+
+/** Модели OpenAI с размышлениями на прямом ключе: не принимают max_tokens и свою температуру. */
+const OPENAI_REASONING = /^(gpt-5|gpt-6|o\d)/i;
+
+function textSize(req: ChatRequest): number {
+  const user = typeof req.user === "string" ? req.user.length : req.user.reduce((n, p) => n + (p.type === "text" ? p.text.length : 2_000), 0);
+  return (req.system?.length ?? 0) + user + (req.history ?? []).reduce((n, h) => n + h.content.length, 0);
+}
+
 async function aiChatOnce(ctx: AiCtx, req: ChatRequest): Promise<ChatResult> {
-  const resolved = await resolveOrThrow(ctx, req.slot);
+  let modelSpec = req.model;
+  let resolved = await resolveOrThrow(ctx, req.slot, providerOf(modelSpec));
+  // Бесплатные дневные токены OpenAI: вызов идёт бесплатно, пока помещается в лимит дня; иначе — на запасную модель.
+  let free: { group: FreeGroup } | null = null;
+  const wantedModel = parseModelSpec(modelSpec)?.model ?? "";
+  const directOpenai = (r: ResolvedSlot) => r.binding.provider.slug === "openai";
+  // Кириллица — около 2,5 знака на токен; выход с размышлениями оцениваем потолком ответа.
+  const outCap = req.maxTokens ? req.maxTokens * 2 + 4_000 : 8_000;
+  if (directOpenai(resolved) && wantedModel) {
+    const v = await freeCheck(resolved.binding.apiKey.id, wantedModel, Math.ceil(textSize(req) / 2.5) + Math.ceil(outCap / 2));
+    if (v.kind === "free") free = { group: v.group };
+    else if (v.kind === "over") {
+      if (!v.fallback) throw new InfoAiError({ code: "free_limit", kind: "fatal_run", message: `Бесплатный дневной лимит OpenAI выбран (${v.used} из ${v.limit} токенов), запасная модель не задана` }, 429, resolved.binding.provider.name, resolved.binding.apiKey.label);
+      modelSpec = v.fallback;
+      resolved = await resolveOrThrow(ctx, req.slot, providerOf(modelSpec));
+    }
+  }
   const keyId = resolved.binding.apiKey.id;
   checkCooldown(keyId);
   const release = await acquire(keyId, keyLimit(keyId));
@@ -134,7 +168,7 @@ async function aiChatOnce(ctx: AiCtx, req: ChatRequest): Promise<ChatResult> {
     if (req.system) {
       messages.push({
         role: "system",
-        content: req.cacheSystem && cacheableSystem(resolved, req.model) ? [{ type: "text", text: req.system, cache_control: { type: "ephemeral" } }] : req.system,
+        content: req.cacheSystem && cacheableSystem(resolved, modelSpec) ? [{ type: "text", text: req.system, cache_control: { type: "ephemeral" } }] : req.system,
       });
     }
     for (const h of req.history ?? []) messages.push(h);
@@ -142,18 +176,26 @@ async function aiChatOnce(ctx: AiCtx, req: ChatRequest): Promise<ChatResult> {
     const payload: Record<string, unknown> = { messages, temperature: req.temperature ?? 0.7 };
     if (req.maxTokens) payload.max_tokens = req.maxTokens;
     if (req.json) payload.response_format = { type: "json_object" };
+    if (directOpenai(resolved) && OPENAI_REASONING.test(parseModelSpec(modelSpec)?.model ?? resolved.binding.model?.modelId ?? "")) {
+      delete payload.temperature;
+      delete payload.max_tokens;
+      payload.max_completion_tokens = outCap;
+      payload.reasoning_effort = req.effort ?? "low";
+    }
     if (req.noReasoning !== false && isOpenRouter(resolved.binding.provider)) payload.reasoning = { effort: "none" };
     const res = await runSlot({
       userId: ctx.userId,
       projectSlug: PROJECT_SLUG,
       slotKey: req.slot,
       payload,
-      model: req.model,
+      model: modelSpec,
       timeoutMs: req.timeoutMs ?? 120_000,
       signal: ctx.signal,
       meta: { teamId: ctx.teamId, refId: ctx.postId },
       pre: resolved,
+      free: !!free,
     });
+    if (free && res.meta) freeNote(keyId, free.group, res.meta.inputTokens + res.meta.outputTokens);
     if (!res.ok) await handleFailure(res, resolved).catch((e) => { throw Object.assign(e, { keyId }); });
     const text = extractText(res.data);
     if (!text.trim()) throw Object.assign(new InfoAiError({ code: "empty", kind: "transient", message: "Модель вернула пустой ответ" }, 502, resolved.binding.provider.name), { keyId });

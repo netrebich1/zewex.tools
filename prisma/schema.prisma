@@ -6293,5 +6293,9 @@ model InfoSettings {
   maxConcurrent Int      @default(0)
   /// Потолок воркера (INFO_WORKER_CONCURRENCY): воркер пишет при старте
   workerCap     Int      @default(0)
+  /// Бесплатные дневные токены OpenAI (31.12.2026): { keys: { <id ключа>: { big, mini } }, fallback: "provider:model" }.
+  /// big/mini — дневной лимит токенов группы больших и мини-моделей у аккаунта этого ключа; fallback — модель, на которую
+  /// уходит вызов, когда лимит дня выбран. Пусто — программа не учитывается, вызовы OpenAI считаются платными.
+  freeOpenai    Json?
   updatedAt     DateTime @updatedAt
 }
