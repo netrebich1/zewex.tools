@@ -5,6 +5,7 @@ import { tgGetUpdates } from "@/lib/tasks/telegram";
 import { handleHealthUpdate } from "@/lib/health/bot";
 import { whoopTick } from "@/lib/health/whoop";
 import { fsTick } from "@/lib/health/fatsecret";
+import { reviewFallbackTick } from "@/lib/health/review";
 
 /**
  * Раздел «Здоровье»: свой Telegram-бот владельца (long polling getUpdates, как у «Задач»).
@@ -24,6 +25,8 @@ export async function healthPollLoop(isShuttingDown: () => boolean): Promise<voi
     } catch (e) { log.warn("health whoop sync failed", e); }
     // Сверка новых записей еды с базой FatSecret (если владелец подключил ключ).
     try { const n = await fsTick(); if (n) log.info(`health fatsecret: checked ${n} entries`); } catch (e) { log.warn("health fatsecret check failed", e); }
+    // Запасной разбор, если компьютер владельца выключен и разбор по расписанию не пришёл.
+    try { const f = await reviewFallbackTick(); if (f) log.info(`health review ${f}`); } catch (e) { log.warn("health review fallback failed", e); }
     const s = await prisma.hlSettings.findUnique({ where: { id: "main" } }).catch(() => null);
     let token: string | null = null;
     if (s?.botTokenEnc) { try { token = decryptSecret(s.botTokenEnc); } catch { token = null; } }

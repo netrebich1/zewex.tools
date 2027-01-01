@@ -1,7 +1,7 @@
 /**
  * Сохранить разбор дневника «Здоровье» и, если нужно, выставить цели и отправить текст владельцу в его бота.
  *   npx tsx scripts/health/report.ts путь/к/report.json
- * report.json: { kind: "daily"|"mid"|"weekly"|"history", day: "YYYY-MM-DD", title, body, model?,
+ * report.json: { kind: "daily"|"noon"|"evening"|"mid"|"weekly"|"history", day: "YYYY-MM-DD", title, body, model?,
  *                goals?: { kcal?, protein?, fat?, carbs?, weight?, notes? }, telegram?: "текст для бота (HTML Telegram)" }
  * Повторный запуск с тем же kind и day заменяет прежний разбор.
  */
@@ -10,7 +10,7 @@ import { prisma } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
 import { tgSend } from "@/lib/tasks/telegram";
 
-const KINDS = ["daily", "mid", "weekly", "history"];
+const KINDS = ["daily", "noon", "evening", "mid", "weekly", "history"];
 
 async function main() {
   const file = process.argv[2];

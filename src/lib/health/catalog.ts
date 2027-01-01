@@ -69,7 +69,7 @@ export function findInCatalog(catalog: CatalogItem[], e: { kind: string; title: 
  * Значения записи по справочнику или null, если строки нет либо количество не подходит
  * (для «на 100» нужны граммы или миллилитры, для «на штуку» — штуки; у добавки без количества берётся одна штука).
  */
-export function fromCatalog(catalog: CatalogItem[], e: Entry): { item: CatalogItem; set: Partial<Record<(typeof NUMS)[number], number>> & { quality?: Quality; micro?: Record<string, number> } } | null {
+export function fromCatalog(catalog: CatalogItem[], e: Entry): { item: CatalogItem; set: Partial<Record<(typeof NUMS)[number], number>> & { title?: string; quality?: Quality; micro?: Record<string, number> } } | null {
   const item = findInCatalog(catalog, e);
   if (!item) return null;
   const unit = norm(e.unit ?? "");
@@ -77,8 +77,10 @@ export function fromCatalog(catalog: CatalogItem[], e: Entry): { item: CatalogIt
   if (item.per === "100") { if (e.amount != null && e.amount > 0 && (unit === "г" || unit === "мл")) k = e.amount / 100; }
   else if (unit === "" || unit.startsWith("шт") || unit.startsWith("капс") || unit.startsWith("таб") || unit.startsWith("порц")) k = e.amount != null && e.amount > 0 ? e.amount : 1;
   if (k == null || k > 50) return null;
-  const set: Partial<Record<(typeof NUMS)[number], number>> & { quality?: Quality; micro?: Record<string, number> } = {};
+  const set: Partial<Record<(typeof NUMS)[number], number>> & { title?: string; quality?: Quality; micro?: Record<string, number> } = {};
   if (item.kind === "food") for (const n of NUMS) { const v = item[n]; if (v != null) set[n] = r1(v * k); }
+  // Добавка всегда записывается под одним названием из справочника: иначе «витамин д 1000 IU» и «витамин D3 1000 МЕ» идут в источниках двумя строками.
+  if (item.kind === "supplement") set.title = item.name;
   if (item.quality) set.quality = item.quality;
   if (item.micro) { const m: Record<string, number> = {}; for (const [key, v] of Object.entries(item.micro)) m[key] = Math.round(v * k * 100) / 100; set.micro = m; }
   return { item, set };

@@ -4566,7 +4566,7 @@ model HlWhoop {
 /// Пишется скриптом scripts/health/report.ts из сессии Claude на компьютере владельца.
 model HlReport {
   id        String   @id @default(uuid()) @db.Char(36)
-  /// daily | mid | weekly | history
+  /// daily | noon | evening | mid | weekly | history
   kind      String   @db.VarChar(10)
   /// День, которым разбор датирован (последний день периода), YYYY-MM-DD
   day       String   @db.Char(10)

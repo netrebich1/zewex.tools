@@ -10,7 +10,7 @@ import { QUALITY } from "@/lib/health/nutrients";
 
 export const dynamic = "force-dynamic";
 
-const REPORT_KIND: Record<string, string> = { daily: "день", mid: "три дня", weekly: "неделя", history: "история" };
+const REPORT_KIND: Record<string, string> = { daily: "утро", noon: "день", evening: "вечер", mid: "три дня", weekly: "неделя", history: "история" };
 const KIND: Record<string, string> = { food: "Еда", drink: "Напиток", weight: "Вес", supplement: "Добавка", note: "Самочувствие", workout: "Тренировка" };
 
 /** Личный дневник: выбранный день (записи и итог) и таблица последних 14 дней. Виден только владельцу раздела. */
