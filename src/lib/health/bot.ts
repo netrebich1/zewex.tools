@@ -23,6 +23,7 @@ const HELP = [
   "• Еду текстом: «гречка 180 г, куриная грудка 150 г». С граммами подсчёт точный.",
   "• Фото тарелки, лучше с подписью: «курица с рисом». Без веса порция оценивается по фото с ошибкой 20–30 %.",
   "• Фото этикетки или упаковки: вес и состав беру с неё.",
+  "• Этикетка для справочника: фото с подписью «этикетка творог». В еду не пишется.",
   "• Вес: «вес 96,4».",
   "• Добавки: «креатин 5 г, витамин D 2000».",
   "• Самочувствие: «после обеда клонило в сон», «болит колено».",
@@ -59,6 +60,15 @@ export async function handleHealthUpdate(token: string, u: TgUpdate): Promise<vo
 
   const photo = m.photo?.length ? m.photo[m.photo.length - 1] : null;
   if (!photo && (!text || text.startsWith("/"))) { await tgSend(token, chatId, HELP); return; }
+
+  // Фото этикетки для справочника своих продуктов: в еду не пишется, модель не вызывается.
+  if (photo && /^этикетк/i.test(text)) {
+    const now = new Date();
+    const name = text.replace(/^этикетк\S*[\s:,.-]*/i, "").trim();
+    await prisma.hlEntry.create({ data: { day: ymdIn(s.tz, now), at: now, kind: "note", title: `Этикетка${name ? `: ${name}` : ""}`.slice(0, 180), photoId: photo.file_id, estimate: false, source: "photo", msgId: randomUUID(), raw: text } });
+    await tgSend(token, chatId, `🏷 Этикетку${name ? ` «${esc(name)}»` : ""} сохранил для справочника. В еду не записал.`);
+    return;
+  }
 
   let image: { buf: Buffer; mime: string } | undefined;
   if (photo) {
