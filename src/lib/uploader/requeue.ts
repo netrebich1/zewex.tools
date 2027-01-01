@@ -96,6 +96,22 @@ export async function writeFront(siteId: string, plan: FrontPlan): Promise<void>
   }, { timeout: 600_000, maxWait: 30_000 });
 }
 
+type LostRow = { id: string; scheduledAt: Date | null; uploadedAt: Date | null; scheduleFixed: boolean };
+
+/** Копия старых дат для отката (requeue-lost.ts --undo). false — не записалась, очередь трогать нельзя. */
+function backupDates(siteId: string, start: string, plan: FrontPlan, lost: LostRow[], now: number): boolean {
+  const backup = { at: new Date(now).toISOString(), start, sites: [{ siteId, futureDates: plan.futureDates, lost: lost.map((l) => ({ id: l.id, scheduledAt: l.scheduledAt?.toISOString() ?? null, uploadedAt: l.uploadedAt?.toISOString() ?? null, scheduleFixed: l.scheduleFixed })) }] };
+  try {
+    const dir = path.join(process.env.PINS_STORAGE_DIR || "storage", "pins");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, `requeue-lost-auto-${backup.at.replace(/[:.]/g, "-")}-${siteId.slice(0, 8)}.json`), JSON.stringify(backup));
+    return true;
+  } catch (e) {
+    console.error("[uploader] автовозврат: копия старых дат не записана — очередь не трогаю", e);
+    return false;
+  }
+}
+
 /** Возвращает число пинов, поставленных обратно в очередь (0 — нечего или не подошло). dry — только посчитать. */
 export async function autoRequeueSite(siteId: string, username: string, now = Date.now(), dry = false): Promise<{ lost: number; days: string[]; start: string; lastBefore: string; lastAfter: string } | null> {
   const tasks = await prisma.uplTask.findMany({ where: { pinSiteId: siteId, phase: "upload", status: "DONE", finishedAt: { gte: new Date(now - 4 * 24 * H) } }, select: { id: true, day: true, status: true, rows: true, finishedAt: true, result: true } });
@@ -128,17 +144,74 @@ export async function autoRequeueSite(siteId: string, username: string, now = Da
   const { future, taken } = await futureQueue(siteId, start);
   const plan = placeFront(lost, future, start, taken);
   if (dry) return { lost: lost.length, days, start, lastBefore: plan.lastBefore, lastAfter: plan.lastAfter };
-  const backup = { at: new Date(now).toISOString(), start, sites: [{ siteId, futureDates: plan.futureDates, lost: lost.map((l) => ({ id: l.id, scheduledAt: l.scheduledAt?.toISOString() ?? null, uploadedAt: l.uploadedAt?.toISOString() ?? null, scheduleFixed: l.scheduleFixed })) }] };
-  try {
-    const dir = path.join(process.env.PINS_STORAGE_DIR || "storage", "pins");
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, `requeue-lost-auto-${backup.at.replace(/[:.]/g, "-")}-${siteId.slice(0, 8)}.json`), JSON.stringify(backup));
-  } catch (e) {
-    console.error("[uploader] автовозврат: копия старых дат не записана — очередь не трогаю", e);
-    return null;
-  }
+  if (!backupDates(siteId, start, plan, lost, now)) return null;
   await mark();
   await writeFront(siteId, plan);
   void logEventByPinSite(siteId, { kind: "export_verified", refId: `${siteId}|${days[days.length - 1]}`, summary: `↻ Pinterest не создал ${lost.length} пинов за ${days.join(", ")} — они возвращены в начало очереди с ${start}, остальные сдвинуты на столько же мест, норма дней прежняя`, payload: { requeued: lost.length, days, start, lastBefore: plan.lastBefore, lastAfter: plan.lastAfter } });
   return { lost: lost.length, days, start, lastBefore: plan.lastBefore, lastAfter: plan.lastAfter };
+}
+
+/** За сколько прошедших дней ищем пины, которые так и не ушли в Pinterest. */
+const STRANDED_DAYS = 4;
+/** Повторная попытка по сайту (Pinterest не отдал список, осталось меньше MIN_LOST) — не чаще раза в час. */
+const strandedTried = new Map<string, number>();
+
+/**
+ * Застрявшие пины (владелец 01.01.2027): день прошёл, а пины не залиты. Так бывает, когда файл вообще не ушёл (Dolphin не оплачен,
+ * прокси) или перед перезаливкой с пинов сняли «залит», а перезаливка сорвалась. autoRequeueSite их не видит: он берёт только
+ * пины с отметкой «залит» — 30–31.12.2026 так осталось 600 пинов на 6 сайтах.
+ * Берём сайты в работе, у которых заливка идёт через портал; принятый Pinterest файл этого дня должен отлежаться сутки, и пин
+ * не должен быть в списке аккаунта (дубли). День, за который файл незадолго до даты скачивал человек, не трогаем — могли залить руками.
+ */
+export async function strandedTick(opts: { limit?: number; now?: number; dry?: boolean; force?: boolean } = {}): Promise<Array<{ site: string; lost: number; days: string[]; start: string; lastBefore: string; lastAfter: string }>> {
+  const { limit = 3, now = Date.now(), dry = false, force = false } = opts;
+  const today = todayKey(new Date(now), TZ);
+  const from = addDays(today, -STRANDED_DAYS);
+  const rows = await prisma.pinRunItem.findMany({
+    where: { status: "READY", moderation: "APPROVED", uploadedAt: null, title: { not: "" }, scheduledAt: { gte: startOfDay(from, TZ), lt: startOfDay(today, TZ) } },
+    select: { id: true, siteId: true, title: true, scheduledAt: true, uploadedAt: true, scheduleFixed: true, wpMediaUrl: true },
+    orderBy: { scheduledAt: "asc" },
+  });
+  const bySite = new Map<string, typeof rows>();
+  for (const r of rows) if (r.siteId) (bySite.get(r.siteId) ?? bySite.set(r.siteId, []).get(r.siteId)!).push(r);
+  const ids = [...bySite].filter(([, ps]) => ps.length >= MIN_LOST).map(([id]) => id);
+  if (!ids.length) return [];
+  const [sites, accs, tasks, manual] = await Promise.all([
+    prisma.pinSite.findMany({ where: { id: { in: ids }, isActive: true }, select: { id: true, name: true } }),
+    prisma.uplAccount.findMany({ where: { pinSiteId: { in: ids }, status: "ok", profileId: { not: null } }, select: { pinSiteId: true, pinUsername: true } }),
+    prisma.uplTask.findMany({ where: { pinSiteId: { in: ids }, phase: "upload", createdAt: { gte: new Date(now - 14 * 24 * H) } }, select: { pinSiteId: true, day: true, status: true, finishedAt: true } }),
+    prisma.pinExportLog.findMany({ where: { siteId: { in: ids }, day: { gte: from, lt: today }, userId: { not: null } }, select: { siteId: true, day: true, createdAt: true } }),
+  ]);
+  // Выгрузка пачкой на месяцы вперёд (26.10.2026, zentrosy.com) ручной заливкой дня не считается — только скачанное рядом с датой.
+  const byHand = new Set(manual.filter((m) => m.createdAt.getTime() >= startOfDay(m.day, TZ).getTime() - 3 * 24 * H).map((m) => `${m.siteId}|${m.day}`));
+  const out: Awaited<ReturnType<typeof strandedTick>> = [];
+  let tried = 0;
+  for (const site of sites) {
+    if (tried >= limit) break;
+    const user = accs.find((a) => a.pinSiteId === site.id)?.pinUsername;
+    const mine = tasks.filter((t) => t.pinSiteId === site.id);
+    if (!user || !mine.length || (!force && now - (strandedTried.get(site.id) ?? 0) < H)) continue;
+    const busy = (day: string) => byHand.has(`${site.id}|${day}`) || mine.some((t) => t.day === day && (t.status === "QUEUED" || t.status === "LEASED" || (t.status === "DONE" && now - (t.finishedAt?.getTime() ?? now) < 24 * H)));
+    const cand = bySite.get(site.id)!.filter((p) => !busy(dayKey(p.scheduledAt!, TZ)));
+    if (cand.length < MIN_LOST) continue;
+    tried++;
+    strandedTried.set(site.id, now);
+    const pub = await fetchCreatedPins(user, startOfDay(dayKey(cand[0].scheduledAt!, TZ), TZ).getTime() - 2 * H);
+    if (!pub) continue;
+    const pubTitles = new Set(pub.map((p) => p.t));
+    const lost = await liveImages(cand.filter((p) => !pubTitles.has(normTitle(p.title))));
+    if (lost.length < MIN_LOST) continue;
+    const days = [...new Set(lost.map((p) => dayKey(p.scheduledAt!, TZ)))].sort();
+    const start = addDays(today, 1);
+    const { future, taken } = await futureQueue(site.id, start);
+    const plan = placeFront(lost, future, start, taken);
+    const res = { site: site.name, lost: lost.length, days, start, lastBefore: plan.lastBefore, lastAfter: plan.lastAfter };
+    if (!dry) {
+      if (!backupDates(site.id, start, plan, lost, now)) continue;
+      await writeFront(site.id, plan);
+      void logEventByPinSite(site.id, { kind: "export_verified", refId: `${site.id}|${days[days.length - 1]}`, summary: `↻ ${lost.length} пинов за ${days.join(", ")} не ушли в Pinterest — они возвращены в начало очереди с ${start}, остальные сдвинуты на столько же мест, норма дней прежняя`, payload: { requeued: lost.length, stranded: true, days, start, lastBefore: plan.lastBefore, lastAfter: plan.lastAfter } });
+    }
+    out.push(res);
+  }
+  return out;
 }
